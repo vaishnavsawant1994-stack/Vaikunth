@@ -186,11 +186,11 @@ def test_rekognition(client,monkeypatch,task):
 def test_protect_selected_vision_model(client):
     assert client.post('/api/ai/remove',json={'model':'moondream:1.8b'}).status_code==409
 
-@pytest.mark.parametrize('lang,phrase',[('hin','नमस्ते दुनिया'),('mar','नमस्कार महाराष्ट्र')])
+@pytest.mark.parametrize('lang,phrase',[('hin','\u0928\u092e\u0938\u094d\u0924\u0947 \u0926\u0941\u0928\u093f\u092f\u093e'),('mar','\u0928\u092e\u0938\u094d\u0915\u093e\u0930 \u092e\u0939\u093e\u0930\u093e\u0937\u094d\u091f\u094d\u0930')])
 def test_real_indian_language_ocr(client,lang,phrase):
     from PIL import features
     if lang not in vision.langs() or not features.check_feature('raqm'):pytest.skip('Language or text shaping unavailable')
-    fonts=[Path('/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf'),Path('/usr/share/fonts/truetype/noto/NotoSansDevanagariUI-Regular.ttf')]
+    fonts=[Path('C:/Windows/Fonts/Nirmala.ttc'),Path('/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf'),Path('/usr/share/fonts/truetype/noto/NotoSansDevanagariUI-Regular.ttf')]
     font=next((x for x in fonts if x.exists()),None)
     if not font:pytest.skip('Devanagari font not installed')
     im=Image.new('RGB',(800,240),'white');ImageDraw.Draw(im).text((40,60),phrase,font=ImageFont.truetype(str(font),66),fill='black');b=io.BytesIO();im.save(b,format='PNG')

@@ -1,0 +1,11 @@
+# Security notes
+
+- Development services bind to loopback only. Do not proxy or expose the FastAPI service to a public interface.
+- Packaged Tauri API uses an unpredictable per-launch token, random loopback port, strict host/origin validation, restricted CORS, a restrictive CSP, and a narrow capabilities file. Tauri does not expose a shell plugin or generic filesystem command.
+- The token is process memory and trusted-WebView IPC state. It is not a defense against a malicious local process running as the same user or a compromise of the frontend itself.
+- API secrets remain in the OS credential store or environment variables. Do not log, commit, or place credentials in frontend source.
+- Voice, camera and screen permissions are user initiated. The tray emergency stop releases active media tracks. There is no automatic capture or background screen recording.
+- Local SQLite data is plaintext at rest. Existing encrypted setup backup behavior is separate and does not encrypt databases, downloaded models, or cloud credentials.
+- Native Tauri permissions are restricted to core defaults, global shortcut registration/unregistration, and notification permission/send. Review capability changes before adding native APIs.
+- No cloud provider is called by builds or automated tests. Cloud calls require existing user configuration and explicit feature consent.
+- Release builds are currently unsigned and have not completed installation qualification.

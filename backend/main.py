@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from backend import ai_setup, voice, gemini_live, vision, setup_platform
 from pydantic import BaseModel, Field, field_validator
 
-app = FastAPI(title="Vaikunth Chat", version="0.6.0")
+app = FastAPI(title="Vaikunth Chat", version="0.7.0")
 MODEL = os.getenv("VAIKUNTH_MODEL", "qwen2.5:3b")
 OLLAMA_URL = os.getenv("VAIKUNTH_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 SYSTEM = "You are Vaikunth, a helpful personal AI assistant. Be clear, practical and honest. Do not claim to have performed actions or accessed data unless actually available."
@@ -88,6 +88,17 @@ async def chat(request: ChatRequest, http_request: Request):
         raise HTTPException(502, "The local AI model returned no response.")
     return {"reply": reply, "model": model, "context_sources":sources}
 
+@app.post('/api/desktop/shutdown')
+async def desktop_shutdown(request: Request):
+    if not os.getenv('VAIKUNTH_RUNTIME_TOKEN'):
+        raise HTTPException(404, 'Desktop runtime endpoint is unavailable.')
+    voice.guard(request)
+    server = getattr(request.app.state, 'desktop_server', None)
+    if server is None:
+        raise HTTPException(503, 'Desktop runtime is not ready to stop.')
+    server.should_exit = True
+    return {'stopping': True}
+
 from backend.voice import router as voice_router
 app.include_router(voice_router)
 app.include_router(ai_setup.router)
@@ -100,6 +111,15 @@ from fastapi.responses import JSONResponse
 
 @app.middleware("http")
 async def vision_upload_gate(request: Request, call_next):
+    runtime_token = os.getenv('VAIKUNTH_RUNTIME_TOKEN')
+    if runtime_token and request.url.path.startswith('/api/'):
+        import hmac
+        if not hmac.compare_digest(request.headers.get('x-vaikunth-token', ''), runtime_token):
+            return JSONResponse(status_code=403, content={'detail':'Desktop runtime authentication required.'})
+    if runtime_token and request.method == 'OPTIONS':
+        origin = request.headers.get('origin')
+        if origin != os.getenv('VAIKUNTH_ALLOWED_ORIGIN'):
+            return JSONResponse(status_code=403, content={'detail':'Desktop origin rejected.'})
     if request.url.path.startswith("/api/setup/"):
         try:
             voice.guard(request)
@@ -129,3 +149,15 @@ async def validation_error(request: Request, exc: RequestValidationError):
     return await request_validation_exception_handler(request, exc)
 
 app.add_api_websocket_route("/api/voice/gemini-live",gemini_live.bridge)
+
+from fastapi.middleware.cors import CORSMiddleware
+_allowed_origins = ['http://localhost:5173','http://127.0.0.1:5173','http://localhost:8000','http://127.0.0.1:8000','http://localhost:4173','http://127.0.0.1:4173','http://tauri.localhost']
+if os.getenv('VAIKUNTH_ALLOWED_ORIGIN'):
+    _allowed_origins.append(os.environ['VAIKUNTH_ALLOWED_ORIGIN'])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_methods=['GET','POST','PUT','DELETE','OPTIONS'],
+    allow_headers=['Content-Type','X-Vaikunth-Token'],
+    allow_credentials=False,
+)

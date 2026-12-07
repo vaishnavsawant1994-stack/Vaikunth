@@ -17,6 +17,35 @@
       "problemMatcher": []
     },
     {
+      "label": "Vaikunth: Start Desktop Dev",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\start-desktop-dev.ps1"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": true }
+    },
+    {
+      "label": "Vaikunth: Stop Desktop Dev",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\stop-desktop-dev.ps1"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Vaikunth: Build Desktop Installer",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\build-desktop.ps1"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Vaikunth: Test Desktop",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\test-desktop.ps1"],
+      "problemMatcher": []
+    },
+    {
       "label": "Vaikunth: Run regression checks",
       "type": "shell",
       "command": "powershell.exe",

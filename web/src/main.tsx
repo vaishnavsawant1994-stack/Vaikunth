@@ -12,6 +12,35 @@ import type {ModuleId,Preferences} from './platform';
 import {navigation,NavIcon,EverydayPage,decodeConversation} from './navigation';
 import type {Page,Saved} from './navigation';
 
+type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
+let desktopShell=false;
+async function installDesktopBridge(){
+  const {isTauri,invoke}=await import('@tauri-apps/api/core');
+  if(!isTauri())return;
+  desktopShell=true;
+  const config=await invoke<DesktopRuntimeConfig>('desktop_runtime_config');
+  const original=window.fetch.bind(window);
+  window.fetch=((input:RequestInfo|URL,init?:RequestInit)=>{
+    const source=input instanceof Request?input.url:String(input);
+    if(!source.startsWith('/api/'))return original(input,init);
+    const headers=new Headers(input instanceof Request?input.headers:undefined);
+    new Headers(init?.headers).forEach((value,key)=>headers.set(key,value));
+    headers.set('X-Vaikunth-Token',config.token);
+    return original(config.apiBaseUrl+source,{...init,headers});
+  }) as typeof window.fetch;
+  const {listen}=await import('@tauri-apps/api/event');
+  await listen<string>('desktop-action',event=>window.dispatchEvent(new CustomEvent('vaikunth-desktop-action',{detail:event.payload})));
+}
+async function sendDesktopTestNotification(){
+  if(!desktopShell)throw Error('This capability is available in Vaikunth Desktop.');
+  const {isPermissionGranted,requestPermission,sendNotification}=await import('@tauri-apps/plugin-notification');
+  let granted=await isPermissionGranted();
+  if(!granted)granted=(await requestPermission())==='granted';
+  if(!granted)throw Error('Windows notification permission was not granted.');
+  await sendNotification({title:'Vaikunth Desktop',body:'Desktop notification test. No conversation content is included.'});
+}
+await installDesktopBridge();
+
 type Message = { role: 'user' | 'assistant'; content: string };
 type Health = { ready: boolean; model: string; detail: string; provider?:string };
 
@@ -128,6 +157,9 @@ function App() {
     requestAnimationFrame(()=>{const origin=dialogOrigin.current;dialogOrigin.current=null;if(origin?.isConnected&&!origin.closest('[inert]'))origin.focus();else if(sidebarOpen)settingsButton.current?.focus();else menuButton.current?.focus();});
   }
   function reset(){setWakeOpen(false);if(busy.current||voice.recording||voice.busy)return;voice.stopPlayback();setPage('chat');setMessages([]);setDraft('');setError('');setSavedNotice('');setContextCount(0);setUseContext(false);if(compact)setSidebarOpen(false);requestAnimationFrame(()=>input.current?.focus());}
+  const desktopAction=useRef<(action:string)=>void>(()=>{});
+  desktopAction.current=(action)=>{if(action==='new-chat')reset();else if(action==='search')setPage('search');else if(action==='today')setPage('today');else if(action==='settings')settingsButton.current?.click();else if(action==='open'||action==='toggle'){if(compact)setSidebarOpen(true);}else if(action==='stop-capture'){voice.cancelCapture();voice.stopPlayback();setWakeOpen(false);window.dispatchEvent(new Event('vaikunth-stop-visual-capture'));}};
+  useEffect(()=>{const listener=(event:Event)=>desktopAction.current((event as CustomEvent<string>).detail);window.addEventListener('vaikunth-desktop-action',listener);return()=>window.removeEventListener('vaikunth-desktop-action',listener);},[]);
   async function saveChat(){if(savingChat||busy.current||!messages.length)return;setSavingChat(true);try{const content=JSON.stringify(messages.slice(-40));if(content.length>50000)throw Error('Conversation exceeds the 50,000-character save limit.');await platformApi('/records','POST',{module:'memory',kind:'conversation',title:chatTitle.slice(0,160),content,tags:'chat',status:'active',due:'',repeat_days:0});setSavedNotice('Conversation saved.');await refreshRecent();}catch(e){setSavedNotice(e instanceof Error?e.message:'Could not save conversation.');}finally{setSavingChat(false);}}
   const chatTitle=messages.find(m=>m.role==='user')?.content.replace(/\s+/g,' ').trim() || 'New conversation';
   return <div className="app">
@@ -168,7 +200,8 @@ function App() {
           <div className="settings-row"><span>Status</span><strong className="settings-status" role="status"><span className={'indicator '+(health?.ready?'online':'')}/>{checking?'Checking…':health?.ready?'Connected':health?'Offline':'Unknown'}</strong></div>
           {health&&!health.ready&&<p className="settings-detail">{health.detail}</p>}
           <button type="button" className="settings-refresh" disabled={checking} onClick={()=>void check()}>{checking?'Checking…':'Check connection'}</button>
-          <h3>About</h3><div className="settings-row"><span>Application</span><strong>Vaikunth</strong></div><div className="settings-row"><span>Version</span><strong>0.6.0</strong></div>
+          {desktopShell&&<><h3>Desktop</h3><div className="settings-row"><span>Native runtime</span><strong>Connected</strong></div><div className="settings-row"><span>Window shortcut</span><strong>Ctrl+Alt+Shift+V</strong></div><button type="button" className="settings-refresh" onClick={()=>void sendDesktopTestNotification().then(()=>setSavedNotice('Windows notification sent.')).catch(e=>setSavedNotice(e instanceof Error?e.message:'Notification failed.'))}>Test Windows notification</button></>}
+          <h3>About</h3><div className="settings-row"><span>Application</span><strong>Vaikunth</strong></div><div className="settings-row"><span>Version</span><strong>0.7.0</strong></div>
           </>:settingsPage==='setup'?<>
           <button ref={setupBack} type="button" className="setup-back" onClick={backToSettings}>← Back to Settings</button>
           <p className="setup-intro">Configure your personal AI. Advanced integrations are labeled with their actual limitations.</p>

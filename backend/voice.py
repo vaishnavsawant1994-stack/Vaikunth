@@ -2,6 +2,7 @@
 import io
 import json
 import hashlib
+import hmac
 import re
 import os
 import shutil
@@ -69,8 +70,15 @@ def guard(request: Request):
     if request.url.hostname not in ('localhost','127.0.0.1','::1','testserver'):
         raise HTTPException(403,'Voice API is local-only.')
     origin = request.headers.get('origin')
-    if origin and origin not in ('http://localhost:5173','http://127.0.0.1:5173','http://localhost:8000','http://127.0.0.1:8000','http://localhost:4173','http://127.0.0.1:4173'):
+    allowed = {'http://localhost:5173','http://127.0.0.1:5173','http://localhost:8000','http://127.0.0.1:8000','http://localhost:4173','http://127.0.0.1:4173'}
+    native_origin = os.getenv('VAIKUNTH_ALLOWED_ORIGIN')
+    if native_origin:
+        allowed.add(native_origin)
+    if origin and origin not in allowed:
         raise HTTPException(403,'Only the local Vaikunth interface is allowed.')
+    runtime_token = os.getenv('VAIKUNTH_RUNTIME_TOKEN')
+    if runtime_token and not hmac.compare_digest(request.headers.get('x-vaikunth-token', ''), runtime_token):
+        raise HTTPException(403,'Desktop runtime authentication required.')
 
 def prefs():
     p=ROOT/'preferences.json'
