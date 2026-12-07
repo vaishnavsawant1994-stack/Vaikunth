@@ -1,0 +1,67 @@
+{
+  "version": "0.6.0",
+  "environment": "isolated temporary SQLite, actual loopback FastAPI server",
+  "checks": [
+    {
+      "method": "GET",
+      "path": "/status",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/preferences",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/records",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/records",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/records",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/records?module=workspace&kind=project",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/records?module=workspace&kind=task",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/records?module=memory&kind=conversation",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/navigation/search?query=Navigation%20smoke",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/records?module=workspace&kind=project&record_id=e30b1682-b155-4946-81b6-f6be4f6be976",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/automation/due",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/records?module=memory&record_id=e30b1682-b155-4946-81b6-f6be4f6be976",
+      "status": 404
+    }
+  ],
+  "result": "passed"
+}

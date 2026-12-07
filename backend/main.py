@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from backend import ai_setup, voice, gemini_live, vision, setup_platform
 from pydantic import BaseModel, Field, field_validator
 
-app = FastAPI(title="Vaikunth Chat", version="0.5.0")
+app = FastAPI(title="Vaikunth Chat", version="0.6.0")
 MODEL = os.getenv("VAIKUNTH_MODEL", "qwen2.5:3b")
 OLLAMA_URL = os.getenv("VAIKUNTH_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 SYSTEM = "You are Vaikunth, a helpful personal AI assistant. Be clear, practical and honest. Do not claim to have performed actions or accessed data unless actually available."

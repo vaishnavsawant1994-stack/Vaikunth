@@ -115,3 +115,34 @@ def test_request_guard_and_audit(c):
     r=create(c,content='Private data');a=c.get('/api/setup/status').json();assert a['integrity']=='ok' and a['counts']['memory']==1 and a['storage']['database_bytes']>0
     assert a['audit'][0]['record_id']==r['id'] and 'Private data' not in json.dumps(a['audit'])
     assert c.post('/api/setup/backup/export',json={'password':'short'}).json()=={'detail':'Invalid setup request. Check the selected values.'}
+
+def test_sidebar_kind_filter_before_limit(c):
+    p=create(c,'workspace','project',title='Project Alpha')
+    t=create(c,'workspace','task',title='Task Alpha')
+    r=c.get('/api/setup/records',params={'module':'workspace','kind':'project','limit':1}).json()['records']
+    assert [x['id'] for x in r]==[p['id']]
+    assert [x['id'] for x in c.get('/api/setup/records',params={'module':'workspace','kind':'task'}).json()['records']]==[t['id']]
+    assert c.get('/api/setup/records',params={'module':'memory','kind':'task'}).status_code==422
+
+def test_sidebar_search_cross_module_no_body(c):
+    a=create(c,'memory','fact',title='Alpha',content='private body text')
+    b=create(c,'workspace','project',title='Alpha project')
+    create(c,'knowledge','note',title='Unrelated',content='no match')
+    r=c.get('/api/setup/navigation/search',params={'query':'Alpha'});assert r.status_code==200
+    records=r.json()['records'];assert {x['id'] for x in records}=={a['id'],b['id']}
+    assert all('content' not in x for x in records)
+    assert c.get('/api/setup/navigation/search',params={'query':' '}).status_code==422
+    assert c.get('/api/setup/navigation/search',params={'query':'x','limit':101}).status_code==422
+
+def test_sidebar_saved_chats_and_documents(c):
+    a=create(c,kind='conversation',content=json.dumps([{'role':'user','content':'hello'}]))
+    create(c,kind='fact');doc=create(c,'knowledge','document',title='test.txt');create(c,'knowledge','note')
+    assert [x['id'] for x in c.get('/api/setup/records',params={'module':'memory','kind':'conversation'}).json()['records']]==[a['id']]
+    assert [x['id'] for x in c.get('/api/setup/records',params={'module':'knowledge','kind':'document'}).json()['records']]==[doc['id']]
+
+def test_sidebar_exact_search_target(c):
+    a=create(c,'workspace','project',title='Same title');b=create(c,'workspace','project',title='Same title')
+    r=c.get('/api/setup/records',params={'module':'workspace','kind':'project','record_id':b['id']})
+    assert r.status_code==200 and [x['id'] for x in r.json()['records']]==[b['id']]
+    assert c.get('/api/setup/records',params={'module':'memory','record_id':b['id']}).status_code==404
+    assert c.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':b['id']}).status_code==404

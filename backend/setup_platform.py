@@ -144,9 +144,10 @@ def get_record(c,ident):
     if not row: raise HTTPException(404,'Record not found.')
     return unpack(row)
 
-def search_records(c,modules,query='',limit=100,active_only=False):
+def search_records(c,modules,query='',limit=100,active_only=False,kind=''):
     marks=','.join('?' for _ in modules)
     rows=[unpack(r) for r in c.execute(f'SELECT * FROM records WHERE module IN ({marks}) ORDER BY updated DESC',tuple(modules))]
+    if kind: rows=[r for r in rows if r['kind']==kind]
     if active_only: rows=[r for r in rows if r['status']=='active' and r['kind']!='conversation']
     if query.strip():
         terms=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold(),re.UNICODE)))[:40]
@@ -180,10 +181,25 @@ def put_preferences(p:Preferences,request:Request):
     return p
 
 @router.get('/records')
-def records(request:Request,module:str,query:str='',limit:int=100):
+def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',record_id:str=''):
     voice.guard(request)
-    if module not in KINDS or len(query)>500 or not 1<=limit<=300:raise HTTPException(422,'Invalid search.')
-    with db() as c:return {'records':search_records(c,[module],query,limit)}
+    if module not in KINDS or len(query)>500 or not 1<=limit<=300 or (kind and kind not in KINDS[module]):raise HTTPException(422,'Invalid search.')
+    if len(record_id)>64:raise HTTPException(422,'Invalid record ID.')
+    with db() as c:
+        if record_id:
+            r=get_record(c,record_id)
+            if r['module']!=module or (kind and r['kind']!=kind):raise HTTPException(404,'Record not found.')
+            return {'records':[r]}
+        return {'records':search_records(c,[module],query,limit,kind=kind)}
+
+@router.get('/navigation/search')
+def navigation_search(request:Request,query:str='',limit:int=50):
+    voice.guard(request)
+    if not query.strip() or len(query)>500 or not 1<=limit<=100:raise HTTPException(422,'Enter a search term.')
+    with db() as c:
+        rows=search_records(c,list(KINDS),query,limit)
+        return {'records':[{k:r[k] for k in ('id','module','kind','title','tags','status','updated')} for r in rows]}
+
 @router.post('/records',status_code=201)
 def create_record(r:Record,request:Request):
     voice.guard(request);validate_record(r);ident=str(uuid.uuid4());at=now()
