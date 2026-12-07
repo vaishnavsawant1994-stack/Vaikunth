@@ -1,0 +1,8 @@
+# Vaikunth — independent project
+Preserve the existing React/TypeScript/Vite and FastAPI stack, chat/sidebar/settings, and Setup Vaikunth hierarchy. Approved voice scope: Local Voice, Air Voice, Live Voice, Voice Studio, Wake Word, Audio Devices. Current v0.3.0 foundation is based on v0.1.3; do not overwrite or pretend to merge any independent v0.2.0 work. Reconcile branches before merging. Keep model downloads explicit, credentials in OS keyring/environment only, cloud consent explicit, no silent fallback, localhost-only API and no unsolicited recording. Do not label UI shells as functioning features. Require actual inference/recording/playback and browser testing before marking the voice milestone complete. No unrelated project changes. Run backend tests, npm build and platform acceptance checks before release.
+
+## Integration milestone
+See INTEGRATION-QA.md. Never claim a real cloud or local inference, full typecheck, browser test, model installation or live audio call passed unless observed. Keep the API loopback-only, keep cloud consent explicit, and ensure the microphone stops when the user exits the relevant feature. Preserve existing chat and setup screens. Never store keys in the frontend or logs. No unrelated repository changes.
+
+## Voice integration qualification (0.3.2)
+Use VOICE-COMPLETION-QA.md as current scope. Do not claim real cloud, neural speech, wake accuracy, browser or native Windows acceptance without evidence. Keep long-lived credentials server-side and require explicit cloud audio consent; never fall back silently. Use only a user-provided private bucket for AWS Transcribe and verify cleanup. Keep microphone activation opt-in and stop on unmount/hide. Never treat mocked provider tests as live inference results.
