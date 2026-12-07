@@ -1,6 +1,6 @@
 # Advanced Chat Workspace — integration and acceptance
 
-Baseline: `73a92be917fea11f6d637e3e38df13654e9dfd8e` (v0.7.0 desktop plus Advanced Chat Workspace integration). The scalable conversation-storage work described below is currently uncommitted and remains a source milestone, not a new qualified Windows release.
+Baseline: `d6f59bbd4b17672d2ad5b55a80c83b21bd077fe8` (v0.7.0 desktop plus the initial scalable-storage slice). Chat Phase 1 remains partial, and this is not a new qualified Windows release.
 
 ## Implementation
 - Main navigation groups Chat, Second Brain, My Work and AI Capabilities; dedicated Chat sidebar with all/recent/pinned/favorite/unorganized/archived/deleted/bookmarked/project/task views, search, folder and filter controls.

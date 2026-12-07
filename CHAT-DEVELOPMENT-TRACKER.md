@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Baseline: `73a92be917fea11f6d637e3e38df13654e9dfd8e` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 storage changes are being verified against isolated test databases.
+Baseline: `d6f59bbd4b17672d2ad5b55a80c83b21bd077fe8` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
