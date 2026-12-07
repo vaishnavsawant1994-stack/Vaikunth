@@ -1,0 +1,315 @@
+"""Local-first shared setup platform. No tool execution, remote control or cloud sync is implied by records."""
+import base64
+import binascii
+import hashlib
+import json
+import math
+import os
+import platform
+import re
+import secrets
+import shutil
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from backend import voice
+
+router = APIRouter(prefix='/api/setup')
+ROOT = Path(os.getenv('VAIKUNTH_SETUP_DIR', str(Path.home()/'.vaikunth'/'setup')))
+MAX_RECORDS = 3000
+MAX_BACKUP = 8_000_000
+# Records are inert user-owned data, never executable instructions.
+KINDS = {
+    'memory': ('fact','experience','preference','procedure','conversation'),
+    'knowledge': ('note','document','source'),
+    'skills': ('prompt','reference'),
+    'tools': ('reference',),
+    'computer': ('procedure',),
+    'browser': ('bookmark',),
+    'connections': ('reference',),
+    'agents': ('profile',),
+    'automation': ('reminder',),
+    'workspace': ('project','task','goal','note'),
+    'communication': ('draft','contact','meeting'),
+    'creation': ('document','brief','code'),
+    'devices': ('inventory',),
+}
+class Record(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    module: str = Field(max_length=30)
+    kind: str = Field(max_length=30)
+    title: str = Field(min_length=1,max_length=160)
+    content: str = Field(min_length=1,max_length=50000)
+    tags: str = Field(default='',max_length=200)
+    status: Literal['active','review','done','archived'] = 'active'
+    due: str = Field(default='',max_length=40)
+    repeat_days: int = Field(default=0,ge=0,le=365)
+    @field_validator('title','content')
+    @classmethod
+    def nonblank(cls,v):
+        if not v.strip(): raise ValueError('Blank record')
+        return v.strip()
+    @field_validator('due')
+    @classmethod
+    def valid_due(cls,v):
+        if not v: return v
+        d=datetime.fromisoformat(v.replace('Z','+00:00'))
+        if d.tzinfo is None: raise ValueError('Due date requires timezone')
+        return d.astimezone(timezone.utc).isoformat()
+
+class Preferences(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    owner_name:str=Field('',max_length=100)
+    language:Literal['auto','en','hi','mr','de','es','fr']='auto'
+    personalization: str=Field('',max_length=2000)
+    personality: Literal['balanced','concise','professional','friendly','technical']='balanced'
+    custom_instructions:str=Field('',max_length=2000)
+    context_enabled:bool=False
+    theme:Literal['dark','light','system']='dark'
+    accent:Literal['cyan','blue','violet','green']='cyan'
+    reduced_motion:bool=False
+    avatar:Literal['orb','minimal','none']='orb'
+    avatar_scale:Literal['small','normal','large']='normal'
+
+class Password(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    password:str=Field(min_length=12,max_length=256)
+class Restore(Password):
+    envelope:str=Field(min_length=20,max_length=MAX_BACKUP*2)
+    confirm:bool=False
+class Calculation(BaseModel):
+    operation:Literal['add','subtract','multiply','divide']
+    a:float=Field(allow_inf_nan=False,ge=-1e100,le=1e100)
+    b:float=Field(allow_inf_nan=False,ge=-1e100,le=1e100)
+
+
+def now(): return datetime.now(timezone.utc).isoformat()
+
+def validate_record(r):
+    if r.kind not in KINDS.get(r.module,()): raise HTTPException(422,'Unknown record type.')
+    if r.module=='browser':
+        try: u=urlsplit(r.content)
+        except ValueError: raise HTTPException(422,'Invalid URL.')
+        if u.scheme not in ('https','http') or not u.hostname or u.username or u.password or any(ord(c)<33 for c in r.content): raise HTTPException(422,'Use a public-style HTTP(S) URL without embedded credentials.')
+    if r.module=='memory' and r.kind=='conversation':
+        try:
+            messages=json.loads(r.content)
+            if not isinstance(messages,list) or not 1<=len(messages)<=40 or any(not isinstance(m,dict) or set(m)!={'role','content'} or m['role'] not in ('user','assistant') or not isinstance(m['content'],str) or not 1<=len(m['content'])<=12000 or not m['content'].strip() for m in messages):raise ValueError()
+        except (ValueError,TypeError,KeyError):raise HTTPException(422,'Invalid saved conversation.')
+    if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders require a due date.')
+    if r.repeat_days and r.module!='automation': raise HTTPException(422,'Only reminders may repeat.')
+    return r
+
+@contextmanager
+def db():
+    ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
+    file=ROOT/'platform.sqlite3'
+    # SQLite uses parameterized SQL, serialized writes, and transactional restore.
+    if not file.exists():
+        fd=os.open(file,os.O_CREAT|os.O_WRONLY,0o600);os.close(fd)
+    c=sqlite3.connect(file,timeout=10);c.row_factory=sqlite3.Row
+    try:
+        c.execute('PRAGMA foreign_keys=ON')
+        c.execute('CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, module TEXT NOT NULL, payload TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL)')
+        c.execute('CREATE INDEX IF NOT EXISTS module_index ON records(module,updated)')
+        c.execute('CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
+        c.execute('CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, action TEXT NOT NULL, module TEXT NOT NULL, record_id TEXT NOT NULL, at TEXT NOT NULL)')
+        yield c;c.commit()
+    except BaseException:
+        c.rollback();raise
+    finally:c.close()
+
+def audit(c,action,module,ident=''):
+    c.execute('INSERT INTO audit(action,module,record_id,at) VALUES (?,?,?,?)',(action,module,ident,now()))
+    c.execute('DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT 1000)')
+
+def unpack(row): return {'id':row['id'],**json.loads(row['payload']),'created':row['created'],'updated':row['updated']}
+
+def preferences(c):
+    row=c.execute('SELECT payload FROM settings WHERE id=1').fetchone()
+    return Preferences.model_validate_json(row[0]) if row else Preferences()
+
+def write_preferences(c,p):
+    c.execute('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(p.model_dump_json(),))
+
+def get_record(c,ident):
+    row=c.execute('SELECT * FROM records WHERE id=?',(ident,)).fetchone()
+    if not row: raise HTTPException(404,'Record not found.')
+    return unpack(row)
+
+def search_records(c,modules,query='',limit=100,active_only=False):
+    marks=','.join('?' for _ in modules)
+    rows=[unpack(r) for r in c.execute(f'SELECT * FROM records WHERE module IN ({marks}) ORDER BY updated DESC',tuple(modules))]
+    if active_only: rows=[r for r in rows if r['status']=='active' and r['kind']!='conversation']
+    if query.strip():
+        terms=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold(),re.UNICODE)))[:40]
+        if not terms:return []
+        def rank(r):
+            title=(r['title']+' '+r['tags']).casefold();body=r['content'].casefold()
+            return sum(3*(t in title)+(t in body) for t in terms)
+        rows=sorted((r for r in rows if rank(r)>0),key=rank,reverse=True)
+    return rows[:limit]
+
+def local_context(query):
+    """Explicit caller opt-in only. Do not send this context to any cloud model."""
+    with db() as c:
+        p=preferences(c)
+        if not p.context_enabled:raise HTTPException(403,'Enable local context in Setup Memory first.')
+        records=search_records(c,['memory','knowledge'],query,5,True)
+        # Bounds are per record, and raw content is clearly distinguished from instructions.
+        ctx=[{'source':r['id'],'title':r['title'],'content':r['content'][:1800]} for r in records]
+        profile={'name':p.owner_name,'language':p.language,'preferences':p.personalization,'style':p.personality,'custom_instructions':p.custom_instructions}
+        audit(c,'local_context','memory')
+        return json.dumps({'profile':profile,'references':ctx},ensure_ascii=False), [r['id'] for r in records]
+
+@router.get('/preferences')
+def read_preferences(request:Request):
+    voice.guard(request)
+    with db() as c:return preferences(c)
+@router.put('/preferences')
+def put_preferences(p:Preferences,request:Request):
+    voice.guard(request)
+    with db() as c:write_preferences(c,p);audit(c,'preferences_saved','settings')
+    return p
+
+@router.get('/records')
+def records(request:Request,module:str,query:str='',limit:int=100):
+    voice.guard(request)
+    if module not in KINDS or len(query)>500 or not 1<=limit<=300:raise HTTPException(422,'Invalid search.')
+    with db() as c:return {'records':search_records(c,[module],query,limit)}
+@router.post('/records',status_code=201)
+def create_record(r:Record,request:Request):
+    voice.guard(request);validate_record(r);ident=str(uuid.uuid4());at=now()
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
+        c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),at,at));audit(c,'created',r.module,ident)
+        return get_record(c,ident)
+@router.put('/records/{ident}')
+def update_record(ident:str,r:Record,request:Request):
+    voice.guard(request);validate_record(r)
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');old=get_record(c,ident)
+        if old['module']!=r.module:raise HTTPException(422,'Module cannot be changed.')
+        c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(r.model_dump_json(),now(),ident));audit(c,'updated',r.module,ident)
+        return get_record(c,ident)
+@router.delete('/records/{ident}')
+def delete_record(ident:str,request:Request):
+    voice.guard(request)
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');r=get_record(c,ident);c.execute('DELETE FROM records WHERE id=?',(ident,));audit(c,'deleted',r['module'],ident)
+    return {'deleted':True}
+
+@router.get('/memory/graph')
+def memory_graph(request:Request):
+    voice.guard(request)
+    with db() as c:rows=search_records(c,['memory','knowledge'],limit=100,active_only=True)
+    nodes=[{'id':r['id'],'title':r['title'],'module':r['module'],'updated':r['updated']} for r in rows]
+    tags={r['id']:{s.strip().casefold() for s in r['tags'].split(',') if s.strip()} for r in rows}
+    edges=[]
+    for i,a in enumerate(nodes):
+        for b in nodes[i+1:]:
+            shared=tags[a['id']]&tags[b['id']]
+            if shared:edges.append({'source':a['id'],'target':b['id'],'tags':sorted(shared)})
+            if len(edges)>=300:return {'nodes':nodes,'edges':edges,'truncated':True}
+    return {'nodes':nodes,'edges':edges,'truncated':False}
+
+@router.get('/automation/due')
+def due(request:Request):
+    voice.guard(request)
+    with db() as c:rows=search_records(c,['automation'],limit=MAX_RECORDS)
+    return {'records':sorted([r for r in rows if r['status']=='active' and r['due']<=now()],key=lambda r:r['due'])[:100]}
+@router.post('/automation/{ident}/complete')
+def complete(ident:str,request:Request):
+    voice.guard(request)
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');r=get_record(c,ident)
+        if r['module']!='automation' or r['status']!='active':raise HTTPException(409,'Not an active reminder.')
+        if r['repeat_days']:
+            r['due']=(max(datetime.now(timezone.utc),datetime.fromisoformat(r['due']))+timedelta(days=r['repeat_days'])).isoformat()
+        else:r['status']='done'
+        p=Record.model_validate({k:v for k,v in r.items() if k in Record.model_fields})
+        c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(p.model_dump_json(),now(),ident));audit(c,'reminder_completed','automation',ident)
+        return get_record(c,ident)
+
+@router.post('/tools/calculate')
+def calculate(p:Calculation,request:Request):
+    voice.guard(request)
+    if p.operation=='divide' and p.b==0:raise HTTPException(422,'Cannot divide by zero.')
+    value={'add':lambda:p.a+p.b,'subtract':lambda:p.a-p.b,'multiply':lambda:p.a*p.b,'divide':lambda:p.a/p.b}[p.operation]()
+    if not math.isfinite(value):raise HTTPException(422,'Calculation exceeds supported range.')
+    return {'value':value}
+
+@router.get('/status')
+def status(request:Request):
+    voice.guard(request)
+    with db() as c:
+        counts={r[0]:r[1] for r in c.execute('SELECT module,count(*) FROM records GROUP BY module')}
+        integrity=c.execute('PRAGMA quick_check').fetchone()[0];p=preferences(c)
+        audit_rows=[dict(r) for r in c.execute('SELECT action,module,record_id,at FROM audit ORDER BY id DESC LIMIT 100')]
+    disk=shutil.disk_usage(ROOT)
+    return {'counts':counts,'integrity':integrity,'context_enabled':p.context_enabled,'audit':audit_rows,
+            'hardware':{'platform':platform.system(),'release':platform.release(),'architecture':platform.machine(),'cpu_threads':os.cpu_count(), 'gpu_utility_available':bool(shutil.which('nvidia-smi'))},
+            'storage':{'database_bytes':(ROOT/'platform.sqlite3').stat().st_size,'free_bytes':disk.free,'total_bytes':disk.total},
+            'engines':{x:bool(shutil.which(x)) for x in ('ollama','ffmpeg','tesseract','espeak','espeak-ng','node','git')},
+            'security':{'local_request_guard':True,'remote_actions':False,'cloud_context':False,'at_rest_encryption':False}}
+
+def derive(password,salt):
+    return hashlib.scrypt(password.encode(),salt=salt,n=2**14,r=8,p=1,dklen=32)
+def encrypt(payload,password):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    salt=secrets.token_bytes(16);nonce=secrets.token_bytes(12)
+    cipher=AESGCM(derive(password,salt)).encrypt(nonce,payload,b'Vaikunth setup backup v1')
+    return base64.urlsafe_b64encode(b'VK1'+salt+nonce+cipher).decode()
+def decrypt(envelope,password):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.exceptions import InvalidTag
+    try:
+        raw=base64.b64decode(envelope,altchars=b'-_',validate=True)
+        if not raw.startswith(b'VK1') or len(raw)>MAX_BACKUP+100 or len(raw)<48:raise ValueError()
+        data=AESGCM(derive(password,raw[3:19])).decrypt(raw[19:31],raw[31:],b'Vaikunth setup backup v1')
+        return json.loads(data)
+    except (ValueError,TypeError,binascii.Error,InvalidTag,UnicodeDecodeError):raise HTTPException(422,'Invalid backup or incorrect password.')
+
+@router.post('/backup/export')
+def export_backup(p:Password,request:Request):
+    voice.guard(request)
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        payload={'version':1,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump()}
+        raw=json.dumps(payload,ensure_ascii=False).encode()
+        if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
+        envelope=encrypt(raw,p.password);audit(c,'exported','backup')
+    return {'envelope':envelope,'records':len(payload['records'])}
+@router.post('/backup/restore')
+def restore_backup(p:Restore,request:Request):
+    voice.guard(request);data=decrypt(p.envelope,p.password)
+    try:
+        if not isinstance(data,dict) or data['version']!=1 or not isinstance(data['records'],list) or len(data['records'])>MAX_RECORDS:raise ValueError()
+        pref=Preferences.model_validate(data['preferences']);validated=[];ids=set()
+        for raw in data['records']:
+            ident=str(uuid.UUID(raw['id']))
+            if ident in ids:raise ValueError()
+            ids.add(ident);record=validate_record(Record.model_validate({k:v for k,v in raw.items() if k not in ('id','created','updated')}))
+            validated.append((ident,record))
+    except (KeyError,TypeError,AttributeError,ValidationError,ValueError):raise HTTPException(422,'Backup contains invalid data.')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        existing={r['id']:unpack(r) for r in c.execute('SELECT * FROM records')}
+        conflicts=[ident for ident,r in validated if ident in existing and any(existing[ident][k]!=v for k,v in r.model_dump().items())]
+        additions=[(ident,r) for ident,r in validated if ident not in existing]
+        if conflicts:raise HTTPException(409,'Backup conflicts with existing records; no records changed.')
+        if len(existing)+len(additions)>MAX_RECORDS:raise HTTPException(409,'Restore exceeds record limit.')
+        if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'preferences_will_change':pref!=preferences(c)}
+        # Restore preferences but never automatically opt in to memory context.
+        pref.context_enabled=False
+        for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
+        write_preferences(c,pref);audit(c,'restored','backup')
+        return {'restored':len(additions),'preferences_restored':True}

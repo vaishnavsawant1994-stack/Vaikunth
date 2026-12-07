@@ -1,0 +1,117 @@
+import json
+from datetime import datetime, timedelta, timezone
+import pytest
+from fastapi.testclient import TestClient
+from backend import main, setup_platform as s, ai_setup
+
+@pytest.fixture
+def c(monkeypatch,tmp_path):
+    monkeypatch.setattr(s,'ROOT',tmp_path/'setup')
+    monkeypatch.setattr(ai_setup,'ROOT',tmp_path/'ai')
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    return TestClient(main.app)
+
+def create(c,module='memory',kind='fact',**kw):
+    v={'module':module,'kind':kind,'title':'Vaikunth preference','content':'I prefer Marathi answers','tags':'language,personal',**kw}
+    r=c.post('/api/setup/records',json=v); assert r.status_code==201,r.text
+    return r.json()
+
+def prefs(c,**kw):
+    p=c.get('/api/setup/preferences').json();p.update(kw)
+    r=c.put('/api/setup/preferences',json=p);assert r.status_code==200,r.text;return r.json()
+
+def test_defaults(c):
+    r=c.get('/api/setup/preferences');assert r.status_code==200 and r.json()['context_enabled'] is False
+    assert c.get('/api/setup/status').json()['integrity']=='ok'
+
+@pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
+def test_records_all_modules(c,module,kind):
+    extra={'content':'https://example.com'} if module=='browser' else {'due':'2025-01-01T10:00:00Z'} if module=='automation' else {}
+    r=create(c,module,kind,**extra)
+    assert c.get('/api/setup/records',params={'module':module}).json()['records'][0]['id']==r['id']
+    upd={k:v for k,v in r.items() if k in s.Record.model_fields};upd['title']='Updated'
+    assert c.put('/api/setup/records/'+r['id'],json=upd).json()['title']=='Updated'
+    assert c.delete('/api/setup/records/'+r['id']).json()=={'deleted':True}
+    assert c.get('/api/setup/records',params={'module':module}).json()['records']==[]
+
+def test_search_graph_isolation(c):
+    a=create(c);b=create(c,'knowledge','note',title='Marathi grammar',content='Marathi notes',tags='language')
+    create(c,'workspace','project',title='Marathi project')
+    r=c.get('/api/setup/records',params={'module':'memory','query':'Marathi'}).json()['records'];assert [x['id'] for x in r]==[a['id']]
+    g=c.get('/api/setup/memory/graph').json();assert len(g['nodes'])==2 and len(g['edges'])==1 and {g['edges'][0]['source'],g['edges'][0]['target']}=={a['id'],b['id']}
+    assert c.get('/api/setup/records',params={'module':'memory','query':'unknown'}).json()['records']==[]
+
+def test_conversation_validation(c):
+    r=create(c,kind='conversation',content=json.dumps([{'role':'user','content':'Hello'},{'role':'assistant','content':'Hi'}]));assert r['kind']=='conversation'
+    assert c.post('/api/setup/records',json={'module':'memory','kind':'conversation','title':'x','content':'[{"role":"system","content":"bad"}]'}).status_code==422
+
+def test_invalid_record_and_cross_module(c):
+    r=create(c);data={k:v for k,v in r.items() if k in s.Record.model_fields};data.update(module='knowledge',kind='note')
+    assert c.put('/api/setup/records/'+r['id'],json=data).status_code==422
+    assert c.post('/api/setup/records',json={'module':'computer','kind':'execute','title':'x','content':'x'}).status_code==422
+    assert c.post('/api/setup/records',json={'module':'browser','kind':'bookmark','title':'x','content':'javascript:alert(1)'}).status_code==422
+    assert c.post('/api/setup/records',json={'module':'browser','kind':'bookmark','title':'x','content':'https://user:pass@example.com'}).status_code==422
+
+def test_chat_context_opt_in(c,monkeypatch):
+    a=create(c);create(c,kind='fact',title='Private review',status='review',content='Marathi REVIEW_SECRET');create(c,kind='conversation',content='[{"role":"user","content":"Marathi CHAT_SECRET"}]');create(c,'workspace','project',content='Marathi WORKSPACE_SECRET')
+    seen=[]
+    async def fake(*args,**kw):seen.append(kw['json']['messages'][0]['content']);return {'message':{'content':'done'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    data={'messages':[{'role':'user','content':'Marathi'}]}
+    assert c.post('/api/chat',json=data).status_code==200 and 'prefer Marathi' not in seen[-1]
+    assert c.post('/api/chat',json={**data,'use_local_context':True}).status_code==403
+    prefs(c,context_enabled=True,owner_name='Test Owner')
+    r=c.post('/api/chat',json={**data,'use_local_context':True});assert r.status_code==200 and r.json()['context_sources']==[a['id']]
+    assert 'I prefer Marathi' in seen[-1] and 'Test Owner' in seen[-1] and all(x not in seen[-1] for x in ('REVIEW_SECRET','CHAT_SECRET','WORKSPACE_SECRET'))
+    assert c.post('/api/chat',json=data).status_code==200 and 'Test Owner' not in seen[-1]
+    monkeypatch.setattr(main,'OLLAMA_URL','http://192.0.2.1:11434')
+    assert c.post('/api/chat',json={**data,'use_local_context':True}).status_code==403
+
+def test_cloud_context_rejected(c,monkeypatch):
+    prefs(c,context_enabled=True)
+    monkeypatch.setattr(ai_setup,'selection',lambda:ai_setup.Selection(provider='openai',model='test',cloud_allowed=True))
+    async def fail(*a,**k):pytest.fail('cloud call was made')
+    monkeypatch.setattr(ai_setup,'cloud_chat',fail)
+    assert c.post('/api/chat',json={'messages':[{'role':'user','content':'hi'}],'use_local_context':True}).status_code==403
+
+def test_preferences_persist(c):
+    p=prefs(c,theme='light',avatar='minimal',owner_name='Test Owner',personality='concise');assert c.get('/api/setup/preferences').json()==p
+    assert c.put('/api/setup/preferences',json={**p,'theme':'invalid'}).status_code==422
+
+def test_due_and_repeat(c):
+    r=create(c,'automation','reminder',due='2020-01-01T00:00:00Z',repeat_days=2)
+    assert c.get('/api/setup/automation/due').json()['records'][0]['id']==r['id']
+    new=c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json();assert datetime.fromisoformat(new['due'])>datetime.now(timezone.utc)+timedelta(days=1)
+    assert not c.get('/api/setup/automation/due').json()['records']
+    r=create(c,'automation','reminder',due='2020-01-01T00:00:00Z')
+    assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json()['status']=='done'
+    assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).status_code==409
+
+def test_calculator(c):
+    for op,n in [('add',10),('subtract',6),('multiply',16),('divide',4)]:assert c.post('/api/setup/tools/calculate',json={'operation':op,'a':8,'b':2}).json()['value']==n
+    assert c.post('/api/setup/tools/calculate',json={'operation':'divide','a':8,'b':0}).status_code==422
+    assert c.post('/api/setup/tools/calculate',json={'operation':'divide','a':1e100,'b':1e-300}).status_code==422
+
+def test_backup_real_roundtrip(c,monkeypatch,tmp_path):
+    a=create(c,content='Highly distinctive private plaintext');prefs(c,context_enabled=True,owner_name='Owner')
+    password='long-example-password';x=c.post('/api/setup/backup/export',json={'password':password}).json();assert x['records']==1 and 'Highly distinctive' not in x['envelope']
+    assert s.decrypt(x['envelope'],password)['records'][0]['id']==a['id']
+    monkeypatch.setattr(s,'ROOT',tmp_path/'restore')
+    data={'password':password,'envelope':x['envelope'],'confirm':False};assert c.post('/api/setup/backup/restore',json=data).json()['new_records']==1
+    assert c.get('/api/setup/records',params={'module':'memory'}).json()['records']==[]
+    assert c.post('/api/setup/backup/restore',json={**data,'password':'incorrect-long-password'}).status_code==422
+    assert c.post('/api/setup/backup/restore',json={**data,'confirm':True}).json()['restored']==1
+    p=c.get('/api/setup/preferences').json();assert p['owner_name']=='Owner' and not p['context_enabled']
+    assert c.post('/api/setup/backup/restore',json={**data,'confirm':True}).json()['restored']==0
+    r=c.get('/api/setup/records',params={'module':'memory'}).json()['records'][0];assert r['id']==a['id'] and r['content']==a['content']
+    change={k:v for k,v in r.items() if k in s.Record.model_fields};change['content']='changed';assert c.put('/api/setup/records/'+a['id'],json=change).status_code==200
+    assert c.post('/api/setup/backup/restore',json={**data,'confirm':True}).status_code==409
+    assert c.get('/api/setup/records',params={'module':'memory'}).json()['records'][0]['content']=='changed'
+
+def test_request_guard_and_audit(c):
+    assert c.get('/api/setup/status',headers={'Origin':'https://evil.example'}).status_code==403
+    assert c.get('/api/setup/status',headers={'Host':'evil.example'}).status_code==403
+    assert c.post('/api/setup/records',headers={'Origin':'https://evil.example'},json={}).status_code==403
+    r=create(c,content='Private data');a=c.get('/api/setup/status').json();assert a['integrity']=='ok' and a['counts']['memory']==1 and a['storage']['database_bytes']>0
+    assert a['audit'][0]['record_id']==r['id'] and 'Private data' not in json.dumps(a['audit'])
+    assert c.post('/api/setup/backup/export',json={'password':'short'}).json()=={'detail':'Invalid setup request. Check the selected values.'}

@@ -7,3 +7,5 @@ python-multipart>=0.0.20,<1
 websockets>=13,<17
 
 Pillow>=11,<13
+
+cryptography>=43,<47

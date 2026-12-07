@@ -1,0 +1,19 @@
+{
+  "scope": "Real loopback FastAPI; isolated synthetic data, no credentials or real user records",
+  "checks": {
+    "/api/health": 200,
+    "/api/ai/status": 200,
+    "/api/voice/status": 200,
+    "/api/vision/status": 200,
+    "/api/setup/status": 200,
+    "/api/setup/preferences": 200,
+    "POST /api/setup/records": 201,
+    "GET /api/setup/records?query=Marathi": 200,
+    "POST /api/setup/tools/calculate": 200,
+    "POST /api/setup/backup/export": 200,
+    "POST /api/setup/backup/restore (preview)": 200
+  },
+  "calculator_result": 84,
+  "memory_search_matches": 1,
+  "backup_restore_preview_existing_records": 1
+}

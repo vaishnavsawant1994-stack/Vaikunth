@@ -5,3 +5,8 @@ __pycache__/
 .pytest_cache/
 .env
 *.local
+
+# Local setup data and encrypted backup exports
+*.sqlite3
+*.sqlite3-*
+*.vkbackup
