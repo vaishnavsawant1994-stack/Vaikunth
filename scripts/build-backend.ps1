@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
-$python = Join-Path $root '.venv\Scripts\python.exe'
-if (-not (Test-Path $python)) { throw 'Run scripts/setup-dev.ps1 first.' }
+$venvPython = Join-Path $root '.venv\Scripts\python.exe'
+$python = if (Test-Path $venvPython) { $venvPython } else { (Get-Command python -ErrorAction Stop).Source }
 & $python -m pip install -r backend/requirements-desktop.txt
 if ($LASTEXITCODE) { throw 'Desktop Python dependencies failed.' }
 $base = Join-Path $root '.local\desktop-python'

@@ -45,6 +45,9 @@ jobs:
         run: npm run build
       - name: Check Rust format
         run: cargo fmt --manifest-path web/src-tauri/Cargo.toml --check
+      - name: Prepare Tauri bundle resource directory
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force web/src-tauri/resources/backend | Out-Null
       - name: Check native Rust tests
         run: cargo test --manifest-path web/src-tauri/Cargo.toml
       - name: Check native Rust build
