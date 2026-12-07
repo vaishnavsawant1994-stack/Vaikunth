@@ -48,6 +48,10 @@ def test_cross_origin_denied(client):
     assert client.get('/api/voice/status',headers={'host':'external.example'}).status_code==403
     assert client.put('/api/voice/preferences',json={},headers={'origin':'http://127.0.0.1:4173'}).status_code==200
 
+def test_configured_local_origin_allowed(client,monkeypatch):
+    monkeypatch.setenv('VAIKUNTH_ALLOWED_ORIGIN','http://127.0.0.1:5174')
+    assert client.get('/api/voice/status',headers={'origin':'http://127.0.0.1:5174'}).status_code==200
+
 def test_validation_no_key_echo(client):
     r=client.put('/api/voice/providers/openai',json={'key':'secret'})
     assert r.status_code==422 and 'secret' not in r.text

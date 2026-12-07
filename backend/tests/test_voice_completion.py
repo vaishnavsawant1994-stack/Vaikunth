@@ -105,6 +105,11 @@ def test_gemini_websocket_guard(client):
     with client.websocket_connect('/api/voice/gemini-live',headers={'Origin':'http://localhost:5173'}) as ws:
         assert ws.receive_json()['type']=='error'
 
+def test_gemini_accepts_only_configured_local_ui_origin(client,monkeypatch):
+    monkeypatch.setenv('VAIKUNTH_ALLOWED_ORIGIN','http://127.0.0.1:5174')
+    with client.websocket_connect('/api/voice/gemini-live',headers={'Origin':'http://127.0.0.1:5174'}) as ws:
+        assert 'Enable cloud audio' in ws.receive_json()['message']
+
 @pytest.mark.skipif(not (shutil.which('espeak-ng') or shutil.which('espeak')),reason='eSpeak unavailable')
 def test_real_offline_synthesis(client):
     client.put('/api/voice/preferences',json={'tts':'espeak','language':'en'})

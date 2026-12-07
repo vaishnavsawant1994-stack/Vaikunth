@@ -1,6 +1,6 @@
 # Advanced Chat Workspace — integration and acceptance
 
-Baseline: `90b656e6f3e3e3ec2544465eb80ae0d9d11d3dfc` (v0.7.0 desktop). This is a source milestone, not a new qualified Windows release. Existing Rust, packaging, Windows development scripts and dependency lockfiles are unchanged.
+Baseline: `546addf5a4633cdd3803118bb7ff8e5e4ab532ca` (v0.7.0 desktop plus Advanced Chat Workspace integration). This remains a source milestone, not a new qualified Windows release. The local development launcher and Vite proxy have since been updated to support explicitly selected API and web ports when defaults are occupied.
 
 ## Implementation
 - Main navigation groups Chat, Second Brain, My Work and AI Capabilities; dedicated Chat sidebar with all/recent/pinned/favorite/unorganized/archived/deleted/bookmarked/project/task views, search, folder and filter controls.
@@ -11,13 +11,16 @@ Baseline: `90b656e6f3e3e3ec2544465eb80ae0d9d11d3dfc` (v0.7.0 desktop). This is a
 - Encrypted setup backup v2 includes chat metadata, folders, versions and collections; v1 restore remains supported. Restore validates relationships and conflicts transactionally. Chat autosave preference is deliberately excluded. Local database itself is not encrypted. Existing setup backup size cap still applies.
 
 ## Verified in this implementation environment
-- Full Python regression suite against the reconstructed exact current backend baseline: **124 passed** (110 prior tests plus 14 focused chat tests), including five authenticated backend lifecycle cycles. Focused tests cover stable legacy IDs, hierarchy/cycles, revision conflicts, filtering, archive/trash/recovery/purge, exact project/task links, scope exclusion and cloud rejection, local model override, token/origin checks, branch/version/restore, collections/template/bulk, imports and encrypted backup roundtrip. Model provider requests in these tests are fixtures; no new real model/device inference is claimed.
-- TypeScript syntax transpilation checked separately. Real dependency installation is blocked by npm connectivity in this environment, so full React typecheck/build, browser interactions and updated native Windows packaging/runtime are not accepted here. Run Windows acceptance below and inspect CI for actual results.
+- `.\scripts\test-all.ps1` passed **126 tests** after the local-origin and custom-port changes. `tsc --noEmit` and the Vite production build also passed. The resulting frontend bundle was 366 KB. Model provider requests in automated tests use fixtures; these tests do not establish live provider or device acceptance.
+- A browser acceptance pass used an isolated local database and a local Ollama model: created a folder, sent a prompt, received `Acceptance ok`, reloaded, and reopened the saved conversation. At 390×844, the page width stayed within the viewport; the inspected browser console had no errors.
+- The Tauri development window was opened and its Chat Workspace UI inspected. The sidebar, navigation, chat tabs, model selector and composer were present. This was a UI inspection only; native Chat API lifecycle, native inference and full interaction acceptance remain open.
+- The Windows desktop check previously passed Rust tests (2/2), `cargo check`, and the runtime/security suite (3/3). CI run [47880635789](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/47880635789) passed for the source baseline. The local changes after that commit have not yet been pushed or run through CI.
+- A browser endpoint collision was found during acceptance: another service occupied port 8000. `scripts/start-dev.ps1` now takes `-ApiPort` and `-WebPort`, and the Vite proxy uses `VAIKUNTH_API_TARGET`; this allows the developer to choose unoccupied loopback ports. The voice origin allowlist accepts the explicitly configured local Vite origin while retaining loopback validation.
 
 ## Limits and remaining gates
 - Conversation persistence retains the existing maximum of 40 messages and 50,000 serialized characters; the UI reports over-limit saves rather than silently truncating. At most 20 saved message revisions per chat. Autosave is opt-in and not a crash-proof unsent draft store. Existing chats default to local-only; unscoped chats can explicitly use configured cloud AI.
 - Not implemented: multi-chat tabs/split view, automated LLM summaries and folder suggestions, multi-model parallel comparison/cooperation, automatic semantic/cross-chat retrieval, automatic memory/task extraction, complete binary attachment manager, folder/PDF exports, private folder authentication or database encryption, full sync. Conversation modes are labels; agent mode does not execute autonomous actions. Bookmark view lists matching chats and highlights bookmarks; it is not a standalone message library. Folder permissions are restricted context isolation, not a multi-user access-control system.
-- Native camera, screen, microphone, installer and other outstanding desktop acceptance gates from DESKTOP-QA.md remain open.
+- Native camera, screen, microphone, installer and other outstanding desktop acceptance gates from DESKTOP-QA.md remain open. A prior local voice playback was reported clear; the later dictation transcription was not verified. Camera capture and screen sharing were not accepted here.
 
 ## Windows acceptance
 1. Stop project-owned web/desktop processes with existing scripts. Pull main safely (`git pull --ff-only origin main`). Backup existing data before testing. Use disposable profiles/records, never real owner data for destructive tests.

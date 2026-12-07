@@ -8,7 +8,9 @@ ORIGINS={'http://localhost:5173','http://127.0.0.1:5173','http://localhost:4173'
 def key(): return os.getenv('GEMINI_API_KEY') or ai_setup.credential('google')
 
 def allowed(socket):
-    return socket.url.hostname in ('localhost','127.0.0.1','::1','testserver') and socket.headers.get('origin') in ORIGINS
+    origin=socket.headers.get('origin')
+    configured=os.getenv('VAIKUNTH_ALLOWED_ORIGIN')
+    return socket.url.hostname in ('localhost','127.0.0.1','::1','testserver') and origin in (ORIGINS | ({configured} if configured else set()))
 
 async def bridge(socket:WebSocket):
     from backend import voice

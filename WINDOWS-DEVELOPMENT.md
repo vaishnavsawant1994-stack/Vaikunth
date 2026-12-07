@@ -19,7 +19,13 @@ From PowerShell at `F:\Vaikunth`:
 
 The launcher sets isolated ignored data folders under `.local/dev/desktop-data`, starts/reuses the workspace Vite server on `127.0.0.1:5173`, then starts the Tauri debug app. React HMR is provided by Vite. The FastAPI runtime starts inside the native host process lifecycle on a random loopback port and uses Uvicorn without reload. Python code changes require closing and reopening the app; Rust changes recompile through Tauri CLI. Closing the app requests an authenticated backend shutdown. The development launcher then stops only the Vite process it started.
 
-The native app requires Ollama separately. Default model is `llama3.2:latest`; change it in Setup AI if unavailable. The browser workflow remains `scripts/start-dev.ps1` and is independent.
+The native app requires Ollama separately. Default model is `llama3.2:latest`; change it in Setup AI if unavailable. The browser workflow remains `scripts/start-dev.ps1` and is independent. It normally uses API port 8000 and web port 5173. If another local service occupies either port, choose free ports explicitly, for example:
+
+```powershell
+.\scripts\start-dev.ps1 -ApiPort 8002 -WebPort 5175
+```
+
+The launcher validates that the ports differ and binds both services to loopback. Vite proxies API requests to the configured API port, and the backend allows the matching configured loopback web origin. Use `scripts/stop-dev.ps1` to stop only processes recorded by this launcher.
 
 In VS Code, use `Terminal > Run Task` and select `Vaikunth: Start Desktop Dev`, `Vaikunth: Test Desktop`, or `Vaikunth: Build Desktop Installer`.
 
@@ -29,7 +35,7 @@ Desktop development preferences, SQLite records, models and data are isolated un
 
 ## Troubleshooting
 
-- Port 5173 occupied: the desktop launcher reuses a valid local Vaikunth Vite server. It refuses unrelated listeners.
+- Port 5173 occupied: the desktop launcher reuses a valid local Vaikunth Vite server. It refuses unrelated listeners. For the separate browser development workflow, select free ports with `-ApiPort` and `-WebPort`.
 - Backend startup: packaged runtime logs are stored in `%APPDATA%\Vaikunth\logs`; development startup errors are shown by the Tauri CLI.
 - Build Tools: ensure the Visual Studio Build Tools C++ x64 components and a Windows 10/11 SDK are installed and restart the terminal after changing the installation.
 - Camera/screen access depends on Windows privacy settings and WebView2 support; see `DESKTOP-QA.md` for observed device results.
