@@ -254,7 +254,6 @@ def save(c,p,i=None):
         old=conversation(c,i)
         if old['revision']!=p.revision: raise HTTPException(409,'Conversation changed elsewhere; reopen before editing.')
         if old['meta']['deleted'] or old['meta']['archived']: raise HTTPException(409,'Restore this conversation before editing.')
-        if [(m.role,m.content) for m in p.messages]!=[(m['role'],m['content']) for m in old['messages']]:remember_version(c,old)
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),at,i))
     else:
         if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=sp.MAX_RECORDS: raise HTTPException(409,'Record limit reached.')
@@ -272,8 +271,21 @@ def save(c,p,i=None):
     ids={row[1] for row in normalized}
     positions={row[1]:row[2] for row in normalized}
     if any(row[6] and (row[6] not in ids or positions[row[6]]>=row[2]) for row in normalized):raise HTTPException(422,'Message parent must refer to an earlier message in this conversation.')
-    c.execute('DELETE FROM chat_messages WHERE chat_id=?',(i,))
-    c.executemany('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',normalized)
+    if old:
+        normalized_by_id={row[1]:row for row in normalized}
+        if any(m['id'] not in normalized_by_id or normalized_by_id[m['id']][2]!=ordinal or normalized_by_id[m['id']][3]!=m['role'] or normalized_by_id[m['id']][4]!=m['content'] for ordinal,m in enumerate(old_messages)):
+            remember_version(c,old)
+        append_only=len(normalized)>=len(old_messages) and all(row[1]==m['id'] and row[2]==n and row[3]==m['role'] and row[4]==m['content'] and row[5]==m['created'] and row[6]==m['parent_id'] and row[7]==m['provider'] and row[8]==m['model'] for n,(row,m) in enumerate(zip(normalized,old_messages)))
+    else:append_only=False
+    if append_only:
+        for row in normalized[len(old_messages):]:
+            c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',row)
+    else:
+        c.execute('UPDATE chat_messages SET ordinal=-ordinal-1 WHERE chat_id=?',(i,))
+        for row in normalized:
+            c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET ordinal=excluded.ordinal,role=excluded.role,content=excluded.content,created=excluded.created,parent_id=excluded.parent_id,provider=excluded.provider,model=excluded.model',row)
+        for prior in old_messages:
+            if prior['id'] not in ids:c.execute('DELETE FROM chat_messages WHERE chat_id=? AND message_id=?',(i,prior['id']))
     set_meta(c,i,p.meta);sp.audit(c,'chat_saved','memory',i)
     return conversation(c,i)
 

@@ -5,8 +5,8 @@ Baseline: `73a92be917fea11f6d637e3e38df13654e9dfd8e` on `main`. Track implementa
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
 | CHAT-A | Existing workspace and folders | Implemented | Existing functionality and focused API regression suite. |
-| CHAT-B | Local environment and frontend build | Passed | 130 tests, TypeScript check and Vite build pass on current working tree. |
-| CHAT-C | Normalized conversation storage | Partial | Indexed message rows, stable IDs/timestamps, legacy JSON migration, 1,001-message API roundtrip, offset pagination, long branch, v2 restore, v3 encrypted backup and idempotent create/retry regression pass. React still loads a complete history and rewrites the full message list on every save. Add migration rollback/recovery evidence, bookmarks keyed by stable IDs, query-count/performance checks and browser/native long-history acceptance. |
+| CHAT-B | Local environment and frontend build | Passed | 131 tests, TypeScript check and Vite build pass on current working tree. |
+| CHAT-C | Normalized conversation storage | Partial | Indexed message rows, stable IDs/timestamps, legacy JSON migration, 1,001-message API roundtrip, offset pagination, long branch, v2 restore, v3 encrypted backup, idempotent create/retry and append-only row writes are covered. React still loads and submits a complete history. Add migration rollback/recovery evidence, bookmarks keyed by stable IDs, query-count/performance checks and browser/native long-history acceptance. |
 | CHAT-D | Automatic saving and crash recovery | Pending | Global opt-in autosave exists after completed responses. Per-chat preferences, durable unsent drafts, interrupted-response recovery and termination/restart acceptance remain. |
 | CHAT-E | Multiple chat tabs and split screen | Pending | Separate conversations currently replace the active view. |
 | CHAT-F | AI summaries, titles and intelligent organization | Pending | First-user-message title and manual summaries only. |
@@ -23,14 +23,14 @@ Baseline: `73a92be917fea11f6d637e3e38df13654e9dfd8e` on `main`. Track implementa
 
 ## Phase 1 test record
 
-- `.\scripts\test-all.ps1`: **130 passed**; `tsc --noEmit` and Vite production build passed.
+- `.\scripts\test-all.ps1`: **131 passed**; `tsc --noEmit` and Vite production build passed.
 - `.\scripts\test-desktop.ps1`: Rust tests **2/2**, `cargo check`, runtime/security tests **3/3**.
-- New isolated tests exercise a 1,001-message create/edit/page/branch/reopen flow, stable message IDs through an edit, one-time migration of a legacy 40-message conversation, and encrypted v2 legacy-chat restore. Existing backup coverage exercises v3 normalized message restore, folders, links, bookmarks and message revisions.
+- New isolated tests exercise a 1,001-message create/edit/page/branch/reopen flow, stable message IDs through an edit, append-only database writes, idempotent create retry, one-time migration of a legacy 40-message conversation, and encrypted v2 legacy-chat restore. Existing backup coverage exercises v3 normalized message restore, folders, links, bookmarks and message revisions.
 - No packaged or owner database was migrated during these tests. The migration runs lazily when Chat Workspace opens a database; test databases were isolated under pytest temporary directories.
 
 ## Next Phase 1 work
 
-1. Switch the React conversation screen to bounded page retrieval and incremental writes so it does not hold or submit the entire history for each save.
+1. Switch the React conversation screen to bounded page retrieval and append/patch writes so it does not hold or submit the entire history for each save. Backend append-only row writes are already implemented for full-prefix saves.
 2. Add stable-message-ID bookmark storage with compatibility conversion from existing message-index bookmarks.
 3. Document and exercise a reversible migration/recovery procedure.
 4. Measure query count and latency for thousands of synthetic messages, then test long-history behavior in browser and native windows.

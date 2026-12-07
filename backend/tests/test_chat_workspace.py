@@ -68,6 +68,18 @@ def test_chat_create_retry_is_idempotent(api):
     assert continued.json()['messages'][0]['content']=='once, then continued'
     assert len(api.get(P+'/library').json()['chats'])==1
 
+def test_append_save_only_writes_new_message_rows(api):
+    chat=create(api,'Append only')
+    with sp.db() as c:
+        c.execute('CREATE TABLE chat_write_events(kind TEXT NOT NULL)')
+        for action in ('INSERT','UPDATE','DELETE'):
+            c.execute(f'CREATE TRIGGER observe_chat_{action.lower()} AFTER {action} ON chat_messages BEGIN INSERT INTO chat_write_events VALUES (\'{action}\'); END')
+    payload={'title':chat['title'],'tags':chat['tags'],'meta':chat['meta'],'revision':chat['revision'],'messages':chat['messages']+[{'role':'user','content':'append this'}]}
+    response=api.put(P+'/chats/'+chat['id'],json=payload);assert response.status_code==200,response.text
+    with sp.db() as c:
+        events=[r[0] for r in c.execute('SELECT kind FROM chat_write_events')]
+    assert events==['INSERT']
+
 def test_legacy_conversation_migrates_once_without_changing_conversation_id(api):
     raw=api.post('/api/setup/records',json={'module':'memory','kind':'conversation','title':'Old','content':json.dumps([{'role':'user','content':f'old {i}'} for i in range(40)])}).json()
     one=api.get(P+'/chats/'+raw['id']).json();two=api.get(P+'/chats/'+raw['id']).json()
