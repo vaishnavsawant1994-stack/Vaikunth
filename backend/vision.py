@@ -178,7 +178,9 @@ def recognize(data,language,size):
     if downloaded(language): args+=['--tessdata-dir',str(ROOT/'tessdata')]
     # TSV provides actual word rectangles for read-only highlighting.
     try:
-        out=subprocess.run(args+['tsv'],input=data,capture_output=True,check=True,timeout=30).stdout.decode('utf-8',errors='replace')
+        # Use the built-in TSV switch so a downloaded language-only tessdata
+        # directory does not also need Tesseract's separate `configs/tsv` file.
+        out=subprocess.run(args+['-c','tessedit_create_tsv=1'],input=data,capture_output=True,check=True,timeout=30).stdout.decode('utf-8',errors='replace')
     except FileNotFoundError: raise HTTPException(503,'Install Tesseract OCR.')
     except (subprocess.CalledProcessError,subprocess.TimeoutExpired): raise HTTPException(422,'OCR could not read this image.')
     words=[];lines={};w,h=size

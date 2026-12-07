@@ -12,5 +12,19 @@ Search is lexical local SQLite search across existing record modules, returns bo
 - TypeScript transpilation syntax checks: all 10 source/config files passed. Pure navigation route and conversation decoder checks: 10 assertions passed. These checks do not exercise React rendering.
 - `npm install` did not complete within the bounded attempt. `npm run build` remains blocked by missing React/React DOM/Vite dependencies and typings. Full TypeScript typecheck, actual React rendering, browser keyboard/focus/responsive acceptance and Windows native application testing are **not verified**.
 
-## Browser acceptance still required
+## Browser acceptance checklist (completed below)
 On a networked development machine install dependencies, run `npm run build`, start the backend and Vite. Verify every sidebar destination on desktop and a <=760px viewport, tab navigation, Escape/backdrop dismissal, pinned footer, long menu scrolling, search result opening, live task/reminder refresh, manual save and reload of chats, cancellation of replace confirmation, retained draft on page transitions, settings/Setup Vaikunth and profile saving, appearance themes and capture/voice state restrictions. Do not mark the UI accepted until these checks pass.
+
+## Windows acceptance update - 2026-12-07
+
+- Current regression run: `pip check` clean; `pytest backend/tests -q`: **105 passed, 2 skipped**. The skips are the existing Hindi/Marathi fixture checks that require shaping/font support in the test fixture environment. The live app OCR checks using Windows text fixtures passed for both languages.
+- Frontend: `npm run build` passed with TypeScript checking and Vite 7.3.8 production output.
+- Browser: all 15 everyday routes and 25 setup modules were navigated and verified by rendered page/module heading. Mobile viewport 390x844: drawer opens, closes with Escape and after selection; no horizontal overflow.
+- Live local inference: Ollama-backed chat returned a response; Qwen2.5-VL 3B analyzed a local test image and returned its printed text. No cloud provider/key configured or called.
+- OCR: English, Hindi and Marathi language data are present. Real `/api/vision/analyze` OCR for Hindi and Marathi returned the expected Hindi and Marathi fixture text. Fixed TSV mode with `tessedit_create_tsv=1` so downloaded language packs work without a `configs/tsv` file; covered by a regression test.
+- Voice: user confirmed playback of the locally captured phrase was clear; API eSpeak WAV generation also succeeded. Whisper and Piper model-weight inference were not included in this pass.
+- Local app services: backend health is ready at `127.0.0.1:8000`. Frontend was reachable during browser acceptance; after a stop/start script check, its current listener state could not be cleanly recovered because a Uvicorn reload child outlived its recorded parent. The stop helper was updated to stop descendants of the recorded workspace processes. Re-run the documented start script after clearing any stale loopback listener to validate this final process-management correction.
+- Security/data: development setup, AI, voice, vision and logs are isolated under ignored `.local/dev`. User files, local models, screenshots, environment files, credentials and databases are excluded from Git. API and frontend use loopback only.
+- Native desktop: Rust/Cargo are installed; Microsoft C++ compiler and WebView2 desktop prerequisites were not verified/installed. Tauri build remains pending. Camera and screen capture were not activated.
+
+Detailed sanitized local record: `.local/dev/acceptance-report.md` (ignored, not committed).

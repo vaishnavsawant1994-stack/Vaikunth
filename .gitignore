@@ -5,6 +5,9 @@ __pycache__/
 .pytest_cache/
 .env
 *.local
+.local/
+.playwright-cli/
+output/playwright/
 
 # Local setup data and encrypted backup exports
 *.sqlite3

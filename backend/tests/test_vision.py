@@ -100,6 +100,20 @@ def test_real_ocr(client):
     if 'eng' not in vision.langs():pytest.skip('Tesseract English not installed')
     r=call(client,'ocr');assert r.status_code==200;d=r.json();assert 'VAIKUNTH VISION' in d['reply'] and 'LOCAL OCR TEST' in d['reply'];assert len(d['words'])>=5 and all(0<=w['x']<=1 for w in d['words'])
 
+def test_ocr_tsv_works_with_downloaded_language_data(client,tmp_path,monkeypatch):
+    directory=tmp_path/'vision'/'tessdata';directory.mkdir(parents=True);(directory/'hin.traineddata').write_bytes(b'fixture')
+    monkeypatch.setattr(vision,'langs',lambda:[])
+    captured={}
+    tsv='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n5\t1\t1\t1\t1\t1\t10\t20\t30\t10\t95\tfixture\n'
+    def run(args,**kwargs):
+        captured['args']=args
+        return subprocess.CompletedProcess(args,0,tsv.encode(),b'')
+    monkeypatch.setattr(vision.subprocess,'run',run)
+    text,words=vision.recognize(b'image','hin',(100,50))
+    assert text=='fixture' and words[0]['text']=='fixture'
+    assert captured['args'][-2:]==['-c','tessedit_create_tsv=1']
+    assert str(directory) in captured['args']
+
 def test_real_pdf_page(client):
     if not shutil.which('pdftoppm'):pytest.skip('Poppler not installed')
     b=io.BytesIO();im=Image.open(io.BytesIO(sample())).convert('RGB');im.save(b,format='PDF',save_all=True,append_images=[im]);r=call(client,data=b.getvalue(),page=2);assert r.status_code==200 and r.json()['scope'].startswith('PDF page 2')
