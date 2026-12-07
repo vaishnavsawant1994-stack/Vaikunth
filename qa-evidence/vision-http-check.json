@@ -1,0 +1,73 @@
+{
+  "/api/health": {
+    "status": 200
+  },
+  "/api/ai/status": {
+    "status": 200
+  },
+  "/api/voice/status": {
+    "status": 200
+  },
+  "/api/vision/status": {
+    "status": 200,
+    "providers": 10,
+    "models": 14,
+    "engines": {
+      "tesseract": true,
+      "pdftoppm": true,
+      "ffmpeg": true
+    },
+    "ollama_online": false
+  },
+  "real_ocr": {
+    "reply": "VAIKUNTH VISION\nLOCAL OCR TEST",
+    "provider": "local-ocr",
+    "model": "tesseract",
+    "scope": "Image (first frame/page)",
+    "width": 800,
+    "height": 240,
+    "latency_ms": 156,
+    "words": [
+      {
+        "text": "VAIKUNTH",
+        "x": 0.05125,
+        "y": 0.2916666666666667,
+        "w": 0.29625,
+        "h": 0.15,
+        "confidence": 91.631638
+      },
+      {
+        "text": "VISION",
+        "x": 0.375,
+        "y": 0.2875,
+        "w": 0.19875,
+        "h": 0.15416666666666667,
+        "confidence": 96.678993
+      },
+      {
+        "text": "LOCAL",
+        "x": 0.05625,
+        "y": 0.5791666666666667,
+        "w": 0.18875,
+        "h": 0.15416666666666667,
+        "confidence": 95.907722
+      },
+      {
+        "text": "OCR",
+        "x": 0.2675,
+        "y": 0.5791666666666667,
+        "w": 0.12625,
+        "h": 0.15416666666666667,
+        "confidence": 95.533173
+      },
+      {
+        "text": "TEST",
+        "x": 0.41375,
+        "y": 0.5791666666666667,
+        "w": 0.14875,
+        "h": 0.15416666666666667,
+        "confidence": 96.023788
+      }
+    ]
+  }
+}

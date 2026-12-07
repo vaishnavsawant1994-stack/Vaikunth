@@ -5,6 +5,8 @@ import './styles.css';
 import {useVoice, VoiceSetup} from './voice';
 import {AISetup} from './ai';
 import {WakeVoice} from './wake';
+import {VisionSetup} from './vision';
+import type {VisionTab} from './vision';
 
 type Message = { role: 'user' | 'assistant'; content: string };
 type Health = { ready: boolean; model: string; detail: string; provider?:string };
@@ -19,13 +21,15 @@ function SettingsIcon() {return <svg viewBox="0 0 24 24" width="19" height="19" 
 function App() {
   const voice=useVoice();
   const [wakeOpen,setWakeOpen]=useState(false);
+  const visionSpeakAfterClose=useRef<string|null>(null);
+  const [visionStartTab,setVisionStartTab]=useState<VisionTab>('local');
   const [voiceStartTab,setVoiceStartTab]=useState<'local'|'live'>('local');
   const [sidebarOpen,setSidebarOpen] = useState(false);
   const [compact,setCompact] = useState(()=>window.matchMedia('(max-width: 760px)').matches);
   const menuButton = useRef<HTMLButtonElement>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
-  const [settingsPage,setSettingsPage] = useState<'general' | 'setup' | 'ai' | 'voice'>('general');
+  const [settingsPage,setSettingsPage] = useState<'general' | 'setup' | 'ai' | 'voice' | 'vision'>('general');
   const setupButton = useRef<HTMLButtonElement>(null);
   const setupBack = useRef<HTMLButtonElement>(null);
   const [messages,setMessages] = useState<Message[]>([]);
@@ -86,12 +90,16 @@ function App() {
     if(dialog&&!dialog.open){setSettingsPage('general');dialog.showModal();}
   }
   function openLiveVoice(){setWakeOpen(false);setVoiceStartTab('live');setSettingsPage('voice');const dialog=settingsDialog.current;if(dialog&&!dialog.open)dialog.showModal();}
+  function openVision(tab:VisionTab){setWakeOpen(false);voice.cancelCapture();voice.stopPlayback();setVisionStartTab(tab);setSettingsPage('vision');const d=settingsDialog.current;if(d&&!d.open)d.showModal();}
+  function addVision(question:string,reply:string,scope:string){if(busy.current)return;setMessages(old=>[...old,{role:'user',content:`[Visual input: ${scope}] ${question}`},{role:'assistant',content:reply}]);if(voice.prefs.auto_speak)visionSpeakAfterClose.current=reply;settingsDialog.current?.close();}
   function openSetup(){setSettingsPage('setup');void check();requestAnimationFrame(()=>setupBack.current?.focus());}
   function backToSettings(){setSettingsPage('general');requestAnimationFrame(()=>setupButton.current?.focus());}
   function restoreSettingsFocus(){
     setSettingsPage('general');
     voice.cancelCapture();
     voice.stopPlayback();
+    const visualReply=visionSpeakAfterClose.current;visionSpeakAfterClose.current=null;
+    if(visualReply)void voice.speak(visualReply);
     requestAnimationFrame(()=>{if(sidebarOpen)settingsButton.current?.focus();else menuButton.current?.focus();});
   }
   function reset(){setWakeOpen(false);if(busy.current||voice.recording||voice.busy)return;voice.stopPlayback();setMessages([]);setDraft('');setError('');if(compact)setSidebarOpen(false);requestAnimationFrame(()=>input.current?.focus());}
@@ -111,11 +119,11 @@ function App() {
     <main className="main" aria-label="Chat conversation" inert={compact&&sidebarOpen}><div className="scroll" role="log" aria-live="polite" aria-relevant="additions text"><div className="content">
       {messages.length===0 ? <section className="welcome"><div className="glow"><Mark/></div><div className="eyebrow">YOUR PERSONAL AI</div><h1>How can I help you today?</h1><p>A space for your thoughts, questions and ideas.</p></section> : <div className="conversation">{messages.map((m,i)=><article key={i} className={'turn '+m.role}>{m.role==='assistant'&&<div className="avatar"><Mark small/></div>}<div className="turn-body"><div className="author">{m.role==='assistant'?'Vaikunth':'You'}</div><div className="bubble">{m.content}</div>{m.role==='assistant'&&<button type="button" className="voice-inline" disabled={voice.recording||voice.busy} onClick={()=>void voice.speak(m.content)}>Read aloud</button>}</div></article>)}{pending&&<article className="turn assistant"><div className="avatar"><Mark small/></div><div className="turn-body"><div className="author">Vaikunth</div><div className="thinking"><span/><span/><span/><span className="sr-only">Thinking</span></div></div></article>}</div>}
       <div ref={bottom}/></div></div>
-      <div className="composer-wrap"><div className="composer-inner">{wakeOpen&&<div className="voice-message"><WakeVoice initialPhrase={voice.prefs.wake_phrase} trained={voice.prefs.wake_engine==='onnx'} available={voice.prefs.wake_engine==='onnx'?!!voice.status?.engines.wake_onnx:!!voice.status?.engines.whisper&&!!voice.status?.models.some(m=>m.id===voice.prefs.stt&&m.installed)} blocked={pending||voice.recording||voice.busy||voice.speaking} mic={voice.mic} noise={voice.prefs.noise} echo={voice.prefs.echo} onActivate={()=>{setWakeOpen(false);void voice.capture(t=>setDraft(old=>(old+' '+t).trim().slice(0,12000)),'transcribe',true);}}/></div>}{health&&!health.ready&&<div className="notice" role="status">{health.detail} <button type="button" onClick={()=>void check()}>Check again</button></div>}{error&&<div className="error" role="alert">{error}</div>}<form className="composer" onSubmit={submit}><textarea ref={input} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={onKey} placeholder="Message Vaikunth…" aria-label="Message Vaikunth" maxLength={12000} rows={2} disabled={pending}/><div className="composer-bottom"><span className="model"><span className="model-icon">✧</span> {health?.model || 'Local AI'}</span><div className="voice-composer"><button type="button" className="voice-inline" disabled={pending||voice.busy||voice.recording||voice.speaking} onClick={openLiveVoice}>Live voice</button><button type="button" className="voice-inline" disabled={pending||voice.busy||voice.recording||voice.speaking} onClick={()=>setWakeOpen(x=>!x)}>{wakeOpen?'Close wake':'Wake word'}</button><button type="button" className="voice-inline" disabled={pending||voice.busy} aria-label={voice.recording?'Stop recording':'Voice dictation'} onClick={()=>voice.recording?voice.stop():void voice.capture(t=>setDraft(old=>(old+' '+t).trim().slice(0,12000)))}>{voice.recording?'■ Stop':'🎙 Dictate'}</button>{voice.speaking&&<button type="button" className="voice-inline" onClick={voice.stopPlayback}>Stop audio</button>}<button className="send" aria-label="Send message" disabled={pending||voice.recording||voice.busy||!draft.trim()} type="submit"><Arrow/></button></div></div></form>{voice.notice&&<p className="voice-muted" role="status">{voice.notice}</p>}<div className="foot">Enter to send · Shift + Enter for a new line <span>Vaikunth can make mistakes.</span></div></div></div>
+      <div className="composer-wrap"><div className="composer-inner">{wakeOpen&&<div className="voice-message"><WakeVoice initialPhrase={voice.prefs.wake_phrase} trained={voice.prefs.wake_engine==='onnx'} available={voice.prefs.wake_engine==='onnx'?!!voice.status?.engines.wake_onnx:!!voice.status?.engines.whisper&&!!voice.status?.models.some(m=>m.id===voice.prefs.stt&&m.installed)} blocked={pending||voice.recording||voice.busy||voice.speaking} mic={voice.mic} noise={voice.prefs.noise} echo={voice.prefs.echo} onActivate={()=>{setWakeOpen(false);void voice.capture(t=>setDraft(old=>(old+' '+t).trim().slice(0,12000)),'transcribe',true);}}/></div>}{health&&!health.ready&&<div className="notice" role="status">{health.detail} <button type="button" onClick={()=>void check()}>Check again</button></div>}{error&&<div className="error" role="alert">{error}</div>}<form className="composer" onSubmit={submit}><textarea ref={input} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={onKey} placeholder="Message Vaikunth…" aria-label="Message Vaikunth" maxLength={12000} rows={2} disabled={pending}/><div className="composer-bottom"><span className="model"><span className="model-icon">✧</span> {health?.model || 'Local AI'}</span><div className="voice-composer"><button type="button" className="voice-inline" disabled={pending||voice.busy||voice.recording||voice.speaking} onClick={()=>openVision('image')}>＋ Image</button><button type="button" className="voice-inline" disabled={pending||voice.busy||voice.recording||voice.speaking} onClick={()=>openVision('screen')}>Screen</button><button type="button" className="voice-inline" disabled={pending||voice.busy||voice.recording||voice.speaking} onClick={()=>openVision('camera')}>Camera</button><button type="button" className="voice-inline" disabled={pending||voice.busy||voice.recording||voice.speaking} onClick={openLiveVoice}>Live voice</button><button type="button" className="voice-inline" disabled={pending||voice.busy||voice.recording||voice.speaking} onClick={()=>setWakeOpen(x=>!x)}>{wakeOpen?'Close wake':'Wake word'}</button><button type="button" className="voice-inline" disabled={pending||voice.busy} aria-label={voice.recording?'Stop recording':'Voice dictation'} onClick={()=>voice.recording?voice.stop():void voice.capture(t=>setDraft(old=>(old+' '+t).trim().slice(0,12000)))}>{voice.recording?'■ Stop':'🎙 Dictate'}</button>{voice.speaking&&<button type="button" className="voice-inline" onClick={voice.stopPlayback}>Stop audio</button>}<button className="send" aria-label="Send message" disabled={pending||voice.recording||voice.busy||!draft.trim()} type="submit"><Arrow/></button></div></div></form>{voice.notice&&<p className="voice-muted" role="status">{voice.notice}</p>}<div className="foot">Enter to send · Shift + Enter for a new line <span>Vaikunth can make mistakes.</span></div></div></div>
     </main></div>
-    <dialog ref={settingsDialog} id="vaikunth-settings" className={'settings-dialog'+(settingsPage==='voice'||settingsPage==='ai'?' wide-dialog':'')} aria-labelledby="settings-title" onClose={restoreSettingsFocus} onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close();}}>
+    <dialog ref={settingsDialog} id="vaikunth-settings" className={'settings-dialog'+(settingsPage==='voice'||settingsPage==='ai'||settingsPage==='vision'?' wide-dialog':'')} aria-labelledby="settings-title" onClose={restoreSettingsFocus} onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close();}}>
       <div className="settings-panel">
-        <header className="settings-header"><div className="settings-heading"><SettingsIcon/><h2 id="settings-title">{settingsPage==='setup'?'Setup Vaikunth':settingsPage==='ai'?'Setup AI':settingsPage==='voice'?'Setup Voice':'Settings'}</h2></div><button type="button" className="settings-close" aria-label="Close settings" onClick={()=>settingsDialog.current?.close()} autoFocus>×</button></header>
+        <header className="settings-header"><div className="settings-heading"><SettingsIcon/><h2 id="settings-title">{settingsPage==='setup'?'Setup Vaikunth':settingsPage==='ai'?'Setup AI':settingsPage==='voice'?'Setup Voice':settingsPage==='vision'?'Setup Vision':'Settings'}</h2></div><button type="button" className="settings-close" aria-label="Close settings" onClick={()=>settingsDialog.current?.close()} autoFocus>×</button></header>
         <div className="settings-content">
           {settingsPage==='general'?<>
           <h3>Setup</h3>
@@ -126,13 +134,14 @@ function App() {
           <div className="settings-row"><span>Status</span><strong className="settings-status" role="status"><span className={'indicator '+(health?.ready?'online':'')}/>{checking?'Checking…':health?.ready?'Connected':health?'Offline':'Unknown'}</strong></div>
           {health&&!health.ready&&<p className="settings-detail">{health.detail}</p>}
           <button type="button" className="settings-refresh" disabled={checking} onClick={()=>void check()}>{checking?'Checking…':'Check connection'}</button>
-          <h3>About</h3><div className="settings-row"><span>Application</span><strong>Vaikunth</strong></div><div className="settings-row"><span>Version</span><strong>0.3.2</strong></div>
+          <h3>About</h3><div className="settings-row"><span>Application</span><strong>Vaikunth</strong></div><div className="settings-row"><span>Version</span><strong>0.4.0</strong></div>
           </>:settingsPage==='setup'?<>
           <button ref={setupBack} type="button" className="setup-back" onClick={backToSettings}>← Back to Settings</button>
           <p className="setup-intro">Configure your personal AI.</p>
           <button type="button" className="setup-entry" onClick={()=>setSettingsPage('ai')}><span className="setup-number">01</span><span className="setup-entry-text"><strong>Setup AI</strong><small>Local LLM and Air LLM</small></span><span className="setup-chevron">›</span></button>
           <button type="button" className="setup-entry voice-entry" onClick={()=>setSettingsPage('voice')}><span className="setup-number">02</span><span className="setup-entry-text"><strong>Setup Voice</strong><small>Listening, speaking, voice library and audio devices</small></span><span className="setup-chevron">›</span></button>
-          </>:settingsPage==='voice'?<><button type="button" className="setup-back" onClick={()=>{voice.cancelCapture();setSettingsPage('setup');}}>← Back to Setup Vaikunth</button><VoiceSetup v={voice} initialTab={voiceStartTab}/></>:<>
+          <button type="button" className="setup-entry voice-entry" onClick={()=>{setVisionStartTab('local');setSettingsPage('vision');}}><span className="setup-number">03</span><span className="setup-entry-text"><strong>Setup Vision</strong><small>Local and cloud vision, camera, screen and OCR</small></span><span className="setup-chevron">›</span></button>
+          </>:settingsPage==='vision'?<><button type="button" className="setup-back" onClick={()=>setSettingsPage('setup')}>← Back to Setup Vaikunth</button><VisionSetup initialTab={visionStartTab} onChat={addVision} onSpeak={text=>void voice.speak(text)} onAI={()=>setSettingsPage('ai')} voice={voice}/></>:settingsPage==='voice'?<><button type="button" className="setup-back" onClick={()=>{voice.cancelCapture();setSettingsPage('setup');}}>← Back to Setup Vaikunth</button><VoiceSetup v={voice} initialTab={voiceStartTab}/></>:<>
           <button ref={setupBack} type="button" className="setup-back" onClick={()=>setSettingsPage('setup')}>← Back to Setup Vaikunth</button>
           <AISetup onSelect={()=>void check()}/>
           </>}

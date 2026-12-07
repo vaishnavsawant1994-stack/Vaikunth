@@ -141,6 +141,9 @@ def pull_worker(model,job):
 def pull(body:Pull,request:Request):
     voice.guard(request); m=valid_model(body.model)
     if m not in CATALOG: raise HTTPException(422,'Choose a model from the curated catalog.')
+    return start_pull(m)
+
+def start_pull(m):
     with LOCK:
         if JOBS.get(m,{}).get('state')=='downloading': return {'state':'downloading'}
         if any(j['state']=='downloading' for j in JOBS.values()): raise HTTPException(409,'Finish or cancel the current download first.')
@@ -157,7 +160,10 @@ def cancel(body:Pull,request:Request):
 @router.post('/remove')
 def remove(body:Pull,request:Request):
     voice.guard(request);valid_model(body.model);s=selection()
-    if s.provider=='local' and body.model==s.model: raise HTTPException(409,'Select another model first.')
+    if s.provider=='local' and body.model==s.model: raise HTTPException(409,'Select another chat model first.')
+    from backend import vision
+    v=vision.preferences()
+    if v.provider=='local' and body.model==v.model: raise HTTPException(409,'Select another vision model first.')
     with LOCK:
         if JOBS.get(body.model,{}).get('state')=='downloading': raise HTTPException(409,'Cancel download first.')
     try:

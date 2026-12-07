@@ -4,10 +4,10 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from backend import ai_setup, voice, gemini_live
+from backend import ai_setup, voice, gemini_live, vision
 from pydantic import BaseModel, Field, field_validator
 
-app = FastAPI(title="Vaikunth Chat", version="0.3.2")
+app = FastAPI(title="Vaikunth Chat", version="0.4.0")
 MODEL = os.getenv("VAIKUNTH_MODEL", "qwen2.5:3b")
 OLLAMA_URL = os.getenv("VAIKUNTH_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 SYSTEM = "You are Vaikunth, a helpful personal AI assistant. Be clear, practical and honest. Do not claim to have performed actions or accessed data unless actually available."
@@ -82,16 +82,30 @@ async def chat(request: ChatRequest, http_request: Request):
 from backend.voice import router as voice_router
 app.include_router(voice_router)
 app.include_router(ai_setup.router)
+app.include_router(vision.router)
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
+
+@app.middleware("http")
+async def vision_upload_gate(request: Request, call_next):
+    if request.url.path == "/api/vision/analyze":
+        try:
+            voice.guard(request)
+            length=int(request.headers.get("content-length", "-1"))
+            if length<0:return JSONResponse(status_code=411,content={"detail":"Content-Length is required for visual uploads."})
+            if length>vision.MAX_UPLOAD+65536:return JSONResponse(status_code=413,content={"detail":"Visual upload is too large."})
+        except HTTPException as e:return JSONResponse(status_code=e.status_code,content={"detail":e.detail})
+        except ValueError:return JSONResponse(status_code=400,content={"detail":"Invalid upload size."})
+    return await call_next(request)
+
 from fastapi import Request
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith(('/api/voice/','/api/ai/')):
-        return JSONResponse(status_code=422, content={'detail':'Invalid voice request. Check the selected values.'})
+    if request.url.path.startswith(('/api/voice/','/api/ai/','/api/vision/')):
+        return JSONResponse(status_code=422, content={'detail':'Invalid setup request. Check the selected values.'})
     return await request_validation_exception_handler(request, exc)
 
 app.add_api_websocket_route("/api/voice/gemini-live",gemini_live.bridge)
