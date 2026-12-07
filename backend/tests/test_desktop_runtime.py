@@ -16,11 +16,11 @@ def test_desktop_api_requires_runtime_token(monkeypatch):
     with TestClient(app) as client:
         assert client.get('/api/health').status_code == 403
         assert client.get('/api/health', headers={'X-Vaikunth-Token': 'wrong'}).status_code == 403
-        response = client.get('/api/health', headers={
+        response = client.get('/api/desktop/ready', headers={
             'X-Vaikunth-Token': 'a-test-only-runtime-secret',
             'Origin': 'http://tauri.localhost',
         })
-        assert response.status_code == 200
+        assert response.status_code == 200 and response.json() == {'ready': True}
         assert response.headers['access-control-allow-origin'] == 'http://tauri.localhost'
 
 
@@ -67,7 +67,7 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
                     log_file.flush()
                     raise AssertionError(f'desktop backend exited during startup in cycle {cycle + 1}: {log_path.read_text(errors="replace")}')
                 try:
-                    response = httpx.get(base + '/api/health', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=1, trust_env=False)
+                    response = httpx.get(base + '/api/desktop/ready', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=1, trust_env=False)
                     if response.status_code == 200:
                         break
                 except httpx.HTTPError:
@@ -75,7 +75,7 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
             else:
                 log_file.flush()
                 raise AssertionError(f'desktop backend did not become ready in cycle {cycle + 1}: {log_path.read_text(errors="replace")}')
-            assert httpx.get(base + '/api/health', timeout=2, trust_env=False).status_code == 403
+            assert httpx.get(base + '/api/desktop/ready', timeout=2, trust_env=False).status_code == 403
             stopped = httpx.post(base + '/api/desktop/shutdown', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=2, trust_env=False)
             assert stopped.status_code == 200 and stopped.json()['stopping']
             assert process.wait(timeout=8) == 0

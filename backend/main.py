@@ -99,6 +99,13 @@ async def desktop_shutdown(request: Request):
     server.should_exit = True
     return {'stopping': True}
 
+@app.get('/api/desktop/ready')
+async def desktop_ready(request: Request):
+    if not os.getenv('VAIKUNTH_RUNTIME_TOKEN'):
+        raise HTTPException(404, 'Desktop runtime endpoint is unavailable.')
+    voice.guard(request)
+    return {'ready': True}
+
 from backend.voice import router as voice_router
 app.include_router(voice_router)
 app.include_router(ai_setup.router)

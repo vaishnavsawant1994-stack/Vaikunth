@@ -200,7 +200,7 @@ fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
     let deadline = Instant::now() + Duration::from_secs(45);
     while Instant::now() < deadline {
         if let Ok(response) = client
-            .get(format!("{base_url}/api/health"))
+            .get(format!("{base_url}/api/desktop/ready"))
             .header("X-Vaikunth-Token", &token)
             .send()
         {
