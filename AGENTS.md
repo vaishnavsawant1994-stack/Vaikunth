@@ -18,3 +18,7 @@ Keep all 25 configuration modules in Settings; everyday navigation uses the exis
 
 ## Native Windows desktop (v0.7.0)
 Use Tauri 2 and the same React frontend. Keep the FastAPI API on loopback and require a per-launch random desktop token; never accept arbitrary localhost services as the Vaikunth backend. Keep credentials in OS secure storage/environment, and do not put the native token in logs, URLs or persistent files. Restrict Tauri capabilities; do not add shell, broad filesystem, automation or background capture permissions. Audio, camera and screen access must follow a visible user action and release media on stop/hide/exit. Development and packaged app data must remain separate unless an explicit backed-up migration is implemented. Do not claim desktop acceptance from Cargo compilation alone; follow DESKTOP-QA.md and record actual window/device/installer evidence.
+
+
+## Advanced Chat Workspace
+Preserve canonical legacy conversation IDs and message records. Use chat-workspace APIs for organization, versioning and removal. Keep folder/project/task context explicitly opted in, local-only and isolated; temporary chats are never persisted or sent to cloud. Do not bypass desktop authentication. See CHAT-WORKSPACE-QA.md for implemented scope, limitations and acceptance requirements. Do not claim full frontend, Windows or advanced feature completion without evidence.

@@ -147,6 +147,7 @@ def get_record(c,ident):
 def search_records(c,modules,query='',limit=100,active_only=False,kind=''):
     marks=','.join('?' for _ in modules)
     rows=[unpack(r) for r in c.execute(f'SELECT * FROM records WHERE module IN ({marks}) ORDER BY updated DESC',tuple(modules))]
+    rows=[r for r in rows if not (r['kind']=='conversation' and r['status']=='archived')]
     if kind: rows=[r for r in rows if r['kind']==kind]
     if active_only: rows=[r for r in rows if r['status']=='active' and r['kind']!='conversation']
     if query.strip():
@@ -188,7 +189,7 @@ def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',re
     with db() as c:
         if record_id:
             r=get_record(c,record_id)
-            if r['module']!=module or (kind and r['kind']!=kind):raise HTTPException(404,'Record not found.')
+            if r['module']!=module or (kind and r['kind']!=kind) or (r['kind']=='conversation' and r['status']=='archived'):raise HTTPException(404,'Record not found.')
             return {'records':[r]}
         return {'records':search_records(c,[module],query,limit,kind=kind)}
 
@@ -214,13 +215,22 @@ def update_record(ident:str,r:Record,request:Request):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');old=get_record(c,ident)
         if old['module']!=r.module:raise HTTPException(422,'Module cannot be changed.')
+        if old['kind']=='conversation' or r.kind=='conversation':raise HTTPException(409,'Use Chat workspace to modify conversations.')
+        if old['kind']!=r.kind or r.status=='archived':
+            from backend.chat_workspace import unlink_workspace_record
+            unlink_workspace_record(c,ident)
         c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(r.model_dump_json(),now(),ident));audit(c,'updated',r.module,ident)
         return get_record(c,ident)
 @router.delete('/records/{ident}')
 def delete_record(ident:str,request:Request):
     voice.guard(request)
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');r=get_record(c,ident);c.execute('DELETE FROM records WHERE id=?',(ident,));audit(c,'deleted',r['module'],ident)
+        c.execute('BEGIN IMMEDIATE');r=get_record(c,ident)
+        if r['kind']=='conversation':raise HTTPException(409,'Use Chat workspace Recently Deleted to remove conversations.')
+        if r['module'] in ('workspace','knowledge','memory'):
+            from backend.chat_workspace import unlink_workspace_record
+            unlink_workspace_record(c,ident)
+        c.execute('DELETE FROM records WHERE id=?',(ident,));audit(c,'deleted',r['module'],ident)
     return {'deleted':True}
 
 @router.get('/memory/graph')
@@ -299,7 +309,8 @@ def export_backup(p:Password,request:Request):
     voice.guard(request)
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
-        payload={'version':1,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump()}
+        from backend.chat_workspace import backup_snapshot
+        payload={'version':2,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump(),'chat_workspace':backup_snapshot(c)}
         raw=json.dumps(payload,ensure_ascii=False).encode()
         if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
         envelope=encrypt(raw,p.password);audit(c,'exported','backup')
@@ -308,7 +319,7 @@ def export_backup(p:Password,request:Request):
 def restore_backup(p:Restore,request:Request):
     voice.guard(request);data=decrypt(p.envelope,p.password)
     try:
-        if not isinstance(data,dict) or data['version']!=1 or not isinstance(data['records'],list) or len(data['records'])>MAX_RECORDS:raise ValueError()
+        if not isinstance(data,dict) or data['version'] not in (1,2) or not isinstance(data['records'],list) or len(data['records'])>MAX_RECORDS:raise ValueError()
         pref=Preferences.model_validate(data['preferences']);validated=[];ids=set()
         for raw in data['records']:
             ident=str(uuid.UUID(raw['id']))
@@ -323,9 +334,14 @@ def restore_backup(p:Restore,request:Request):
         additions=[(ident,r) for ident,r in validated if ident not in existing]
         if conflicts:raise HTTPException(409,'Backup conflicts with existing records; no records changed.')
         if len(existing)+len(additions)>MAX_RECORDS:raise HTTPException(409,'Restore exceeds record limit.')
-        if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'preferences_will_change':pref!=preferences(c)}
+        from backend.chat_workspace import restore_snapshot
+        snapshot=data.get('chat_workspace') if data['version']==2 else None
+        if data['version']==2 and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
+        chat_counts=restore_snapshot(c,snapshot,validated,False) if snapshot is not None else {}
+        if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'preferences_will_change':pref!=preferences(c),**chat_counts}
         # Restore preferences but never automatically opt in to memory context.
         pref.context_enabled=False
         for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
+        if snapshot is not None:restore_snapshot(c,snapshot,validated,True)
         write_preferences(c,pref);audit(c,'restored','backup')
-        return {'restored':len(additions),'preferences_restored':True}
+        return {'restored':len(additions),'preferences_restored':True,**chat_counts}
