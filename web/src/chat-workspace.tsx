@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import type {FormEvent,ReactNode} from 'react';
 import {NavIcon,navigation} from './navigation';
 import type {Page} from './navigation';
-export type ChatMessage={role:'user'|'assistant';content:string};
+export type ChatMessage={id?:string;created?:string;parent_id?:string;provider?:string;model?:string;role:'user'|'assistant';content:string};
 export type Meta={folder:string;project:string;task:string;pinned:boolean;favorite:boolean;archived:boolean;deleted:boolean;local_only:boolean;mode:string;notes:string;summary:string;bookmarks:number[];provenance:Record<string,{provider:string;model:string}>;linked_files:string[];linked_memories:string[];preferred_model:string};
 export const emptyMeta:Meta={folder:'',project:'',task:'',pinned:false,favorite:false,archived:false,deleted:false,local_only:false,mode:'general',notes:'',summary:'',bookmarks:[],provenance:{},linked_files:[],linked_memories:[],preferred_model:''};
 export type ChatInfo={id:string;title:string;tags:string;revision:string;updated:string;meta:Meta};

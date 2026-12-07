@@ -101,7 +101,9 @@ def validate_record(r):
     if r.module=='memory' and r.kind=='conversation':
         try:
             messages=json.loads(r.content)
-            if not isinstance(messages,list) or not 1<=len(messages)<=40 or any(not isinstance(m,dict) or set(m)!={'role','content'} or m['role'] not in ('user','assistant') or not isinstance(m['content'],str) or not 1<=len(m['content'])<=12000 or not m['content'].strip() for m in messages):raise ValueError()
+            # [] is the normalized Chat Workspace metadata placeholder. Older v1/v2
+            # imports remain accepted and are migrated into chat_messages on access.
+            if messages!=[] and (not isinstance(messages,list) or not 1<=len(messages)<=40 or any(not isinstance(m,dict) or set(m)!={'role','content'} or m['role'] not in ('user','assistant') or not isinstance(m['content'],str) or not 1<=len(m['content'])<=12000 or not m['content'].strip() for m in messages)):raise ValueError()
         except (ValueError,TypeError,KeyError):raise HTTPException(422,'Invalid saved conversation.')
     if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders require a due date.')
     if r.repeat_days and r.module!='automation': raise HTTPException(422,'Only reminders may repeat.')
@@ -190,6 +192,9 @@ def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',re
         if record_id:
             r=get_record(c,record_id)
             if r['module']!=module or (kind and r['kind']!=kind) or (r['kind']=='conversation' and r['status']=='archived'):raise HTTPException(404,'Record not found.')
+            if r['module']=='memory' and r['kind']=='conversation':
+                from backend.chat_workspace import conversation,ensure_tables
+                ensure_tables(c);r=conversation(c,record_id)
             return {'records':[r]}
         return {'records':search_records(c,[module],query,limit,kind=kind)}
 
@@ -208,7 +213,12 @@ def create_record(r:Record,request:Request):
         c.execute('BEGIN IMMEDIATE')
         if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
         c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),at,at));audit(c,'created',r.module,ident)
-        return get_record(c,ident)
+        if r.module=='memory' and r.kind=='conversation':
+            from backend.chat_workspace import ensure_tables,migrate_legacy_records
+            ensure_tables(c);migrate_legacy_records(c,[ident])
+        created=get_record(c,ident)
+        if r.module=='memory' and r.kind=='conversation':created['content']=r.content
+        return created
 @router.put('/records/{ident}')
 def update_record(ident:str,r:Record,request:Request):
     voice.guard(request);validate_record(r)
@@ -310,7 +320,8 @@ def export_backup(p:Password,request:Request):
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         from backend.chat_workspace import backup_snapshot
-        payload={'version':2,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump(),'chat_workspace':backup_snapshot(c)}
+        snapshot=backup_snapshot(c) # also migrates legacy JSON chats before their metadata is serialized
+        payload={'version':3,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump(),'chat_workspace':snapshot}
         raw=json.dumps(payload,ensure_ascii=False).encode()
         if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
         envelope=encrypt(raw,p.password);audit(c,'exported','backup')
@@ -319,7 +330,7 @@ def export_backup(p:Password,request:Request):
 def restore_backup(p:Restore,request:Request):
     voice.guard(request);data=decrypt(p.envelope,p.password)
     try:
-        if not isinstance(data,dict) or data['version'] not in (1,2) or not isinstance(data['records'],list) or len(data['records'])>MAX_RECORDS:raise ValueError()
+        if not isinstance(data,dict) or data['version'] not in (1,2,3) or not isinstance(data['records'],list) or len(data['records'])>MAX_RECORDS:raise ValueError()
         pref=Preferences.model_validate(data['preferences']);validated=[];ids=set()
         for raw in data['records']:
             ident=str(uuid.UUID(raw['id']))
@@ -335,13 +346,15 @@ def restore_backup(p:Restore,request:Request):
         if conflicts:raise HTTPException(409,'Backup conflicts with existing records; no records changed.')
         if len(existing)+len(additions)>MAX_RECORDS:raise HTTPException(409,'Restore exceeds record limit.')
         from backend.chat_workspace import restore_snapshot
-        snapshot=data.get('chat_workspace') if data['version']==2 else None
-        if data['version']==2 and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
+        snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
+        if data['version'] in (2,3) and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
         chat_counts=restore_snapshot(c,snapshot,validated,False) if snapshot is not None else {}
         if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'preferences_will_change':pref!=preferences(c),**chat_counts}
         # Restore preferences but never automatically opt in to memory context.
         pref.context_enabled=False
         for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
+        from backend.chat_workspace import ensure_tables,migrate_legacy_records
+        ensure_tables(c);migrate_legacy_records(c,[ident for ident,r in additions if r.module=='memory' and r.kind=='conversation'])
         if snapshot is not None:restore_snapshot(c,snapshot,validated,True)
         write_preferences(c,pref);audit(c,'restored','backup')
         return {'restored':len(additions),'preferences_restored':True,**chat_counts}

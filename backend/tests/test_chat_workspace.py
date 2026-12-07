@@ -1,4 +1,5 @@
 import json
+import uuid
 import pytest
 from fastapi.testclient import TestClient
 from backend import main, setup_platform as sp
@@ -30,6 +31,69 @@ def test_legacy_record_same_identity(api):
     c=api.get(P+'/library').json()['chats'][0];assert c['id']==r['id']
     assert api.get(P+'/chats/'+r['id']).json()['messages'][0]['content']=='Old discussion'
     assert len(api.get('/api/setup/records?module=memory&kind=conversation').json()['records'])==1
+
+def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_path,monkeypatch):
+    payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
+    r=api.post(P+'/chats',json=payload);assert r.status_code==201,r.text
+    chat=r.json();ident=chat['id'];assert len(chat['messages'])==1000
+    first_ids=[m['id'] for m in chat['messages'][:3]]
+    assert len(set(first_ids))==3 and all(chat['messages'][i]['created'] for i in range(3))
+    page=api.get(P+f'/chats/{ident}/messages',params={'offset':450,'limit':100}).json()
+    assert page['total']==1000 and page['has_more'] and [m['content'] for m in page['messages']]==[f'message {i} '+('x'*80) for i in range(450,550)]
+    assert api.get(P+f'/chats/{ident}/messages',params={'limit':201}).status_code==422
+    changed=list(chat['messages']);changed[10]={**changed[10],'content':'edited message 10'};changed.append({'role':'user','content':'message 1000'})
+    updated=api.put(P+f'/chats/{ident}',json={**payload,'messages':changed,'revision':chat['revision'],'meta':chat['meta']})
+    assert updated.status_code==200,updated.text
+    assert [m['id'] for m in updated.json()['messages'][:3]]==first_ids
+    assert updated.json()['messages'][10]['id']==chat['messages'][10]['id']
+    branch=api.post(P+f'/chats/{ident}/fork',json={'title':'Long branch','through':1001})
+    assert branch.status_code==201 and len(branch.json()['messages'])==1001
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'data')
+    restarted=TestClient(main.app)
+    recovered=restarted.get(P+f'/chats/{ident}/messages',params={'offset':1000,'limit':10})
+    assert recovered.status_code==200 and recovered.json()['total']==1001
+    assert recovered.json()['messages'][0]['content']=='message 1000'
+    with sp.db() as c:
+        row=sp.get_record(c,ident)
+        assert row['content']=='[]'
+        assert c.execute('SELECT COUNT(*) FROM chat_messages WHERE chat_id=?',(ident,)).fetchone()[0]==1001
+
+def test_chat_create_retry_is_idempotent(api):
+    key='request-retry-123';payload={'title':'Retry-safe','messages':[{'role':'user','content':'once'}],'idempotency_key':key}
+    first=api.post(P+'/chats',json=payload);retry=api.post(P+'/chats',json=payload)
+    assert first.status_code==201 and retry.status_code==201 and first.json()['id']==retry.json()['id']
+    changed={**payload,'messages':[{'role':'user','content':'once, then continued'}]}
+    continued=api.post(P+'/chats',json=changed)
+    assert continued.status_code==201 and continued.json()['id']==first.json()['id']
+    assert continued.json()['messages'][0]['content']=='once, then continued'
+    assert len(api.get(P+'/library').json()['chats'])==1
+
+def test_legacy_conversation_migrates_once_without_changing_conversation_id(api):
+    raw=api.post('/api/setup/records',json={'module':'memory','kind':'conversation','title':'Old','content':json.dumps([{'role':'user','content':f'old {i}'} for i in range(40)])}).json()
+    one=api.get(P+'/chats/'+raw['id']).json();two=api.get(P+'/chats/'+raw['id']).json()
+    assert one['id']==raw['id'] and len(one['messages'])==40
+    assert [m['id'] for m in one['messages']]==[m['id'] for m in two['messages']]
+    assert api.get(P+'/chats/'+raw['id']+'/messages',params={'offset':39}).json()['messages'][0]['content']=='old 39'
+
+def test_encrypted_v2_backup_with_legacy_chat_json_restores(api,tmp_path,monkeypatch):
+    ident=str(uuid.uuid4());body=[{'role':'user','content':'from v2 backup'},{'role':'assistant','content':'restored'}]
+    record=sp.Record(module='memory',kind='conversation',title='Legacy backup',content=json.dumps(body))
+    with sp.db() as c:
+        c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,'memory',record.model_dump_json(),sp.now(),sp.now()))
+    exported=api.post('/api/setup/backup/export',json={'password':'v3-backup-password'})
+    assert exported.status_code==200
+    v3=sp.decrypt(exported.json()['envelope'],'v3-backup-password')
+    assert v3['version']==3 and v3['chat_workspace']['messages'][ident][0]['content']=='from v2 backup'
+    assert next(x for x in v3['records'] if x['id']==ident)['content']=='[]'
+    data={'version':2,'records':[{'id':ident,**record.model_dump()}],'preferences':sp.Preferences().model_dump(),'chat_workspace':{'folders':{},'meta':{},'versions':{},'collections':{}}}
+    envelope=sp.encrypt(json.dumps(data).encode(),'v2-backup-password')
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'v2-restore')
+    restored=TestClient(main.app)
+    result=restored.post('/api/setup/backup/restore',json={'password':'v2-backup-password','envelope':envelope,'confirm':True})
+    assert result.status_code==200,result.text
+    chat=restored.get(P+'/chats/'+ident);assert chat.status_code==200
+    assert [m['content'] for m in chat.json()['messages']]==['from v2 backup','restored']
+    assert chat.json()['id']==ident
 
 def test_nested_folders_and_cycles(api):
     a=folder(api,'Parent');b=folder(api,'Child',a['id']);c=create(api,meta={'folder':b['id']})
@@ -89,7 +153,7 @@ def test_backup_folders_links_and_versions(api,monkeypatch,tmp_path):
     assert preview.json()['new_folders']==2 and preview.json()['new_chat_versions']==1
     assert not api.get(P+'/library').json()['chats']
     assert api.post('/api/setup/backup/restore',json={**data,'confirm':True}).status_code==200
-    got=api.get(P+'/chats/'+i).json();assert got['meta']['folder']==child['id'] and got['meta']['project']==pr
+    got=api.get(P+'/chats/'+i).json();assert got['meta']['folder']==child['id'] and got['meta']['project']==pr and got['meta']['bookmarks']==[0]
     versions=api.get(P+'/chats/'+i+'/versions').json()['versions']
     restore=api.post(P+'/chats/'+i+'/versions/'+versions[0]['id']+'/restore',json={'revision':got['revision']});assert restore.status_code==200,restore.text
     assert restore.json()['messages']==c['messages']

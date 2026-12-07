@@ -1,5 +1,6 @@
 """Local chat organization. Legacy conversation records remain the canonical message store."""
 import json
+import hashlib
 import uuid
 from contextlib import contextmanager
 from typing import Literal
@@ -26,8 +27,13 @@ class Folder(Strict):
         return v.strip()
 
 class Message(Strict):
+    id: str = Field('',max_length=64)
+    created: str = Field('',max_length=40)
     role: Literal['user','assistant']
     content: str = Field(min_length=1,max_length=12000)
+    parent_id: str = Field('',max_length=64)
+    provider: str = Field('',max_length=64)
+    model: str = Field('',max_length=200)
     @field_validator('content')
     @classmethod
     def clean(cls,v):
@@ -50,18 +56,19 @@ class Meta(Strict):
     mode: Literal['general','personal','project','task','research','coding','learning','planning','creative','live','agent']='general'
     notes: str=Field('',max_length=8000)
     summary: str=Field('',max_length=8000)
-    bookmarks: list[int]=Field(default_factory=list,max_length=40)
-    provenance: dict[int,Provenance]=Field(default_factory=dict,max_length=40)
+    bookmarks: list[int]=Field(default_factory=list,max_length=10000)
+    provenance: dict[int,Provenance]=Field(default_factory=dict,max_length=10000)
     linked_files: list[str]=Field(default_factory=list,max_length=20)
     linked_memories: list[str]=Field(default_factory=list,max_length=20)
     preferred_model: str=Field('',max_length=200)
 
 class Save(Strict):
     title: str=Field(min_length=1,max_length=160)
-    messages: list[Message]=Field(min_length=1,max_length=40)
+    messages: list[Message]=Field(min_length=1,max_length=10000)
     revision: str=Field('',max_length=64)
     tags: str=Field('',max_length=200)
     meta: Meta=Field(default_factory=Meta)
+    idempotency_key: str=Field('',max_length=64,pattern='^[A-Za-z0-9_-]*$')
     @field_validator('title')
     @classmethod
     def clean(cls,v):
@@ -76,12 +83,12 @@ class Rename(Strict):
 
 class Fork(Strict):
     title: str=Field(min_length=1,max_length=160)
-    through: int=Field(ge=1,le=40)
+    through: int=Field(ge=1,le=10000)
 
 class VersionContent(Strict):
-    messages: list[Message]=Field(min_length=1,max_length=40)
-    bookmarks: list[int]=Field(default_factory=list,max_length=40)
-    provenance: dict[int,Provenance]=Field(default_factory=dict,max_length=40)
+    messages: list[Message]=Field(min_length=1,max_length=10000)
+    bookmarks: list[int]=Field(default_factory=list,max_length=10000)
+    provenance: dict[int,Provenance]=Field(default_factory=dict,max_length=10000)
 
 class VersionRestore(Strict):
     revision: str=Field(max_length=64)
@@ -90,7 +97,7 @@ class ImportChat(Strict):
     version: Literal[1]=1
     title: str=Field(min_length=1,max_length=160)
     tags: str=Field('',max_length=200)
-    messages: list[Message]=Field(min_length=1,max_length=40)
+    messages: list[Message]=Field(min_length=1,max_length=10000)
     meta: Meta=Field(default_factory=Meta)
 
 class Merge(Strict):
@@ -124,6 +131,25 @@ class Bulk(Strict):
 class ChatPreferences(Strict):
     auto_save: bool=False
 
+def migrate_legacy_records(c,identifiers=None):
+    if identifiers is None:
+        rows=c.execute("SELECT id,payload FROM records WHERE module='memory'").fetchall()
+    else:
+        ids=list(dict.fromkeys(identifiers))
+        rows=[] if not ids else c.execute("SELECT id,payload FROM records WHERE module='memory' AND id IN ("+','.join('?' for _ in ids)+")",ids).fetchall()
+    for row in rows:
+        if c.execute('SELECT 1 FROM chat_messages WHERE chat_id=? LIMIT 1',(row['id'],)).fetchone():continue
+        raw=json.loads(row['payload'])
+        if raw.get('kind')!='conversation':continue
+        try:messages=json.loads(raw['content'])
+        except (ValueError,TypeError,KeyError):continue
+        if not isinstance(messages,list) or not messages:continue
+        for ordinal,message in enumerate(messages):
+            if not isinstance(message,dict) or message.get('role') not in ('user','assistant') or not isinstance(message.get('content'),str):continue
+            c.execute('INSERT OR IGNORE INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',(row['id'],str(uuid.uuid4()),ordinal,message['role'],message['content'],sp.now()))
+        raw['content']='[]'
+        c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(raw,ensure_ascii=False),row['id']))
+
 def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_folders(id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_meta(id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE, payload TEXT NOT NULL)')
@@ -131,12 +157,26 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_preferences(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, payload TEXT NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS chat_version_idx ON chat_versions(chat_id,created)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_schema(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_idempotency(key TEXT PRIMARY KEY, chat_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, request_hash TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_messages(chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, message_id TEXT NOT NULL, ordinal INTEGER NOT NULL, role TEXT NOT NULL CHECK(role IN (\'user\',\'assistant\')), content TEXT NOT NULL, created TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT \'\', provider TEXT NOT NULL DEFAULT \'\', model TEXT NOT NULL DEFAULT \'\', PRIMARY KEY(chat_id,message_id), UNIQUE(chat_id,ordinal))')
+    c.execute('CREATE INDEX IF NOT EXISTS chat_message_order_idx ON chat_messages(chat_id,ordinal)')
+    c.execute('CREATE INDEX IF NOT EXISTS chat_message_parent_idx ON chat_messages(chat_id,parent_id)')
+    # Migration v1 copies legacy JSON arrays exactly once and preserves each conversation ID.
+    c.execute('INSERT OR IGNORE INTO chat_schema VALUES (1,0)')
+    version=c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]
+    if version<1:
+        migrate_legacy_records(c)
+        c.execute('UPDATE chat_schema SET version=1 WHERE id=1')
 
 @contextmanager
 def store(write=False):
     with sp.db() as c:
         ensure_tables(c)
-        if write: c.execute('BEGIN IMMEDIATE')
+        if write:
+            # Commit any lazy schema migration before taking the operation lock.
+            c.commit()
+            c.execute('BEGIN IMMEDIATE')
         yield c
 
 def read_preferences(c):
@@ -163,10 +203,12 @@ def meta(c,i):
     r=c.execute('SELECT payload FROM chat_meta WHERE id=?',(i,)).fetchone()
     return Meta.model_validate_json(r[0]) if r else Meta(archived=sp.get_record(c,i)['status']=='archived')
 
-def conversation(c,i):
+def conversation(c,i,include_messages=True):
     r=sp.get_record(c,i)
     if r['module']!='memory' or r['kind']!='conversation': raise HTTPException(404,'Conversation not found.')
-    return {**r,'messages':json.loads(r['content']),'meta':meta(c,i).model_dump(mode='json'),'revision':r['updated']}
+    count=c.execute('SELECT COUNT(*) FROM chat_messages WHERE chat_id=?',(i,)).fetchone()[0]
+    messages=[dict(id=m['message_id'],created=m['created'],role=m['role'],content=m['content'],parent_id=m['parent_id'],provider=m['provider'],model=m['model']) for m in c.execute('SELECT * FROM chat_messages WHERE chat_id=? ORDER BY ordinal',(i,))] if include_messages else []
+    return {**r,'content':json.dumps([{'role':m['role'],'content':m['content']} for m in messages],ensure_ascii=False) if include_messages else '[]','messages':messages,'message_count':count,'meta':meta(c,i).model_dump(mode='json'),'revision':r['updated']}
 
 def validate_links(c,m):
     if m.preferred_model:
@@ -204,20 +246,34 @@ def set_meta(c,i,m):
 
 def save(c,p,i=None):
     validate_links(c,p.meta);validate_marks(p.meta,p.messages)
-    data=json.dumps([m.model_dump() for m in p.messages],ensure_ascii=False)
-    if len(data)>50000: raise HTTPException(413,'Conversation exceeds the current 50,000-character storage limit; export or branch first.')
-    r=sp.validate_record(sp.Record(module='memory',kind='conversation',title=p.title,content=data,tags=p.tags,status='archived' if p.meta.archived or p.meta.deleted else 'active'))
+    if len({m.id for m in p.messages if m.id})!=sum(bool(m.id) for m in p.messages):raise HTTPException(422,'Duplicate message ID.')
+    r=sp.validate_record(sp.Record(module='memory',kind='conversation',title=p.title,content='[]',tags=p.tags,status='archived' if p.meta.archived or p.meta.deleted else 'active'))
     at=sp.now()
+    old=None
     if i:
         old=conversation(c,i)
         if old['revision']!=p.revision: raise HTTPException(409,'Conversation changed elsewhere; reopen before editing.')
         if old['meta']['deleted'] or old['meta']['archived']: raise HTTPException(409,'Restore this conversation before editing.')
-        next_messages=[m.model_dump() for m in p.messages]
-        if next_messages[:len(old['messages'])]!=old['messages']:remember_version(c,old)
+        if [(m.role,m.content) for m in p.messages]!=[(m['role'],m['content']) for m in old['messages']]:remember_version(c,old)
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),at,i))
     else:
         if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=sp.MAX_RECORDS: raise HTTPException(409,'Record limit reached.')
         i=str(uuid.uuid4()); c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(i,'memory',r.model_dump_json(),at,at))
+    old_messages=old['messages'] if old else []
+    old_by_id={m['id']:m for m in old_messages}
+    old_by_order=old_messages
+    normalized=[];seen=set()
+    for ordinal,m in enumerate(p.messages):
+        ident=m.id or (old_by_order[ordinal]['id'] if ordinal<len(old_by_order) and old_by_order[ordinal]['role']==m.role else str(uuid.uuid4()))
+        if ident in seen:raise HTTPException(422,'Duplicate message ID.')
+        seen.add(ident);prior=old_by_id.get(ident)
+        created=m.created or (prior['created'] if prior and prior['content']==m.content else at)
+        normalized.append((i,ident,ordinal,m.role,m.content,created,m.parent_id,m.provider,m.model))
+    ids={row[1] for row in normalized}
+    positions={row[1]:row[2] for row in normalized}
+    if any(row[6] and (row[6] not in ids or positions[row[6]]>=row[2]) for row in normalized):raise HTTPException(422,'Message parent must refer to an earlier message in this conversation.')
+    c.execute('DELETE FROM chat_messages WHERE chat_id=?',(i,))
+    c.executemany('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',normalized)
     set_meta(c,i,p.meta);sp.audit(c,'chat_saved','memory',i)
     return conversation(c,i)
 
@@ -231,13 +287,15 @@ def library(request:Request,query:str='',view:Literal['all','recent','pinned','f
         for r in c.execute("SELECT id FROM records WHERE module='memory' ORDER BY updated DESC").fetchall():
             raw=sp.get_record(c,r[0])
             if raw['kind']!='conversation': continue
-            item=conversation(c,r[0]);m=item['meta']
+            item=conversation(c,r[0],include_messages=False);m=item['meta']
             if view=='deleted': ok=m['deleted']
             elif view=='archived': ok=m['archived'] and not m['deleted']
             else: ok=not m['archived'] and not m['deleted'] and (view!='pinned' or m['pinned']) and (view!='favorites' or m['favorite']) and (view!='unorganized' or not (m['folder'] or m['project'] or m['task']))
             if not ok or (folder_id and m['folder']!=folder_id) or (view=='projects' and not m['project']) or (view=='tasks' and not m['task']) or (view=='bookmarked' and not m['bookmarks']):continue
             if project_id and m['project']!=project_id or task_id and m['task']!=task_id or tag and tag.casefold() not in {x.strip().casefold() for x in item['tags'].split(',')} or mode and m['mode']!=mode:continue
-            if query and query.casefold() not in (item['title']+' '+item['tags']+' '+item['content']+' '+m['notes']+' '+m['summary']).casefold():continue
+            if query:
+                text=(item['title']+' '+item['tags']+' '+m['notes']+' '+m['summary']).casefold()
+                if query.casefold() not in text and not c.execute('SELECT 1 FROM chat_messages WHERE chat_id=? AND instr(lower(content),lower(?))>0 LIMIT 1',(r[0],query)).fetchone():continue
             chats.append({k:v for k,v in item.items() if k not in ('content','messages')})
         if view=='recent':chats=chats[:20]
         folders=[{'id':r['id'],**Folder.model_validate_json(r['payload']).model_dump()} for r in c.execute('SELECT * FROM chat_folders')]
@@ -284,12 +342,37 @@ def delete_folder(ident:str,request:Request):
 @router.post('/chats',status_code=201)
 def create_chat(p:Save,request:Request):
     voice.guard(request)
-    with store(True) as c:return save(c,p)
+    with store(True) as c:
+        fingerprint=hashlib.sha256(json.dumps(p.model_dump(mode='json',exclude={'idempotency_key'}),sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        if p.idempotency_key:
+            previous=c.execute('SELECT chat_id,request_hash FROM chat_idempotency WHERE key=?',(p.idempotency_key,)).fetchone()
+            if previous:
+                existing=conversation(c,previous['chat_id'])
+                if previous['request_hash']==fingerprint:return existing
+                # A retry after a lost response may include newer draft content. Keep
+                # the same canonical chat and apply it with the current revision.
+                p=p.model_copy(update={'revision':existing['revision']})
+                updated=save(c,p,existing['id'])
+                c.execute('UPDATE chat_idempotency SET request_hash=? WHERE key=?',(fingerprint,p.idempotency_key))
+                return updated
+        result=save(c,p)
+        if p.idempotency_key:c.execute('INSERT INTO chat_idempotency VALUES (?,?,?)',(p.idempotency_key,result['id'],fingerprint))
+        return result
 
 @router.get('/chats/{ident}')
 def get_chat(ident:str,request:Request):
     voice.guard(request)
     with store() as c:return conversation(c,ident)
+
+@router.get('/chats/{ident}/messages')
+def get_messages(ident:str,request:Request,offset:int=0,limit:int=100):
+    voice.guard(request)
+    if offset<0 or offset>10_000_000 or not 1<=limit<=200:raise HTTPException(422,'Invalid message page.')
+    with store() as c:
+        conversation(c,ident,include_messages=False)
+        rows=c.execute('SELECT message_id,created,role,content,parent_id,provider,model FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT ? OFFSET ?',(ident,limit,offset)).fetchall()
+        total=c.execute('SELECT COUNT(*) FROM chat_messages WHERE chat_id=?',(ident,)).fetchone()[0]
+        return {'messages':[dict(id=r['message_id'],created=r['created'],role=r['role'],content=r['content'],parent_id=r['parent_id'],provider=r['provider'],model=r['model']) for r in rows],'offset':offset,'limit':limit,'total':total,'has_more':offset+len(rows)<total}
 
 @router.put('/chats/{ident}')
 def update_chat(ident:str,p:Save,request:Request):
@@ -303,7 +386,7 @@ def organize(ident:str,p:Rename,request:Request):
         old=conversation(c,ident)
         if old['revision']!=p.revision:raise HTTPException(409,'Conversation changed; reload first.')
         validate_marks(p.meta,old['messages']);set_meta(c,ident,p.meta)
-        r=sp.Record(module='memory',kind='conversation',title=p.title,content=old['content'],tags=p.tags,status='archived' if p.meta.archived or p.meta.deleted else 'active')
+        r=sp.Record(module='memory',kind='conversation',title=p.title,content='[]',tags=p.tags,status='archived' if p.meta.archived or p.meta.deleted else 'active')
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),sp.now(),ident));sp.audit(c,'chat_organized','memory',ident);return conversation(c,ident)
 
 @router.post('/chats/{ident}/fork',status_code=201)
@@ -366,19 +449,32 @@ def context_preview(ident:str,request:Request):
 
 def backup_snapshot(c):
     ensure_tables(c)
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')}}
+    messages={}
+    for r in c.execute('SELECT * FROM chat_messages ORDER BY chat_id,ordinal'):
+        messages.setdefault(r['chat_id'],[]).append({'id':r['message_id'],'created':r['created'],'role':r['role'],'content':r['content'],'parent_id':r['parent_id'],'provider':r['provider'],'model':r['model']})
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
     from pydantic import ValidationError
     ensure_tables(c)
     try:
-        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','meta','versions','collections'}:raise ValueError()
+        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','meta','versions','collections','messages'}:raise ValueError()
         fs={str(uuid.UUID(k)):Folder.model_validate(v) for k,v in snapshot['folders'].items()}
         ms={str(uuid.UUID(k)):Meta.model_validate(v) for k,v in snapshot['meta'].items()}
         cs={str(uuid.UUID(k)):Collection.model_validate(v) for k,v in snapshot.get('collections',{}).items()}
         if len(fs)>1000 or len(ms)>sp.MAX_RECORDS or len(cs)>200:raise ValueError()
-        rec=dict(validated);versions={}
+        rec=dict(validated);versions={};message_map={}
+        for chat_id,items in snapshot.get('messages',{}).items():
+            chat_id=str(uuid.UUID(chat_id))
+            if chat_id not in rec or rec[chat_id].kind!='conversation' or not isinstance(items,list) or len(items)>10000:raise ValueError()
+            parsed=[Message.model_validate(m) for m in items]
+            if len({m.id for m in parsed})!=len(parsed) or any(not m.id or not m.created for m in parsed):raise ValueError()
+            known=set()
+            for m in parsed:
+                if m.parent_id and m.parent_id not in known:raise ValueError()
+                known.add(m.id)
+            message_map[chat_id]=parsed
         for k,v in snapshot.get('versions',{}).items():
             vid=str(uuid.UUID(k));chat_id=str(uuid.UUID(v['chat_id']));created=str(v['created'])
             if len(created)>64 or chat_id not in rec or rec[chat_id].kind!='conversation':raise ValueError()
@@ -396,7 +492,9 @@ def restore_snapshot(c,snapshot,validated,confirm):
             if m.folder and m.folder not in fs:raise ValueError()
             if m.archived and m.deleted:raise ValueError()
             if (m.archived or m.deleted)!=(rec[i].status=='archived'):raise ValueError()
-            validate_marks(m,json.loads(rec[i].content))
+            msgs=message_map.get(i)
+            if msgs is None:msgs=[Message.model_validate(x) for x in json.loads(rec[i].content)]
+            validate_marks(m,msgs)
             for k,mod,kinds in [('linked_files','knowledge',('document','note','source')),('linked_memories','memory',('fact','experience','preference','procedure'))]:
                 for x in getattr(m,k):
                     if x not in rec or rec[x].module!=mod or rec[x].kind not in kinds or rec[x].status=='archived':raise ValueError()
@@ -410,12 +508,22 @@ def restore_snapshot(c,snapshot,validated,confirm):
     if len(set(existing['folders'])|set(fs))>1000 or len(set(existing['collections'])|set(cs))>200:raise HTTPException(409,'Restore exceeds organization limit.')
     if any(k in existing['versions'] and existing['versions'][k]!=v for k,v in versions.items()):raise HTTPException(409,'Backup conflicts with conversation versions.')
     if any(n>20 for n in Counter(v['chat_id'] for v in {**existing['versions'],**versions}.values()).values()):raise HTTPException(409,'Restore exceeds version limit.')
+    for chat_id,items in message_map.items():
+        current=existing['messages'].get(chat_id)
+        expected=[m.model_dump(mode='json') for m in items]
+        if current is not None and current!=expected:raise HTTPException(409,'Backup conflicts with existing conversation messages.')
     if confirm:
         for key,items,table in [('folders',fs,'chat_folders'),('meta',ms,'chat_meta'),('collections',cs,'chat_collections')]:
             for k,v in items.items():
                 if k not in existing[key]:c.execute(f'INSERT INTO {table} VALUES (?,?)',(k,v.model_dump_json()))
         for k,v in versions.items():
             if k not in existing['versions']:c.execute('INSERT INTO chat_versions VALUES (?,?,?,?)',(k,v['chat_id'],v['created'],json.dumps(v['payload'],ensure_ascii=False)))
+        for chat_id,items in message_map.items():
+            if chat_id not in existing['messages']:
+                c.executemany('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',[(chat_id,m.id,i,m.role,m.content,m.created,m.parent_id,m.provider,m.model) for i,m in enumerate(items)])
+                record=rec[chat_id]
+                placeholder=sp.Record(module='memory',kind='conversation',title=record.title,content='[]',tags=record.tags,status=record.status)
+                c.execute('UPDATE records SET payload=? WHERE id=?',(placeholder.model_dump_json(),chat_id))
     return {'new_folders':sum(k not in existing['folders'] for k in fs),'new_chat_links':sum(k not in existing['meta'] for k in ms),'new_chat_versions':sum(k not in existing['versions'] for k in versions),'new_collections':sum(k not in existing['collections'] for k in cs)}
 
 def unlink_workspace_record(c,ident):
@@ -453,7 +561,9 @@ def import_chat(p:ImportChat,request:Request):
     voice.guard(request)
     # Explicit import creates an independent local-only copy. Never import implicit context grants or foreign IDs.
     m=Meta(local_only=True,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmarks=p.meta.bookmarks)
-    with store(True) as c:return save(c,Save(title=p.title,tags=p.tags,messages=p.messages,meta=m))
+    ids={x.id:str(uuid.uuid4()) for x in p.messages if x.id}
+    messages=[Message(role=x.role,content=x.content,parent_id=ids.get(x.parent_id,'') if x.parent_id else '',provider=x.provider,model=x.model) for x in p.messages]
+    with store(True) as c:return save(c,Save(title=p.title,tags=p.tags,messages=messages,meta=m))
 
 @router.post('/chats/{ident}/merge',status_code=201)
 def merge_chat(ident:str,p:Merge,request:Request):
@@ -466,7 +576,6 @@ def merge_chat(ident:str,p:Merge,request:Request):
         keys=('folder','project','task','linked_files','linked_memories')
         if any(a['meta'][k]!=b['meta'][k] for k in keys):raise HTTPException(409,'Conversations must have identical context links to merge.')
         messages=a['messages']+b['messages']
-        if len(messages)>40:raise HTTPException(413,'Merged chat exceeds the 40-message limit.')
         m=Meta.model_validate(a['meta']);m.pinned=False;m.favorite=False;m.local_only=True;m.notes='';m.summary='';m.bookmarks=[];m.provenance={}
         return save(c,Save(title=p.title,messages=messages,meta=m))
 
@@ -515,6 +624,6 @@ def bulk_organize(p:Bulk,request:Request):
             else:m.favorite=True
             validate_links(c,m);pending.append((old,m))
         for old,m in pending:
-            set_meta(c,old['id'],m);r=sp.Record(module='memory',kind='conversation',title=old['title'],content=old['content'],tags=old['tags'],status='archived' if m.archived else 'active')
+            set_meta(c,old['id'],m);r=sp.Record(module='memory',kind='conversation',title=old['title'],content='[]',tags=old['tags'],status='archived' if m.archived else 'active')
             c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),sp.now(),old['id']));sp.audit(c,'chat_bulk_'+p.action,'memory',old['id'])
         return {'changed':len(pending)}

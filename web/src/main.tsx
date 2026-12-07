@@ -43,7 +43,7 @@ async function sendDesktopTestNotification(){
 }
 await installDesktopBridge();
 
-type Message = { role: 'user' | 'assistant'; content: string };
+type Message = { id?:string;created?:string;parent_id?:string;provider?:string;model?:string;role: 'user' | 'assistant'; content: string };
 type Health = { ready: boolean; model: string; detail: string; provider?:string };
 
 function Mark({ small = false }: { small?: boolean }) {
@@ -101,6 +101,7 @@ function App() {
   const unsaved=(!activeChat&&messages.length>0)||activeDirty||!!draft.trim();
   const busy = useRef(false);
   const saveInFlight=useRef(false);
+  const createIdempotencyKey=useRef('');
   const input = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   async function check() {
@@ -141,11 +142,11 @@ function App() {
     const next:Message[]=regenerate?messages.slice(0,-1):[...messages,{role:'user',content:text}];
     setMessages(next);
     try {
-      const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:next.slice(-40),use_local_context:!temporary&&useContext,workspace_chat_id:activeChat?.id||'',workspace_folder_id:activeChat?'':currentMeta.folder,local_only:protectedChat,local_model:currentMeta.preferred_model})});
+      const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:next.slice(-40).map(({role,content})=>({role,content})),use_local_context:!temporary&&useContext,workspace_chat_id:activeChat?.id||'',workspace_folder_id:activeChat?'':currentMeta.folder,local_only:protectedChat,local_model:currentMeta.preferred_model})});
       const result=await response.json();
       if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'The request was not accepted.');
       if(typeof result.reply!=='string'||!result.reply.trim())throw Error('The model returned an empty reply.');
-      const completed:Message[]=[...next,{role:'assistant',content:result.reply}];
+      const completed:Message[]=[...next,{role:'assistant',content:result.reply,provider:typeof result.provider==='string'?result.provider:'',model:typeof result.model==='string'?result.model:''}];
       const provenance={...currentMeta.provenance};delete provenance[String(next.length)];if(typeof result.model==='string')provenance[String(next.length)]={model:result.model,provider:result.provider||'unknown'};
       const updated={...currentMeta,provenance,bookmarks:regenerate?currentMeta.bookmarks.filter(i=>i<next.length):currentMeta.bookmarks};
       setNewMeta(updated);setMessages(completed);setContextCount(Array.isArray(result.context_sources)?result.context_sources.length:0);
@@ -158,7 +159,7 @@ function App() {
   const navBlocked=pending||savingChat||voice.recording||voice.busy||voice.speaking;
   function navigate(next:Page){if(navBlocked)return;setWakeOpen(false);if(next==='conversations'){setPage('chat');setChatPanel(true);setSidebarOpen(true);return;}setPage(next);if(next!=='chat')setChatPanel(false);if(compact)setSidebarOpen(false);requestAnimationFrame(()=>{if(next==='chat')input.current?.focus();else document.getElementById('everyday-main')?.focus();});}
   function loadConversation(m:Message[],id?:string){if(id){void chatApi<ChatDocument>('/chats/'+id).then(openDocument).catch(e=>setSavedNotice(String(e.message||e)));return;}if(navBlocked||busy.current)return;if(unsaved&&!window.confirm('Replace current session? Save unsaved changes first.'))return;setActiveChat(null);setNewMeta(emptyMeta);setTemporary(false);setMessages(m);setDraft('');setError('');setUseContext(false);setContextCount(0);setSavedNotice('');setDetailTab('Chat');navigate('chat');settingsDialog.current?.close();}
-  function applyDocument(c:ChatDocument){setActiveChat(c);setNewMeta(c.meta);setTemporary(false);setMessages(c.messages);setDraft('');setError('');setUseContext(false);setContextPreview('');setContextCount(0);setSavedNotice('');setDetailTab('Chat');setEditIndex(null);setChatPanel(true);navigate('chat');settingsDialog.current?.close();}
+  function applyDocument(c:ChatDocument){createIdempotencyKey.current='';setActiveChat(c);setNewMeta(c.meta);setTemporary(false);setMessages(c.messages);setDraft('');setError('');setUseContext(false);setContextPreview('');setContextCount(0);setSavedNotice('');setDetailTab('Chat');setEditIndex(null);setChatPanel(true);navigate('chat');settingsDialog.current?.close();}
   function openDocument(c:ChatDocument){if(navBlocked||busy.current||saveInFlight.current||c.meta.archived||c.meta.deleted)return;if(unsaved&&!window.confirm('Replace current session? Save unsaved changes first.'))return;applyDocument(c);}
   function organized(c:ChatDocument){if(activeChat?.id!==c.id)return;if(c.meta.archived||c.meta.deleted){setActiveChat(null);setNewMeta(emptyMeta);setMessages([]);setDraft('');setUseContext(false);setContextPreview('');setContextCount(0);setDetailTab('Chat');setSavedNotice('Conversation moved.');return;}setActiveChat(c);setNewMeta(c.meta);setUseContext(false);setContextPreview('');setContextCount(0);}
   function openExisting(p:'ai'|'voice'|'vision'){setWakeOpen(false);setVoiceStartTab('local');setVisionStartTab('local');dialogOrigin.current=document.activeElement as HTMLElement;setSettingsPage(p);const d=settingsDialog.current;if(d&&!d.open)d.showModal();}
@@ -181,11 +182,11 @@ function App() {
     if(visualReply)void voice.speak(visualReply);
     requestAnimationFrame(()=>{const origin=dialogOrigin.current;dialogOrigin.current=null;if(origin?.isConnected&&!origin.closest('[inert]'))origin.focus();else if(sidebarOpen)settingsButton.current?.focus();else menuButton.current?.focus();});
   }
-  function reset(folder='',temp=false){setWakeOpen(false);if(busy.current||voice.recording||voice.busy||savingChat||saveInFlight.current)return;if(unsaved&&!window.confirm('Start a new chat? Save any unsaved changes first.'))return;voice.stopPlayback();setActiveChat(null);setNewMeta({...emptyMeta,folder,local_only:temp||!!folder});setTemporary(temp);setContextPreview('');setDetailTab('Chat');setEditIndex(null);setPage('chat');setChatPanel(true);setMessages([]);setDraft('');setError('');setSavedNotice('');setContextCount(0);setUseContext(false);if(compact)setSidebarOpen(false);requestAnimationFrame(()=>input.current?.focus());}
+  function reset(folder='',temp=false){setWakeOpen(false);if(busy.current||voice.recording||voice.busy||savingChat||saveInFlight.current)return;if(unsaved&&!window.confirm('Start a new chat? Save any unsaved changes first.'))return;voice.stopPlayback();createIdempotencyKey.current='';setActiveChat(null);setNewMeta({...emptyMeta,folder,local_only:temp||!!folder});setTemporary(temp);setContextPreview('');setDetailTab('Chat');setEditIndex(null);setPage('chat');setChatPanel(true);setMessages([]);setDraft('');setError('');setSavedNotice('');setContextCount(0);setUseContext(false);if(compact)setSidebarOpen(false);requestAnimationFrame(()=>input.current?.focus());}
   const desktopAction=useRef<(action:string)=>void>(()=>{});
   desktopAction.current=(action)=>{if(action==='new-chat')reset();else if(action==='search')navigate('search');else if(action==='today')navigate('today');else if(action==='settings')settingsButton.current?.click();else if(action==='open'||action==='toggle'){if(compact)setSidebarOpen(true);}else if(action==='stop-capture'){voice.cancelCapture();voice.stopPlayback();setWakeOpen(false);window.dispatchEvent(new Event('vaikunth-stop-visual-capture'));}};
   useEffect(()=>{const listener=(event:Event)=>desktopAction.current((event as CustomEvent<string>).detail);window.addEventListener('vaikunth-desktop-action',listener);return()=>window.removeEventListener('vaikunth-desktop-action',listener);},[]);
-  async function persistChat(m:Message[],meta:Meta=currentMeta){if(temporary||!m.length||saveInFlight.current)return;if(m.length>40||JSON.stringify(m).length>50000){setSavedNotice('Save limit reached (40 messages / 50,000 characters). Existing saved history is unchanged; branch or export before continuing.');return;}saveInFlight.current=true;setSavingChat(true);try{const title=activeChat?.title||m.find(x=>x.role==='user')?.content.replace(/\s+/g,' ').trim().slice(0,160)||'Conversation';const c=await chatApi<ChatDocument>('/chats'+(activeChat?'/'+activeChat.id:''),activeChat?'PUT':'POST',{title,messages:m,revision:activeChat?.revision||'',tags:activeChat?.tags||'',meta});setActiveChat(c);setNewMeta(c.meta);setSavedNotice('Conversation saved.');setChatRefresh(x=>x+1);}catch(e){setSavedNotice(e instanceof Error?e.message:'Could not save conversation.');}finally{saveInFlight.current=false;setSavingChat(false);}}
+  async function persistChat(m:Message[],meta:Meta=currentMeta){if(temporary||!m.length||saveInFlight.current)return;if(!activeChat&&!createIdempotencyKey.current)createIdempotencyKey.current=crypto.randomUUID();saveInFlight.current=true;setSavingChat(true);try{const title=activeChat?.title||m.find(x=>x.role==='user')?.content.replace(/\s+/g,' ').trim().slice(0,160)||'Conversation';const c=await chatApi<ChatDocument>('/chats'+(activeChat?'/'+activeChat.id:''),activeChat?'PUT':'POST',{title,messages:m,revision:activeChat?.revision||'',tags:activeChat?.tags||'',meta,idempotency_key:activeChat?'':createIdempotencyKey.current});if(!activeChat)createIdempotencyKey.current='';setActiveChat(c);setNewMeta(c.meta);setMessages(c.messages);setSavedNotice('Conversation saved.');setChatRefresh(x=>x+1);}catch(e){setSavedNotice(e instanceof Error?e.message:'Could not save conversation.');}finally{saveInFlight.current=false;setSavingChat(false);}}
   async function saveChat(){if(savingChat||busy.current||temporary||!messages.length)return;await persistChat(messages);}
   function saveDetails(m:Meta){if(navBlocked||temporary||!messages.length)return;void persistChat(messages,m);setUseContext(false);setContextPreview('');}
   function bookmark(i:number){if(navBlocked||temporary)return;const next={...currentMeta,bookmarks:currentMeta.bookmarks.includes(i)?currentMeta.bookmarks.filter(x=>x!==i):[...currentMeta.bookmarks,i]};void persistChat(messages,next);}
