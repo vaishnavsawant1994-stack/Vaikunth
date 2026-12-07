@@ -67,7 +67,7 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
                     log_file.flush()
                     raise AssertionError(f'desktop backend exited during startup in cycle {cycle + 1}: {log_path.read_text(errors="replace")}')
                 try:
-                    response = httpx.get(base + '/api/health', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=1)
+                    response = httpx.get(base + '/api/health', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=1, trust_env=False)
                     if response.status_code == 200:
                         break
                 except httpx.HTTPError:
@@ -75,8 +75,8 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
             else:
                 log_file.flush()
                 raise AssertionError(f'desktop backend did not become ready in cycle {cycle + 1}: {log_path.read_text(errors="replace")}')
-            assert httpx.get(base + '/api/health', timeout=2).status_code == 403
-            stopped = httpx.post(base + '/api/desktop/shutdown', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=2)
+            assert httpx.get(base + '/api/health', timeout=2, trust_env=False).status_code == 403
+            stopped = httpx.post(base + '/api/desktop/shutdown', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=2, trust_env=False)
             assert stopped.status_code == 200 and stopped.json()['stopping']
             assert process.wait(timeout=8) == 0
             with socket.socket() as check:

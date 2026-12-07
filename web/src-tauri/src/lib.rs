@@ -59,6 +59,7 @@ fn desktop_status(runtime: State<'_, Runtime>) -> Result<bool, String> {
     let runtime = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
     let client = Client::builder()
         .timeout(Duration::from_secs(2))
+        .no_proxy()
         .build()
         .map_err(|_| "HTTP client unavailable")?;
     let response = client
@@ -193,6 +194,7 @@ fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
     let base_url = format!("http://127.0.0.1:{}", address.port());
     let client = Client::builder()
         .timeout(Duration::from_secs(2))
+        .no_proxy()
         .build()
         .map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(45);
@@ -226,6 +228,7 @@ fn stop_backend(runtime: &Runtime) {
         if let Some(mut child) = runtime.child.take() {
             let _ = Client::builder()
                 .timeout(Duration::from_secs(2))
+                .no_proxy()
                 .build()
                 .and_then(|client| {
                     client
