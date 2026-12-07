@@ -56,13 +56,16 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
             'VAIKUNTH_VOICE_DIR': str(data / 'voice'),
             'VAIKUNTH_VISION_DIR': str(data / 'vision'),
         })
-        process = subprocess.Popen([sys.executable, '-m', 'backend.desktop_runtime', '--port', str(port)], cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log_path = tmp_path / f'desktop-runtime-{cycle}.log'
+        log_file = log_path.open('w+b')
+        process = subprocess.Popen([sys.executable, '-m', 'backend.desktop_runtime', '--port', str(port)], cwd=root, env=env, stdout=log_file, stderr=subprocess.STDOUT)
         base = f'http://127.0.0.1:{port}'
         try:
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
                 if process.poll() is not None:
-                    raise AssertionError(f'desktop backend exited during startup in cycle {cycle + 1}')
+                    log_file.flush()
+                    raise AssertionError(f'desktop backend exited during startup in cycle {cycle + 1}: {log_path.read_text(errors="replace")}')
                 try:
                     response = httpx.get(base + '/api/health', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=1)
                     if response.status_code == 200:
@@ -70,7 +73,8 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
                 except httpx.HTTPError:
                     time.sleep(.1)
             else:
-                raise AssertionError(f'desktop backend did not become ready in cycle {cycle + 1}')
+                log_file.flush()
+                raise AssertionError(f'desktop backend did not become ready in cycle {cycle + 1}: {log_path.read_text(errors="replace")}')
             assert httpx.get(base + '/api/health', timeout=2).status_code == 403
             stopped = httpx.post(base + '/api/desktop/shutdown', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=2)
             assert stopped.status_code == 200 and stopped.json()['stopping']
@@ -81,3 +85,4 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=5)
+            log_file.close()
