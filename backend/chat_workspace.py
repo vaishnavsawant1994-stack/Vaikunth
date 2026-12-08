@@ -102,6 +102,16 @@ class VersionContent(Strict):
 class VersionRestore(Strict):
     revision: str=Field(max_length=64)
 
+class MessageEdit(Strict):
+    revision: str=Field(min_length=1,max_length=64)
+    content: str=Field(min_length=1,max_length=12000)
+    idempotency_key: str=Field(min_length=16,max_length=64,pattern='^[A-Za-z0-9_-]+$')
+    @field_validator('content')
+    @classmethod
+    def clean(cls,v):
+        if not v.strip():raise ValueError('Blank message')
+        return v
+
 class ImportChat(Strict):
     version: Literal[1]=1
     title: str=Field(min_length=1,max_length=160)
@@ -169,6 +179,7 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_schema(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_idempotency(key TEXT PRIMARY KEY, chat_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, request_hash TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_append_idempotency(key TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, request_hash TEXT NOT NULL, revision TEXT NOT NULL, result TEXT NOT NULL DEFAULT \'{}\')')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_edit_idempotency(key TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, request_hash TEXT NOT NULL, result TEXT NOT NULL)')
     if 'result' not in {r[1] for r in c.execute('PRAGMA table_info(chat_append_idempotency)')}:
         c.execute("ALTER TABLE chat_append_idempotency ADD COLUMN result TEXT NOT NULL DEFAULT '{}'")
     c.execute('CREATE TABLE IF NOT EXISTS chat_messages(chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, message_id TEXT NOT NULL, ordinal INTEGER NOT NULL, role TEXT NOT NULL CHECK(role IN (\'user\',\'assistant\')), content TEXT NOT NULL, created TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT \'\', provider TEXT NOT NULL DEFAULT \'\', model TEXT NOT NULL DEFAULT \'\', PRIMARY KEY(chat_id,message_id), UNIQUE(chat_id,ordinal))')
@@ -199,8 +210,10 @@ def inference_context(ident,latest_user):
     """Assemble bounded model history from canonical storage for a saved chat."""
     with store() as c:
         conversation(c,ident,include_messages=False)
-        rows=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 39',(ident,)).fetchall()
-        return [{'role':r['role'],'content':r['content']} for r in rows[::-1]]+[{'role':'user','content':latest_user}]
+        rows=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 40',(ident,)).fetchall()[::-1]
+        context=[{'role':r['role'],'content':r['content']} for r in rows]
+        if context and context[-1]=={'role':'user','content':latest_user}:return context
+        return context[-39:]+[{'role':'user','content':latest_user}]
 
 @router.get('/preferences')
 def get_preferences(request:Request):
@@ -428,6 +441,41 @@ def get_message(ident:str,message_id:str,request:Request):
         total=c.execute('SELECT COUNT(*) FROM chat_messages WHERE chat_id=?',(ident,)).fetchone()[0]
         return {'message':dict(id=row['message_id'],created=row['created'],role=row['role'],content=row['content'],parent_id=row['parent_id'],provider=row['provider'],model=row['model']),'ordinal':row['ordinal'],'total':total,'revision':sp.get_record(c,ident)['updated']}
 
+@router.patch('/chats/{ident}/messages/{message_id}')
+def edit_message(ident:str,message_id:str,p:MessageEdit,request:Request):
+    """Edit a user prompt as a new active branch, preserving the prior tail as a version."""
+    voice.guard(request)
+    fingerprint=hashlib.sha256(json.dumps({'message_id':message_id,'revision':p.revision,'content':p.content},sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+    with store(True) as c:
+        previous=c.execute('SELECT chat_id,request_hash,result FROM chat_edit_idempotency WHERE key=?',(p.idempotency_key,)).fetchone()
+        if previous:
+            if previous['chat_id']!=ident or previous['request_hash']!=fingerprint:raise HTTPException(409,'Edit idempotency key was reused for a different request.')
+            return json.loads(previous['result'])
+        old=conversation(c,ident)
+        if old['revision']!=p.revision:raise HTTPException(409,'Conversation changed elsewhere; reopen before editing.')
+        if old['meta']['archived'] or old['meta']['deleted']:raise HTTPException(409,'Restore this conversation before editing.')
+        target=c.execute('SELECT ordinal,role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,message_id)).fetchone()
+        if not target:raise HTTPException(404,'Message not found in this conversation.')
+        if target['role']!='user':raise HTTPException(422,'Only user messages can be edited.')
+        if target['content']==p.content:
+            offset=(target['ordinal']//50)*50;result={'revision':old['revision'],'message_count':old['message_count'],'offset':offset,'messages':old['messages'][offset:offset+50],'meta':old['meta']}
+            c.execute('INSERT INTO chat_edit_idempotency VALUES (?,?,?,?)',(p.idempotency_key,ident,fingerprint,json.dumps(result,ensure_ascii=False)));return result
+        remember_version(c,old)
+        ordinal=target['ordinal'];m=Meta.model_validate(old['meta'])
+        live=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND ordinal<=?',(ident,ordinal)).fetchall();live_ids={r[0] for r in live}
+        legacy=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND ordinal IN ('+','.join('?' for _ in m.bookmarks)+')',(ident,*m.bookmarks)).fetchall() if m.bookmarks else []
+        m.bookmark_ids=list(dict.fromkeys([*m.bookmark_ids,*(r[0] for r in legacy)]));m.bookmarks=[i for i in m.bookmarks if i<=ordinal];m.bookmark_ids=[i for i in m.bookmark_ids if i in live_ids]
+        m.provenance={i:v for i,v in m.provenance.items() if i<ordinal}
+        c.execute('UPDATE chat_messages SET content=? WHERE chat_id=? AND message_id=?',(p.content,ident,message_id))
+        c.execute('DELETE FROM chat_messages WHERE chat_id=? AND ordinal>?',(ident,ordinal))
+        set_meta(c,ident,m);revision=sp.now();c.execute('UPDATE records SET updated=? WHERE id=?',(revision,ident));sp.audit(c,'chat_message_edited','memory',ident)
+        count=ordinal+1;offset=(ordinal//50)*50
+        rows=c.execute('SELECT message_id,created,role,content,parent_id,provider,model FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT 50 OFFSET ?',(ident,offset)).fetchall()
+        messages=[dict(id=r['message_id'],created=r['created'],role=r['role'],content=r['content'],parent_id=r['parent_id'],provider=r['provider'],model=r['model']) for r in rows]
+        result={'revision':revision,'message_count':count,'offset':offset,'messages':messages,'meta':m.model_dump(mode='json')}
+        c.execute('INSERT INTO chat_edit_idempotency VALUES (?,?,?,?)',(p.idempotency_key,ident,fingerprint,json.dumps(result,ensure_ascii=False)))
+        return result
+
 @router.put('/chats/{ident}')
 def update_chat(ident:str,p:Save,request:Request):
     voice.guard(request)
@@ -482,8 +530,9 @@ def fork(ident:str,p:Fork,request:Request):
     with store(True) as c:
         old=conversation(c,ident)
         if old['meta']['deleted'] or old['meta']['archived'] or p.through>len(old['messages']):raise HTTPException(422,'Invalid branch point.')
-        m=Meta.model_validate(old['meta']);m.pinned=False;m.favorite=False;m.archived=False;m.notes='';m.summary='';m.bookmarks=[i for i in m.bookmarks if i<p.through];m.provenance={i:v for i,v in m.provenance.items() if i<p.through}
-        return save(c,Save(title=p.title,messages=old['messages'][:p.through],tags=old['tags'],meta=m))
+        branch=old['messages'][:p.through];live_ids={x['id'] for x in branch}
+        m=Meta.model_validate(old['meta']);m.pinned=False;m.favorite=False;m.archived=False;m.notes='';m.summary='';m.bookmarks=[i for i in m.bookmarks if i<p.through];m.bookmark_ids=[i for i in m.bookmark_ids if i in live_ids];m.provenance={i:v for i,v in m.provenance.items() if i<p.through}
+        return save(c,Save(title=p.title,messages=branch,tags=old['tags'],meta=m))
 
 @router.delete('/chats/{ident}')
 def purge(ident:str,request:Request,confirm:bool=False):
@@ -647,9 +696,13 @@ def restore_version(ident:str,version:str,p:VersionRestore,request:Request):
 def import_chat(p:ImportChat,request:Request):
     voice.guard(request)
     # Explicit import creates an independent local-only copy. Never import implicit context grants or foreign IDs.
-    m=Meta(local_only=True,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmarks=p.meta.bookmarks)
-    ids={x.id:str(uuid.uuid4()) for x in p.messages if x.id}
-    messages=[Message(role=x.role,content=x.content,parent_id=ids.get(x.parent_id,'') if x.parent_id else '',provider=x.provider,model=x.model) for x in p.messages]
+    source_ids=[x.id for x in p.messages if x.id]
+    if len(set(source_ids))!=len(source_ids):raise HTTPException(422,'Duplicate source message ID.')
+    ids=[str(uuid.uuid4()) for _ in p.messages];mapping={x.id:ids[n] for n,x in enumerate(p.messages) if x.id}
+    messages=[Message(id=ids[n],role=x.role,content=x.content,parent_id=mapping.get(x.parent_id,'') if x.parent_id else '',provider=x.provider,model=x.model) for n,x in enumerate(p.messages)]
+    bookmark_ids=[mapping[x] for x in p.meta.bookmark_ids if x in mapping]
+    bookmark_ids.extend(ids[n] for n in p.meta.bookmarks if 0<=n<len(ids))
+    m=Meta(local_only=True,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids)))
     with store(True) as c:return save(c,Save(title=p.title,tags=p.tags,messages=messages,meta=m))
 
 @router.post('/chats/{ident}/merge',status_code=201)
@@ -662,8 +715,14 @@ def merge_chat(ident:str,p:Merge,request:Request):
         # Do not silently combine protected project scopes.
         keys=('folder','project','task','linked_files','linked_memories')
         if any(a['meta'][k]!=b['meta'][k] for k in keys):raise HTTPException(409,'Conversations must have identical context links to merge.')
-        messages=a['messages']+b['messages']
-        m=Meta.model_validate(a['meta']);m.pinned=False;m.favorite=False;m.local_only=True;m.notes='';m.summary='';m.bookmarks=[];m.provenance={}
+        def clone(source):
+            mapping={x['id']:str(uuid.uuid4()) for x in source}
+            return ([{**x,'id':mapping[x['id']],'parent_id':mapping.get(x['parent_id'],'') if x['parent_id'] else ''} for x in source],mapping)
+        left,left_ids=clone(a['messages']);right,right_ids=clone(b['messages']);offset=len(left);messages=left+right
+        am=Meta.model_validate(a['meta']);bm=Meta.model_validate(b['meta'])
+        m=am;m.pinned=False;m.favorite=False;m.local_only=True;m.notes='';m.summary='';m.bookmarks=[]
+        m.bookmark_ids=list(dict.fromkeys([left_ids[x] for x in am.bookmark_ids if x in left_ids]+[right_ids[x] for x in bm.bookmark_ids if x in right_ids]))
+        m.provenance={**am.provenance,**{offset+i:v for i,v in bm.provenance.items()}}
         return save(c,Save(title=p.title,messages=messages,meta=m))
 
 

@@ -32,6 +32,27 @@ def test_legacy_record_same_identity(api):
     assert api.get(P+'/chats/'+r['id']).json()['messages'][0]['content']=='Old discussion'
     assert len(api.get('/api/setup/records?module=memory&kind=conversation').json()['records'])==1
 
+def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
+    from backend import chat_workspace
+    ident=str(uuid.uuid4());messages=[{'role':'user','content':'Legacy prompt'},{'role':'assistant','content':'Legacy reply'}]
+    record=sp.Record(module='memory',kind='conversation',title='Interrupted migration',content=json.dumps(messages))
+    with sp.db() as c:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,'memory',record.model_dump_json(),sp.now(),sp.now()))
+    original=chat_workspace.migrate_legacy_records
+    def interrupted(c,identifiers=None):
+        c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',(ident,str(uuid.uuid4()),0,'user','partial write',sp.now()))
+        raise RuntimeError('simulated migration interruption')
+    monkeypatch.setattr(chat_workspace,'migrate_legacy_records',interrupted)
+    with pytest.raises(RuntimeError,match='simulated migration interruption'):api.get(P+f'/chats/{ident}')
+    with sp.db() as c:
+        assert c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_messages'").fetchone()
+        assert c.execute('SELECT COUNT(*) FROM chat_messages').fetchone()[0]==0
+        assert not c.execute('SELECT 1 FROM chat_schema WHERE id=1').fetchone()
+        assert json.loads(sp.get_record(c,ident)['content'])==messages
+    monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
+    recovered=api.get(P+f'/chats/{ident}');assert recovered.status_code==200
+    assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
+    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==1
+
 def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_path,monkeypatch):
     payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
     r=api.post(P+'/chats',json=payload);assert r.status_code==201,r.text
@@ -201,6 +222,75 @@ def test_incremental_append_is_revision_checked_and_idempotent(api):
     assert api.get(P+f'/chats/{ident}/messages',params={'offset':0,'limit':20}).json()['total']==4
     stale={**body,'idempotency_key':str(uuid.uuid4()),'expected_count':4}
     assert api.post(P+f'/chats/{ident}/messages/append',json=stale).status_code==409
+
+def test_incremental_edit_preserves_older_pages_bookmarks_and_original_branch(api):
+    messages=[{'id':str(uuid.uuid4()),'role':'user' if i%2==0 else 'assistant','content':f'message {i}'} for i in range(130)]
+    created=api.post(P+'/chats',json={'title':'Edit branch','messages':messages,'meta':{'bookmarks':[5,105]}})
+    assert created.status_code==201,created.text
+    chat=created.json();ident=chat['id'];edited_id=messages[54]['id']
+    keep_bookmark=chat['meta']['bookmark_ids'][0];removed_bookmark=chat['meta']['bookmark_ids'][1]
+    edit={'revision':chat['revision'],'content':'updated question','idempotency_key':str(uuid.uuid4())}
+    result=api.patch(P+f'/chats/{ident}/messages/{edited_id}',json=edit)
+    assert result.status_code==200,result.text
+    data=result.json();assert data['message_count']==55 and data['offset']==50
+    retry=api.patch(P+f'/chats/{ident}/messages/{edited_id}',json=edit);assert retry.status_code==200 and retry.json()==data
+    assert [m['id'] for m in data['messages']]==[m['id'] for m in messages[50:55]]
+    assert data['messages'][-1]['content']=='updated question'
+    assert data['meta']['bookmark_ids']==[keep_bookmark]
+    canonical=api.get(P+f'/chats/{ident}').json()
+    assert [m['id'] for m in canonical['messages']]==[m['id'] for m in messages[:55]]
+    assert canonical['messages'][54]['content']=='updated question'
+    assert chat_workspace_context(ident,'updated question')[-1]=={'role':'user','content':'updated question'}
+    assert sum(m=={'role':'user','content':'updated question'} for m in chat_workspace_context(ident,'updated question'))==1
+    versions=api.get(P+f'/chats/{ident}/versions').json()['versions'];assert len(versions)==1 and versions[0]['messages']==130
+    restored=api.post(P+f"/chats/{ident}/versions/{versions[0]['id']}/restore",json={'revision':canonical['revision']})
+    assert restored.status_code==200,restored.text
+    assert [m['id'] for m in restored.json()['messages']]==[m['id'] for m in messages]
+    assert restored.json()['messages'][54]['content']=='message 54'
+    assert restored.json()['meta']['bookmark_ids']==[keep_bookmark,removed_bookmark]
+    assert api.patch(P+f'/chats/{ident}/messages/{edited_id}',json={'revision':chat['revision'],'content':'stale','idempotency_key':str(uuid.uuid4())}).status_code==409
+
+def test_message_edit_rejects_assistant_and_missing_ids(api):
+    chat=create(api);ident=chat['id']
+    assert api.patch(P+f"/chats/{ident}/messages/{chat['messages'][1]['id']}",json={'revision':chat['revision'],'content':'no','idempotency_key':str(uuid.uuid4())}).status_code==422
+    assert api.patch(P+f"/chats/{ident}/messages/{uuid.uuid4()}",json={'revision':chat['revision'],'content':'no','idempotency_key':str(uuid.uuid4())}).status_code==404
+
+def test_fork_import_and_merge_preserve_bookmarks_with_stable_ids(api):
+    source_messages=[
+        {'id':str(uuid.uuid4()),'role':'user','content':'first'},
+        {'id':str(uuid.uuid4()),'role':'assistant','content':'reply','parent_id':''},
+        {'id':str(uuid.uuid4()),'role':'user','content':'second'},
+        {'id':str(uuid.uuid4()),'role':'assistant','content':'later'},
+    ]
+    source=api.post(P+'/chats',json={'title':'Source','messages':source_messages,'meta':{'bookmarks':[1,3]}}).json()
+    original_bookmarks=source['meta']['bookmark_ids']
+    forked=api.post(P+f"/chats/{source['id']}/fork",json={'title':'Prefix','through':2})
+    assert forked.status_code==201,forked.text
+    assert forked.json()['meta']['bookmark_ids']==original_bookmarks[:1]
+    assert {m['id'] for m in forked.json()['messages']} >= set(forked.json()['meta']['bookmark_ids'])
+
+    imported=api.post(P+'/import',json={'version':1,'title':'Imported','messages':source['messages'],'meta':source['meta']})
+    assert imported.status_code==201,imported.text
+    imported_chat=imported.json()
+    imported_ids={m['id'] for m in imported_chat['messages']}
+    assert not imported_ids.intersection(m['id'] for m in source['messages'])
+    assert set(imported_chat['meta']['bookmark_ids'])==set(imported_ids).intersection(imported_chat['meta']['bookmark_ids'])
+    assert len(imported_chat['meta']['bookmark_ids'])==2
+    assert all(m['parent_id'] in imported_ids or not m['parent_id'] for m in imported_chat['messages'])
+
+    left=create(api,'Left',meta={'bookmark_ids':[]})
+    right=create(api,'Right',meta={'bookmark_ids':[]})
+    for chat in (left,right):
+        detail=api.get(P+f"/chats/{chat['id']}").json()
+        organized=api.put(P+f"/chats/{chat['id']}/organize",json={'title':chat['title'],'tags':chat['tags'],'revision':detail['revision'],'meta':{**detail['meta'],'bookmark_ids':[detail['messages'][0]['id']]}})
+        assert organized.status_code==200,organized.text
+    merged=api.post(P+f"/chats/{left['id']}/merge",json={'other':right['id'],'title':'Merged'})
+    assert merged.status_code==201,merged.text
+    merged_chat=merged.json();merged_ids={m['id'] for m in merged_chat['messages']}
+    assert len(merged_ids)==4
+    assert len(merged_chat['meta']['bookmark_ids'])==2
+    assert set(merged_chat['meta']['bookmark_ids'])<=merged_ids
+    assert not merged_ids.intersection(m['id'] for m in left['messages']+right['messages'])
 
 def test_model_context_is_bounded_and_assembled_from_saved_history(api):
     payload={'title':'Canonical','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'canonical {i}'} for i in range(100)]}

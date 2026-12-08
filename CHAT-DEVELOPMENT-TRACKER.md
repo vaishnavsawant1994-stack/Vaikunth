@@ -1,12 +1,12 @@
 # Advanced Chat development tracker
 
-Baseline: `c9da57c0ac48f7c9cc84a0c55294d45ca8229cb3` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Baseline: `e56627dd35c06efe9b04da5201b64e509a85f724` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
 | CHAT-A | Existing workspace and folders | Implemented | Existing functionality and focused API regression suite. |
-| CHAT-B | Local environment and frontend build | Passed | Latest full regression script: **134 passed**; TypeScript check and Vite production build passed (bundle 374.45 KB). |
-| CHAT-C | Normalized conversation storage | Partial | Indexed message rows, stable IDs/timestamps, legacy JSON migration, 1,001-message API roundtrip, offset pagination, v2 restore, v3 encrypted backup and idempotent create/retry are covered. The React view opens metadata plus the latest 50-message page, loads older pages with scroll anchoring, stable-key rendering, counts, stale-response rejection, jump-to-latest and jump-to-bookmark. Saved-chat appends use an idempotent revision/count-checked endpoint. Saved-chat inference context is assembled server-side from the latest 39 canonical messages plus the current user message. Partial pages are protected from full-replacement writes. Browser acceptance on a synthetic chat rendered 50 messages initially, 100 after paging and 1,005 after two real local inference/append turns; bookmark library opened exact message 1,000 in a 50-message page; no browser console errors. Migration recovery evidence, query/performance measurements and native long-history acceptance remain. |
+| CHAT-B | Local environment and frontend build | Passed | Latest full regression script: **138 passed**; TypeScript check and Vite production build passed (bundle 375.60 KB). |
+| CHAT-C | Normalized conversation storage | Partial | Indexed message rows, stable IDs/timestamps, legacy JSON migration, 1,001-message API roundtrip, offset pagination, v2 restore, v3 encrypted backup and idempotent create/append/edit are covered. The React view opens metadata plus the latest 50-message page, loads older pages with scroll anchoring, stable-key rendering, counts, stale-response rejection, jump-to-latest and jump-to-bookmark. Saved-chat edits are revision-checked and idempotent: the edited user message remains stable, the previous full branch is retained as a version, later messages/bookmarks/provenance leave the active branch, and the UI can continue inference without duplicating the stored prompt. Fork, import and merge tests verify stable bookmark attachment through prefix truncation and fresh-ID remapping. A simulated interrupted legacy migration rolls back message/schema writes and retries successfully on an isolated DB. Prior browser acceptance on synthetic data rendered 50 initially and 1,005 after paging/inference; this slice browser-tested saved editing and real local inference, with prior branch visible in Versions. Query/performance measurements, 5k/10k histories and native long-history acceptance remain. |
 | CHAT-D | Automatic saving and crash recovery | Partial | Global opt-in autosave exists after completed responses. New opt-in local composer recovery stores up to 12,000 characters in browser localStorage, keyed by saved chat ID or the unsaved-chat slot; it restores on reload/open, clears when disabled, and skips Temporary Chat. Browser reload acceptance verified recovery, Temporary Chat exclusion and opt-out clearing. Durable backend drafts, per-chat autosave, interrupted-response recovery and process-termination/restart acceptance remain. |
 | CHAT-E | Multiple chat tabs and split screen | Pending | Separate conversations currently replace the active view. |
 | CHAT-F | AI summaries, titles and intelligent organization | Pending | First-user-message title and manual summaries only. |
@@ -23,6 +23,11 @@ Baseline: `c9da57c0ac48f7c9cc84a0c55294d45ca8229cb3` on `main`. Track implementa
 
 ## Phase 1 test record
 
+- Starting commit for this slice: `e56627dd35c06efe9b04da5201b64e509a85f724`. Current implementation slice is not yet committed. `.\scripts\test-all.ps1`: **138 passed**; TypeScript check and Vite build passed (375.60 KB). `.\scripts\test-desktop.ps1`: Rust tests **2/2**, `cargo check`, runtime/security tests **3/3**. Focused `backend/tests/test_chat_workspace.py`: **26 passed**.
+- Saved-chat edit acceptance in browser: edited a saved user prompt, received the bounded updated page/count, used Generate response with local Ollama, saw the new response on the active branch and the previous response preserved in Versions. The prior session also verified 1,005-message browser paging and local inference. No 5k/10k benchmark or native long-history acceptance was performed in this slice.
+- Isolated migration interruption test confirms SQLite rollback of partial message rows/schema version and successful retry from the untouched legacy record. This is failure-path regression coverage; it is not a full operational backup/restore rollback drill.
+- Stable bookmarks are regression-tested across fork, import and merge. Import and merge create fresh message IDs and remap parent/bookmark references; fork filters bookmarks beyond its retained prefix.
+
 - `.\scripts\test-all.ps1`: **131 passed**; `tsc --noEmit` and Vite production build passed.
 - `.\scripts\test-desktop.ps1`: Rust tests **2/2**, `cargo check`, runtime/security tests **3/3**.
 - Pagination, stable bookmark conversion/library/jump, incremental appends and server-built bounded inference context were added in this slice. `backend/tests/test_chat_workspace.py`: **22 passed**; latest full `scripts/test-all.ps1`: **134 passed**; frontend TypeScript and Vite build passed (bundle 374.45 KB). Browser acceptance used an isolated synthetic conversation and returned a real local model response.
@@ -35,7 +40,7 @@ Baseline: `c9da57c0ac48f7c9cc84a0c55294d45ca8229cb3` on `main`. Track implementa
 
 ## Next Phase 1 work
 
-1. Add patch/edit persistence and preserve bookmark references through every branch/import/restore path.
+1. Validate whether message editing should support assistant edits/branch selection; user-prompt edit persistence and bookmark remapping through fork/import/merge/version restore now have regression coverage.
 2. Add indexed search and comprehensive bookmark/search filters.
 3. Document and exercise a reversible migration/recovery procedure.
 4. Measure query count and latency for thousands of synthetic messages, then test long-history behavior in browser and native windows.
