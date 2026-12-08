@@ -154,6 +154,29 @@ class ChatPreferences(Strict):
     draft_recovery: bool=False
     restore_tabs: bool=False
 
+class ChatAnalysis(Strict):
+    title: str=Field(min_length=1,max_length=160)
+    summary: str=Field(max_length=8000)
+    tags: list[str]=Field(default_factory=list,max_length=12)
+    folder_suggestion: str=Field('',max_length=100)
+    decisions: list[str]=Field(default_factory=list,max_length=12)
+    task_suggestions: list[str]=Field(default_factory=list,max_length=12)
+    memory_suggestions: list[str]=Field(default_factory=list,max_length=12)
+    knowledge_suggestions: list[str]=Field(default_factory=list,max_length=12)
+    open_questions: list[str]=Field(default_factory=list,max_length=12)
+    next_steps: list[str]=Field(default_factory=list,max_length=12)
+
+class AnalysisDecision(Strict):
+    action: Literal['accept','dismiss']
+    revision: str=Field(min_length=1,max_length=64)
+    apply_title: bool=False
+    apply_summary: bool=False
+    apply_tags: bool=False
+
+class AnalyzeRequest(Strict):
+    revision: str=Field(min_length=1,max_length=64)
+    model: str=Field('',max_length=200)
+
 class DraftRecovery(Strict):
     content: str=Field('',max_length=12000)
     revision: str=Field('',max_length=64)
@@ -192,6 +215,8 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_drafts(draft_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, content TEXT NOT NULL, revision TEXT NOT NULL DEFAULT \'\', updated TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_inference_requests(request_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK(status IN (\'running\',\'completed\',\'interrupted\',\'failed\',\'cancelled\')), runtime_id TEXT NOT NULL, model TEXT NOT NULL DEFAULT \'\', provider TEXT NOT NULL DEFAULT \'\', result TEXT NOT NULL DEFAULT \'{}\', error TEXT NOT NULL DEFAULT \'\', created TEXT NOT NULL, updated TEXT NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS chat_inference_chat_idx ON chat_inference_requests(chat_id,created)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_ai_suggestions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'pending\',\'accepted\',\'dismissed\')), created TEXT NOT NULL)')
+    c.execute('CREATE INDEX IF NOT EXISTS chat_ai_suggestions_chat_idx ON chat_ai_suggestions(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, payload TEXT NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS chat_version_idx ON chat_versions(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_schema(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)')
@@ -231,6 +256,10 @@ def ensure_tables(c):
             m=json.loads(meta[0]) if meta else {}
             c.execute('INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) VALUES (?,?,?,?,?)',(r['id'],raw.get('title',''),raw.get('tags',''),m.get('notes',''),m.get('summary','')))
         c.execute('UPDATE chat_schema SET version=2 WHERE id=1')
+        version=2
+    if version<3:
+        # v3 persists reviewable AI analysis suggestions and includes them in encrypted backup snapshots.
+        c.execute('UPDATE chat_schema SET version=3 WHERE id=1')
 
 @contextmanager
 def store(write=False):
@@ -254,6 +283,45 @@ def inference_context(ident,latest_user):
         context=[{'role':r['role'],'content':r['content']} for r in rows]
         if context and context[-1]=={'role':'user','content':latest_user}:return context
         return context[-39:]+[{'role':'user','content':latest_user}]
+
+def save_ai_suggestion(chat_id,revision,model,source_first,source_last,analysis):
+    with store(True) as c:
+        item=conversation(c,chat_id,include_messages=False)
+        if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before analyzing it.')
+        if item['revision']!=revision:raise HTTPException(409,'Conversation changed; reload before accepting AI analysis.')
+        ident=str(uuid.uuid4());created=sp.now();payload=analysis.model_dump(mode='json')
+        c.execute('INSERT INTO chat_ai_suggestions VALUES (?,?,?,?,?,?,?,?,?)',(ident,chat_id,revision,model,source_first,source_last,json.dumps(payload,ensure_ascii=False),'pending',created))
+        return {'id':ident,'chat_id':chat_id,'revision':revision,'model':model,'source_first':source_first,'source_last':source_last,'analysis':payload,'status':'pending','created':created}
+
+@router.get('/chats/{ident}/analysis')
+def list_ai_suggestions(ident:str,request:Request):
+    voice.guard(request)
+    with store() as c:
+        item=conversation(c,ident,include_messages=False)
+        return {'revision':item['revision'],'suggestions':[{'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'analysis':json.loads(r['payload']),'status':r['status'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_suggestions WHERE chat_id=? ORDER BY created DESC LIMIT 20',(ident,))]}
+
+@router.post('/analysis/{suggestion_id}/decision')
+def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
+    voice.guard(request)
+    with store(True) as c:
+        row=c.execute('SELECT * FROM chat_ai_suggestions WHERE id=?',(suggestion_id,)).fetchone()
+        if not row:raise HTTPException(404,'AI suggestion not found.')
+        item=conversation(c,row['chat_id'],include_messages=False)
+        if row['status']!='pending':
+            if row['status']==('accepted' if p.action=='accept' else 'dismissed'):return {'status':row['status'],'revision':item['revision']}
+            raise HTTPException(409,'This suggestion already has a different decision.')
+        if item['revision']!=p.revision or row['revision']!=p.revision:raise HTTPException(409,'Conversation changed after this analysis. Generate a fresh suggestion before applying it.')
+        now=sp.now()
+        if p.action=='dismiss':
+            c.execute("UPDATE chat_ai_suggestions SET status='dismissed' WHERE id=?",(suggestion_id,))
+            return {'status':'dismissed','revision':item['revision']}
+        analysis=ChatAnalysis.model_validate_json(row['payload']);title=analysis.title if p.apply_title else item['title'];tags=', '.join(analysis.tags)[:200] if p.apply_tags else item['tags'];m=Meta.model_validate(item['meta'])
+        if p.apply_summary:m.summary=analysis.summary
+        validate_links(c,m)
+        record=sp.Record(module='memory',kind='conversation',title=title,content='[]',tags=tags,status='archived' if m.archived else 'active')
+        c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),now,row['chat_id']))
+        set_meta(c,row['chat_id'],m);c.execute("UPDATE chat_ai_suggestions SET status='accepted' WHERE id=?",(suggestion_id,));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
+        return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json')}
 
 def begin_inference_request(request_id,chat_id,runtime_id,model,provider):
     with store(True) as c:
@@ -756,14 +824,14 @@ def backup_snapshot(c):
     messages={}
     for r in c.execute('SELECT * FROM chat_messages ORDER BY chat_id,ordinal'):
         messages.setdefault(r['chat_id'],[]).append({'id':r['message_id'],'created':r['created'],'role':r['role'],'content':r['content'],'parent_id':r['parent_id'],'provider':r['provider'],'model':r['model']})
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages}
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_suggestions')}}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
     from pydantic import ValidationError
     ensure_tables(c)
     try:
-        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','meta','versions','collections','messages'}:raise ValueError()
+        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','meta','versions','collections','messages','ai_suggestions'}:raise ValueError()
         fs={str(uuid.UUID(k)):Folder.model_validate(v) for k,v in snapshot['folders'].items()}
         ms={str(uuid.UUID(k)):Meta.model_validate(v) for k,v in snapshot['meta'].items()}
         cs={str(uuid.UUID(k)):Collection.model_validate(v) for k,v in snapshot.get('collections',{}).items()}
@@ -784,6 +852,11 @@ def restore_snapshot(c,snapshot,validated,confirm):
             if len(created)>64 or chat_id not in rec or rec[chat_id].kind!='conversation':raise ValueError()
             payload=VersionContent.model_validate(v['payload']);validate_marks(payload,payload.messages)
             versions[vid]={'chat_id':chat_id,'created':created,'payload':payload.model_dump(mode='json')}
+        suggestions={}
+        for k,v in snapshot.get('ai_suggestions',{}).items():
+            ident=str(uuid.UUID(k));chat_id=str(uuid.UUID(v['chat_id']));status=v['status'];model=str(v['model']);revision=str(v['revision']);created=str(v['created']);first=v['source_first'];last=v['source_last']
+            if chat_id not in rec or rec[chat_id].kind!='conversation' or status not in ('pending','accepted','dismissed') or len(model)>200 or len(revision)>64 or len(created)>64 or not isinstance(first,int) or not isinstance(last,int) or first<0 or last<first or last>10000:raise ValueError()
+            suggestions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'payload':ChatAnalysis.model_validate(v['payload']).model_dump(mode='json'),'status':status,'created':created}
         from collections import Counter
         if any(n>20 for n in Counter(v['chat_id'] for v in versions.values()).values()):raise ValueError()
         for k,f in fs.items():
@@ -811,6 +884,7 @@ def restore_snapshot(c,snapshot,validated,confirm):
         if any(k in existing[key] and existing[key][k]!=v.model_dump(mode='json') for k,v in items.items()):raise HTTPException(409,'Backup conflicts with existing chat organization; no records changed.')
     if len(set(existing['folders'])|set(fs))>1000 or len(set(existing['collections'])|set(cs))>200:raise HTTPException(409,'Restore exceeds organization limit.')
     if any(k in existing['versions'] and existing['versions'][k]!=v for k,v in versions.items()):raise HTTPException(409,'Backup conflicts with conversation versions.')
+    if any(k in existing['ai_suggestions'] and existing['ai_suggestions'][k]!=v for k,v in suggestions.items()):raise HTTPException(409,'Backup conflicts with AI conversation suggestions.')
     if any(n>20 for n in Counter(v['chat_id'] for v in {**existing['versions'],**versions}.values()).values()):raise HTTPException(409,'Restore exceeds version limit.')
     for chat_id,items in message_map.items():
         current=existing['messages'].get(chat_id)
@@ -822,13 +896,15 @@ def restore_snapshot(c,snapshot,validated,confirm):
                 if k not in existing[key]:c.execute(f'INSERT INTO {table} VALUES (?,?)',(k,v.model_dump_json()))
         for k,v in versions.items():
             if k not in existing['versions']:c.execute('INSERT INTO chat_versions VALUES (?,?,?,?)',(k,v['chat_id'],v['created'],json.dumps(v['payload'],ensure_ascii=False)))
+        for k,v in suggestions.items():
+            if k not in existing['ai_suggestions']:c.execute('INSERT INTO chat_ai_suggestions VALUES (?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['payload'],ensure_ascii=False),v['status'],v['created']))
         for chat_id,items in message_map.items():
             if chat_id not in existing['messages']:
                 c.executemany('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',[(chat_id,m.id,i,m.role,m.content,m.created,m.parent_id,m.provider,m.model) for i,m in enumerate(items)])
                 record=rec[chat_id]
                 placeholder=sp.Record(module='memory',kind='conversation',title=record.title,content='[]',tags=record.tags,status=record.status)
                 c.execute('UPDATE records SET payload=? WHERE id=?',(placeholder.model_dump_json(),chat_id))
-    return {'new_folders':sum(k not in existing['folders'] for k in fs),'new_chat_links':sum(k not in existing['meta'] for k in ms),'new_chat_versions':sum(k not in existing['versions'] for k in versions),'new_collections':sum(k not in existing['collections'] for k in cs)}
+    return {'new_folders':sum(k not in existing['folders'] for k in fs),'new_chat_links':sum(k not in existing['meta'] for k in ms),'new_chat_versions':sum(k not in existing['versions'] for k in versions),'new_collections':sum(k not in existing['collections'] for k in cs),'new_ai_suggestions':sum(k not in existing['ai_suggestions'] for k in suggestions)}
 
 def unlink_workspace_record(c,ident):
     ensure_tables(c)

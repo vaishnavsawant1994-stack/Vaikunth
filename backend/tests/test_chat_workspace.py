@@ -51,7 +51,7 @@ def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
     monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
     recovered=api.get(P+f'/chats/{ident}');assert recovered.status_code==200
     assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
-    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==2
+    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==3
 
 def test_operational_v1_backup_restore_then_migration_retry_in_disposable_database(api,tmp_path,monkeypatch):
     ident=str(uuid.uuid4());messages=[{'role':'user','content':'pre-migration prompt'},{'role':'assistant','content':'pre-migration reply'}]
@@ -199,6 +199,52 @@ def test_fts_search_message_metadata_filters_edit_and_pagination(api):
     assert deleted.status_code==200
     assert api.delete(P+f"/chats/{chat['id']}",params={'confirm':True}).status_code==200
     assert api.get(P+'/search',params={'query':'updated chromatic'}).json()['total']==0
+
+def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkeypatch,tmp_path):
+    from backend.ai_setup import Selection
+    chat=create(api,'Analysis acceptance')
+    response_json={'title':'Reviewed title','summary':'The saved conversation discusses a local indexed search feature.','tags':['chat','search'],'folder_suggestion':'Development','decisions':['Use a local FTS index.'],'task_suggestions':['Measure 10k search latency.'],'memory_suggestions':[],'knowledge_suggestions':[],'open_questions':['How should filters be ranked?'],'next_steps':['Run native search acceptance.']}
+    calls=[]
+    async def fake_ollama(method,path,**kwargs):
+        calls.append((method,path,kwargs))
+        if method=='GET':return {'models':[{'name':'local:3b'}]}
+        request=kwargs['json'];assert request['model']=='local:3b' and request['format']=='json'
+        supplied=json.loads(request['messages'][-1]['content']);assert supplied['source_range']=={'first_ordinal':0,'last_ordinal':1}
+        assert [m['content'] for m in supplied['messages']]==['hello there','hi']
+        return {'message':{'content':json.dumps(response_json)}}
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+    route='/api/chat-workspace/chats/'+chat['id']+'/analyze'
+    generated=api.post(route,json={'revision':chat['revision']});assert generated.status_code==200,generated.text
+    suggestion=generated.json();assert suggestion['status']=='pending' and suggestion['model']=='local:3b'
+    assert len(calls)==2 and api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]['analysis']['decisions']==response_json['decisions']
+    decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False})
+    assert decision.status_code==200,decision.text
+    saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags']
+    retry=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision']})
+    assert retry.status_code==200 and retry.json()['status']=='accepted'
+    password='analysis-backup-review';backup=api.post('/api/setup/backup/export',json={'password':password})
+    assert backup.status_code==200,backup.text
+    snapshot=sp.decrypt(backup.json()['envelope'],password)
+    assert snapshot['chat_workspace']['ai_suggestions'][suggestion['id']]['payload']['summary']==response_json['summary']
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'analysis-restore')
+    restored=TestClient(main.app)
+    payload={'password':password,'envelope':backup.json()['envelope'],'confirm':True}
+    result=restored.post('/api/setup/backup/restore',json=payload);assert result.status_code==200,result.text
+    suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
+    assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted'
+
+def test_ai_analysis_rejects_stale_revisions_and_does_not_fallback_to_cloud(api,monkeypatch):
+    from backend.ai_setup import Selection
+    chat=create(api,'Stale analysis')
+    called=[]
+    async def fake_ollama(*args,**kwargs):called.append(1);return {'models':[{'name':'local:3b'}]}
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='openai',model='not-local'))
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+    result=api.post('/api/chat-workspace/chats/'+chat['id']+'/analyze',json={'revision':'stale'})
+    assert result.status_code==409 and not called
+    no_fallback=api.post('/api/chat-workspace/chats/'+chat['id']+'/analyze',json={'revision':chat['revision']})
+    assert no_fallback.status_code==409 and called==[1]
 
 def test_pin_favorite_archive_recover_purge(api):
     c=create(api);c=organize(api,c,pinned=True,favorite=True).json()
