@@ -218,6 +218,7 @@ def test_organize_metadata_uses_bounded_message_reads(api,monkeypatch):
 def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkeypatch,tmp_path):
     from backend.ai_setup import Selection
     chat=create(api,'Analysis acceptance')
+    target_folder=folder(api,'Development')
     response_json={'title':'Reviewed title','summary':'The saved conversation discusses a local indexed search feature.','tags':['chat','search'],'folder_suggestion':'Development','decisions':['Use a local FTS index.'],'task_suggestions':['Measure 10k search latency.'],'memory_suggestions':[],'knowledge_suggestions':[],'open_questions':['How should filters be ranked?'],'next_steps':['Run native search acceptance.']}
     calls=[]
     async def fake_ollama(method,path,**kwargs):
@@ -233,9 +234,9 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     generated=api.post(route,json={'revision':chat['revision']});assert generated.status_code==200,generated.text
     suggestion=generated.json();assert suggestion['status']=='pending' and suggestion['model']=='local:3b'
     assert len(calls)==2 and api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]['analysis']['decisions']==response_json['decisions']
-    decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False})
+    decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False,'apply_folder':True})
     assert decision.status_code==200,decision.text
-    saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags']
+    saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags'] and saved['meta']['folder']==target_folder['id']
     retry=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision']})
     assert retry.status_code==200 and retry.json()['status']=='accepted'
     password='analysis-backup-review';backup=api.post('/api/setup/backup/export',json={'password':password})

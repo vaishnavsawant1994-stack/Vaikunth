@@ -175,6 +175,7 @@ class AnalysisDecision(Strict):
     apply_title: bool=False
     apply_summary: bool=False
     apply_tags: bool=False
+    apply_folder: bool=False
 
 class AnalyzeRequest(Strict):
     revision: str=Field(min_length=1,max_length=64)
@@ -319,6 +320,11 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
             c.execute("UPDATE chat_ai_suggestions SET status='dismissed' WHERE id=?",(suggestion_id,))
             return {'status':'dismissed','revision':item['revision']}
         analysis=ChatAnalysis.model_validate_json(row['payload']);title=analysis.title if p.apply_title else item['title'];tags=', '.join(analysis.tags)[:200] if p.apply_tags else item['tags'];m=Meta.model_validate(item['meta'])
+        if p.apply_folder:
+            if not analysis.folder_suggestion.strip():raise HTTPException(422,'This suggestion has no folder to apply.')
+            candidates=[r['id'] for r in c.execute('SELECT id,payload FROM chat_folders') if Folder.model_validate_json(r['payload']).name.casefold()==analysis.folder_suggestion.strip().casefold()]
+            if len(candidates)!=1:raise HTTPException(409,'The suggested folder must match exactly one existing folder. Create or rename the folder, then generate a fresh suggestion.')
+            m.folder=candidates[0]
         if p.apply_summary:m.summary=analysis.summary
         validate_links(c,m)
         record=sp.Record(module='memory',kind='conversation',title=title,content='[]',tags=tags,status='archived' if m.archived else 'active')
