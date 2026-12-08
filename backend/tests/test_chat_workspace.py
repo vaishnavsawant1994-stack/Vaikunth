@@ -327,8 +327,8 @@ def test_scope_model_override_and_cloud_rejection(api,monkeypatch):
     r=api.post('/api/chat',json={'messages':p['messages'],'workspace_folder_id':f['id'],'local_model':'local:3b','use_local_context':True});assert r.status_code==200 and r.json()['context_sources']==[f['id']]
 
 def test_preferences_import_merge_and_unlink(api):
-    assert api.get(P+'/preferences').json()=={'auto_save':False}
-    assert api.put(P+'/preferences',json={'auto_save':True}).status_code==200
+    assert api.get(P+'/preferences').json()=={'auto_save':False,'draft_recovery':False}
+    assert api.put(P+'/preferences',json={'auto_save':True,'draft_recovery':False}).status_code==200
     assert api.get(P+'/preferences').json()['auto_save'] is True
     p=link(api,'project','Project');c=create(api,meta={'project':p});other=create(api,'Other')
     assert api.post(P+'/chats/'+c['id']+'/merge',json={'other':other['id'],'title':'Combined'}).status_code==409
@@ -337,6 +337,24 @@ def test_preferences_import_merge_and_unlink(api):
     r=api.post(P+'/chats/'+c['id']+'/merge',json={'other':other['id'],'title':'Combined'});assert r.status_code==201 and len(r.json()['messages'])==4
     f=folder(api,'Original');payload={'version':1,'title':'Imported','messages':c['messages'],'meta':{**c['meta'],'folder':f['id'],'local_only':False}}
     r=api.post(P+'/import',json=payload);assert r.status_code==201 and not r.json()['meta']['folder'] and r.json()['meta']['local_only']
+
+def test_durable_draft_recovery_is_opt_in_revision_checked_and_cleared(api):
+    assert api.put(P+'/drafts/new',json={'content':'private draft','revision':''}).status_code==409
+    assert api.put(P+'/preferences',json={'auto_save':False,'draft_recovery':True}).status_code==200
+    created=api.put(P+'/drafts/new',json={'content':'new chat draft','revision':''})
+    assert created.status_code==200 and created.json()['saved']
+    assert api.get(P+'/drafts/new').json()['content']=='new chat draft'
+    chat=create(api,'Recoverable')
+    saved=api.put(P+f"/drafts/{chat['id']}",json={'content':'saved chat draft','revision':chat['revision']})
+    assert saved.status_code==200
+    assert api.get(P+f"/drafts/{chat['id']}").json()['conflict'] is False
+    append={'revision':chat['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),'messages':[{'role':'user','content':'next'}]}
+    assert api.post(P+f"/chats/{chat['id']}/messages/append",json=append).status_code==200
+    assert api.get(P+f"/drafts/{chat['id']}").json()['conflict'] is True
+    assert api.put(P+'/preferences',json={'auto_save':False,'draft_recovery':False}).status_code==200
+    assert api.get(P+'/drafts/new').json()['content']==''
+    assert api.get(P+f"/drafts/{chat['id']}").json()['content']==''
+    assert api.put(P+'/drafts/not-a-chat-id',json={'content':'no','revision':''}).status_code==422
 
 def test_native_token_on_chat_workspace(api,monkeypatch):
     monkeypatch.setenv('VAIKUNTH_RUNTIME_TOKEN','fixture-only-token');monkeypatch.setenv('VAIKUNTH_ALLOWED_ORIGIN','http://tauri.localhost')

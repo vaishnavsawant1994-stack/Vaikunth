@@ -149,6 +149,16 @@ class Bulk(Strict):
 
 class ChatPreferences(Strict):
     auto_save: bool=False
+    draft_recovery: bool=False
+
+class DraftRecovery(Strict):
+    content: str=Field('',max_length=12000)
+    revision: str=Field('',max_length=64)
+
+def validate_draft_id(draft_id:str):
+    if draft_id!='new':
+        try:uuid.UUID(draft_id)
+        except (ValueError,AttributeError):raise HTTPException(422,'Draft ID must be the reserved new slot or a conversation UUID.')
 
 def migrate_legacy_records(c,identifiers=None):
     if identifiers is None:
@@ -174,6 +184,7 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_meta(id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_collections(id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_preferences(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_drafts(draft_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, content TEXT NOT NULL, revision TEXT NOT NULL DEFAULT \'\', updated TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, payload TEXT NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS chat_version_idx ON chat_versions(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_schema(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)')
@@ -223,8 +234,48 @@ def get_preferences(request:Request):
 @router.put('/preferences')
 def put_preferences(p:ChatPreferences,request:Request):
     voice.guard(request)
-    with store(True) as c:c.execute('INSERT INTO chat_preferences VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(p.model_dump_json(),))
+    with store(True) as c:
+        c.execute('INSERT INTO chat_preferences VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(p.model_dump_json(),))
+        if not p.draft_recovery:c.execute('DELETE FROM chat_drafts')
     return p
+
+@router.get('/drafts/{draft_id}')
+def get_recovery_draft(draft_id:str,request:Request):
+    voice.guard(request)
+    validate_draft_id(draft_id)
+    with store() as c:
+        if not read_preferences(c).draft_recovery:return {'content':'','revision':'','current_revision':'','conflict':False}
+        row=c.execute('SELECT chat_id,content,revision FROM chat_drafts WHERE draft_id=?',(draft_id,)).fetchone()
+        if not row:return {'content':'','revision':'','current_revision':'','conflict':False}
+        current_revision=''
+        if row['chat_id']:
+            item=conversation(c,row['chat_id'],include_messages=False);current_revision=item['revision']
+        return {'content':row['content'],'revision':row['revision'],'current_revision':current_revision,'conflict':bool(row['revision'] and current_revision and row['revision']!=current_revision)}
+
+@router.put('/drafts/{draft_id}')
+def put_recovery_draft(draft_id:str,p:DraftRecovery,request:Request):
+    voice.guard(request)
+    validate_draft_id(draft_id)
+    with store(True) as c:
+        if not read_preferences(c).draft_recovery:raise HTTPException(409,'Enable draft recovery before saving a recovery draft.')
+        chat_id=None;current_revision=''
+        if draft_id!='new':
+            item=conversation(c,draft_id,include_messages=False)
+            if item['meta']['deleted'] or item['meta']['archived']:raise HTTPException(409,'Restore this conversation before saving its draft.')
+            chat_id=draft_id;current_revision=item['revision']
+            if p.revision and p.revision!=current_revision:raise HTTPException(409,'Conversation revision changed; review the recovered draft before retrying.')
+        if not p.content:
+            c.execute('DELETE FROM chat_drafts WHERE draft_id=?',(draft_id,))
+        else:
+            c.execute('INSERT INTO chat_drafts(draft_id,chat_id,content,revision,updated) VALUES (?,?,?,?,?) ON CONFLICT(draft_id) DO UPDATE SET chat_id=excluded.chat_id,content=excluded.content,revision=excluded.revision,updated=excluded.updated',(draft_id,chat_id,p.content,current_revision,sp.now()))
+        return {'saved':bool(p.content),'revision':current_revision}
+
+@router.delete('/drafts/{draft_id}')
+def delete_recovery_draft(draft_id:str,request:Request):
+    voice.guard(request)
+    validate_draft_id(draft_id)
+    with store(True) as c:c.execute('DELETE FROM chat_drafts WHERE draft_id=?',(draft_id,))
+    return {'deleted':True}
 
 def folder(c,i):
     r=c.execute('SELECT payload FROM chat_folders WHERE id=?',(i,)).fetchone()
