@@ -1,6 +1,7 @@
 """Local chat organization. Legacy conversation records remain the canonical message store."""
 import json
 import hashlib
+import re
 import uuid
 from contextlib import contextmanager
 from typing import Literal
@@ -202,12 +203,34 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_messages(chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, message_id TEXT NOT NULL, ordinal INTEGER NOT NULL, role TEXT NOT NULL CHECK(role IN (\'user\',\'assistant\')), content TEXT NOT NULL, created TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT \'\', provider TEXT NOT NULL DEFAULT \'\', model TEXT NOT NULL DEFAULT \'\', PRIMARY KEY(chat_id,message_id), UNIQUE(chat_id,ordinal))')
     c.execute('CREATE INDEX IF NOT EXISTS chat_message_order_idx ON chat_messages(chat_id,ordinal)')
     c.execute('CREATE INDEX IF NOT EXISTS chat_message_parent_idx ON chat_messages(chat_id,parent_id)')
+    c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chat_messages_fts USING fts5(content,content='chat_messages',content_rowid='rowid',tokenize='unicode61')")
+    c.execute('CREATE VIRTUAL TABLE IF NOT EXISTS chat_info_fts USING fts5(chat_id UNINDEXED,title,tags,notes,summary,tokenize=\'unicode61\')')
+    triggers=(
+        "CREATE TRIGGER IF NOT EXISTS chat_messages_fts_insert AFTER INSERT ON chat_messages BEGIN INSERT INTO chat_messages_fts(rowid,content) VALUES(new.rowid,new.content); END",
+        "CREATE TRIGGER IF NOT EXISTS chat_messages_fts_delete AFTER DELETE ON chat_messages BEGIN INSERT INTO chat_messages_fts(chat_messages_fts,rowid,content) VALUES('delete',old.rowid,old.content); END",
+        "CREATE TRIGGER IF NOT EXISTS chat_messages_fts_update AFTER UPDATE OF content ON chat_messages BEGIN INSERT INTO chat_messages_fts(chat_messages_fts,rowid,content) VALUES('delete',old.rowid,old.content); INSERT INTO chat_messages_fts(rowid,content) VALUES(new.rowid,new.content); END",
+        "CREATE TRIGGER IF NOT EXISTS chat_records_fts_insert AFTER INSERT ON records WHEN new.module='memory' AND json_extract(new.payload,'$.kind')='conversation' BEGIN INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) VALUES(new.id,json_extract(new.payload,'$.title'),json_extract(new.payload,'$.tags'),COALESCE((SELECT json_extract(payload,'$.notes') FROM chat_meta WHERE id=new.id),''),COALESCE((SELECT json_extract(payload,'$.summary') FROM chat_meta WHERE id=new.id),'')); END",
+        "CREATE TRIGGER IF NOT EXISTS chat_records_fts_update AFTER UPDATE OF payload ON records WHEN old.module='memory' OR new.module='memory' BEGIN DELETE FROM chat_info_fts WHERE chat_id=old.id; INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) SELECT new.id,json_extract(new.payload,'$.title'),json_extract(new.payload,'$.tags'),COALESCE(json_extract(cm.payload,'$.notes'),''),COALESCE(json_extract(cm.payload,'$.summary'),'') FROM records r LEFT JOIN chat_meta cm ON cm.id=r.id WHERE r.id=new.id AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'; END",
+        "CREATE TRIGGER IF NOT EXISTS chat_records_fts_delete AFTER DELETE ON records WHEN old.module='memory' AND json_extract(old.payload,'$.kind')='conversation' BEGIN DELETE FROM chat_info_fts WHERE chat_id=old.id; END",
+        "CREATE TRIGGER IF NOT EXISTS chat_meta_fts_insert AFTER INSERT ON chat_meta BEGIN DELETE FROM chat_info_fts WHERE chat_id=new.id; INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) SELECT r.id,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),json_extract(new.payload,'$.notes'),json_extract(new.payload,'$.summary') FROM records r WHERE r.id=new.id AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'; END",
+        "CREATE TRIGGER IF NOT EXISTS chat_meta_fts_update AFTER UPDATE OF payload ON chat_meta BEGIN DELETE FROM chat_info_fts WHERE chat_id=new.id; INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) SELECT r.id,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),json_extract(new.payload,'$.notes'),json_extract(new.payload,'$.summary') FROM records r WHERE r.id=new.id AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'; END",
+    )
+    for trigger in triggers:c.execute(trigger)
     # Migration v1 copies legacy JSON arrays exactly once and preserves each conversation ID.
     c.execute('INSERT OR IGNORE INTO chat_schema VALUES (1,0)')
     version=c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]
     if version<1:
         migrate_legacy_records(c)
         c.execute('UPDATE chat_schema SET version=1 WHERE id=1')
+        version=1
+    if version<2:
+        c.execute("INSERT INTO chat_messages_fts(chat_messages_fts) VALUES('rebuild')")
+        c.execute('DELETE FROM chat_info_fts')
+        for r in c.execute("SELECT id,payload FROM records WHERE module='memory' AND json_extract(payload,'$.kind')='conversation'"):
+            raw=json.loads(r['payload']);meta=c.execute('SELECT payload FROM chat_meta WHERE id=?',(r['id'],)).fetchone()
+            m=json.loads(meta[0]) if meta else {}
+            c.execute('INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) VALUES (?,?,?,?,?)',(r['id'],raw.get('title',''),raw.get('tags',''),m.get('notes',''),m.get('summary','')))
+        c.execute('UPDATE chat_schema SET version=2 WHERE id=1')
 
 @contextmanager
 def store(write=False):
@@ -442,6 +465,57 @@ def library(request:Request,query:str='',view:Literal['all','recent','pinned','f
         links=[{k:r[k] for k in ('id','title','kind','module')} for r in sp.search_records(c,['workspace','memory','knowledge'],limit=sp.MAX_RECORDS) if r['status']!='archived' and ((r['module']=='workspace' and r['kind'] in ('project','task')) or r['module']=='knowledge' or r['module']=='memory' and r['kind']!='conversation')]
         collections=[{'id':r['id'],**Collection.model_validate_json(r['payload']).model_dump()} for r in c.execute('SELECT * FROM chat_collections')]
         return {'chats':chats,'folders':folders,'links':links,'collections':collections}
+
+@router.get('/search')
+def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',project_id:str='',task_id:str='',tag:str='',mode:str='',model:str='',provider:str='',date_from:str='',date_to:str='',view:Literal['all','pinned','favorites','bookmarked','archived']='all'):
+    voice.guard(request)
+    if not query.strip() or len(query)>500 or offset<0 or offset>100000 or limit<1 or limit>100 or any(len(x)>64 for x in (folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)):
+        raise HTTPException(422,'Invalid search query or filter.')
+    terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)
+    if not terms:raise HTTPException(422,'Search query must contain a word or number.')
+    match=' AND '.join('"'+term.replace('"','""')+'"*' for term in terms)
+    def allowed(meta,raw,created='',message_model='',message_provider=''):
+        if raw.get('kind')!='conversation':return False
+        if view=='archived':
+            if not meta.archived or meta.deleted:return False
+        elif meta.archived or meta.deleted:return False
+        if view=='pinned' and not meta.pinned or view=='favorites' and not meta.favorite or view=='bookmarked' and not (meta.bookmarks or meta.bookmark_ids):return False
+        if folder_id and meta.folder!=folder_id or project_id and meta.project!=project_id or task_id and meta.task!=task_id or mode and meta.mode!=mode:return False
+        if tag and tag.casefold() not in {v.strip().casefold() for v in raw.get('tags','').split(',')}:return False
+        if model and model.casefold() not in (message_model or meta.preferred_model).casefold() or provider and provider.casefold() not in message_provider.casefold():return False
+        if date_from and (not created or created[:10]<date_from) or date_to and (not created or created[:10]>date_to):return False
+        return True
+    with store() as c:
+        results=[];matched_message_chats=set()
+        rows=c.execute('''SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,m.model,m.provider,
+            snippet(chat_messages_fts,0,'[',']','…',22) AS excerpt,bm25(chat_messages_fts) AS rank,
+            r.payload AS record,cm.payload AS metadata
+            FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
+            JOIN records r ON r.id=m.chat_id LEFT JOIN chat_meta cm ON cm.id=m.chat_id
+            WHERE chat_messages_fts MATCH ? ORDER BY rank,m.created DESC''',(match,)).fetchall()
+        for row in rows:
+            raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
+            if not allowed(meta,raw,row['created'],row['model'],row['provider']):continue
+            matched_message_chats.add(row['chat_id'])
+            results.append({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
+        info_rows=c.execute('''SELECT f.chat_id,
+            snippet(chat_info_fts,1,'[',']','…',18) AS title_excerpt,
+            snippet(chat_info_fts,2,'[',']','…',18) AS tag_excerpt,
+            snippet(chat_info_fts,3,'[',']','…',18) AS notes_excerpt,
+            snippet(chat_info_fts,4,'[',']','…',18) AS summary_excerpt,
+            bm25(chat_info_fts) AS rank,r.payload AS record,cm.payload AS metadata
+            FROM chat_info_fts f JOIN records r ON r.id=f.chat_id LEFT JOIN chat_meta cm ON cm.id=f.chat_id
+            WHERE chat_info_fts MATCH ? ORDER BY rank''',(match,)).fetchall()
+        for row in info_rows:
+            if row['chat_id'] in matched_message_chats:continue
+            raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
+            if not allowed(meta,raw):continue
+            excerpt=next((row[k] for k in ('title_excerpt','tag_excerpt','notes_excerpt','summary_excerpt') if '[' in (row[k] or '')),(row['title_excerpt'] or raw.get('title','')))
+            results.append({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
+        results.sort(key=lambda x:x['updated'],reverse=True)
+        results.sort(key=lambda x:x['rank'])
+        total=len(results);page=results[offset:offset+limit]
+        return {'query':query,'offset':offset,'limit':limit,'total':total,'results':[{k:v for k,v in item.items() if k!='rank'} for item in page]}
 
 @router.post('/folders',status_code=201)
 def create_folder(p:Folder,request:Request):

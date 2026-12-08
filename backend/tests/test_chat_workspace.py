@@ -51,7 +51,7 @@ def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
     monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
     recovered=api.get(P+f'/chats/{ident}');assert recovered.status_code==200
     assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
-    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==1
+    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==2
 
 def test_operational_v1_backup_restore_then_migration_retry_in_disposable_database(api,tmp_path,monkeypatch):
     ident=str(uuid.uuid4());messages=[{'role':'user','content':'pre-migration prompt'},{'role':'assistant','content':'pre-migration reply'}]
@@ -169,6 +169,36 @@ def test_save_update_revision_and_search(api):
     assert api.put(P+'/chats/'+c['id'],json=payload).status_code==409
     assert api.get(P+'/library',params={'query':'unique search'}).json()['chats'][0]['id']==c['id']
     assert len(api.get(P+'/library').json()['chats'])==1
+
+def test_fts_search_message_metadata_filters_edit_and_pagination(api):
+    folder_id=folder(api,'Research')['id']
+    first=api.post(P+'/chats',json={'title':'Chromatic archive','tags':'design, palette','messages':[{'role':'user','content':'violet quartz meadow'},{'role':'assistant','content':'A careful chromatic analysis.'}],'meta':{'folder':folder_id,'mode':'research'}})
+    assert first.status_code==201,first.text
+    chat=first.json();
+    second=api.post(P+'/chats',json={'title':'Unrelated notes','messages':[{'role':'user','content':'violet quartz elsewhere'}],'meta':{'folder':folder_id}})
+    assert second.status_code==201
+    results=api.get(P+'/search',params={'query':'violet quartz','folder_id':folder_id,'limit':1})
+    assert results.status_code==200,results.text
+    page=results.json();assert page['total']==2 and page['results'][0]['chat_id'] in {chat['id'],second.json()['id']}
+    next_page=api.get(P+'/search',params={'query':'violet quartz','folder_id':folder_id,'offset':1,'limit':1}).json()
+    assert next_page['total']==2 and next_page['results'][0]['chat_id']!=page['results'][0]['chat_id']
+    message_hit=next((item for item in page['results']+next_page['results'] if item['chat_id']==chat['id']),None)
+    assert message_hit and message_hit['message_id']==chat['messages'][0]['id'] and '[violet]' in message_hit['excerpt']
+    title=api.get(P+'/search',params={'query':'chromatic archive'}).json()
+    assert title['total']==1 and title['results'][0]['kind']=='conversation' and title['results'][0]['chat_id']==chat['id']
+    stale=api.get(P+'/search',params={'query':'quartz','folder_id':str(uuid.uuid4())}).json()
+    assert stale['total']==0
+    edited=api.patch(P+f"/chats/{chat['id']}/messages/{chat['messages'][0]['id']}",json={'revision':chat['revision'],'content':'indigo basalt ridge','idempotency_key':str(uuid.uuid4())})
+    assert edited.status_code==200,edited.text
+    assert api.get(P+'/search',params={'query':'quartz','folder_id':folder_id}).json()['total']==1
+    assert api.get(P+'/search',params={'query':'basalt','folder_id':folder_id}).json()['total']==1
+    renamed=api.put(P+f"/chats/{chat['id']}/organize",json={'title':'Updated chromatic record','tags':'design, palette','revision':edited.json()['revision'],'meta':edited.json()['meta']})
+    assert renamed.status_code==200
+    assert api.get(P+'/search',params={'query':'updated chromatic'}).json()['total']==1
+    deleted=organize(api,renamed.json(),deleted=True)
+    assert deleted.status_code==200
+    assert api.delete(P+f"/chats/{chat['id']}",params={'confirm':True}).status_code==200
+    assert api.get(P+'/search',params={'query':'updated chromatic'}).json()['total']==0
 
 def test_pin_favorite_archive_recover_purge(api):
     c=create(api);c=organize(api,c,pinned=True,favorite=True).json()
