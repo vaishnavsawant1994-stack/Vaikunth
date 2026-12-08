@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed source: `934c085` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed source: `9062b99` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
