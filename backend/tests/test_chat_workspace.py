@@ -280,6 +280,60 @@ def test_project_task_and_scope(api):
     refs=api.get(P+'/chats/'+c['id']+'/context').json();assert refs['local_only'] and refs['scoped'];assert {r['id'] for r in refs['references']}=={a['id'],pr,ta}
     assert organize(api,c,project=ta).status_code==422
 
+def test_cross_chat_context_is_opt_in_bounded_and_scope_isolated(api,monkeypatch):
+    alpha=folder(api,'Recall Alpha');beta=folder(api,'Recall Beta')
+    def saved(title,folder_id,content,**scope):
+        response=api.post(P+'/chats',json={'title':title,'messages':[{'role':'user','content':content}],'meta':{'folder':folder_id,**scope}})
+        assert response.status_code==201,response.text
+        return response.json()
+    current=saved('Current discussion',alpha['id'],'Can you find notes about violet quartz?')
+    related=saved('Related design notes',alpha['id'],'The violet quartz finish was approved for the north room.')
+    unrelated=saved('Other private folder',beta['id'],'Violet quartz should stay in this separate folder.')
+    archived=saved('Archived design notes',alpha['id'],'Violet quartz is in the archived conversation.')
+    assert organize(api,archived,archived=True).status_code==200
+    preferences=api.get('/api/setup/preferences').json();preferences['context_enabled']=True
+    assert api.put('/api/setup/preferences',json=preferences).status_code==200
+    without_opt_in=scoped_context(current['id'],False,query='violet quartz')
+    assert all(ref['kind']!='related_conversation' for ref in without_opt_in['references'])
+    with_opt_in=scoped_context(current['id'],True,query='violet quartz')
+    related_refs=[ref for ref in with_opt_in['references'] if ref['kind']=='related_conversation']
+    assert len(related_refs)==1 and related_refs[0]['id'].startswith(related['id']+':')
+    assert unrelated['id'] not in {ref['id'].split(':',1)[0] for ref in related_refs}
+    assert archived['id'] not in {ref['id'].split(':',1)[0] for ref in related_refs}
+    assert 'violet quartz' in related_refs[0]['content'].casefold()
+    preview=api.get(P+'/chats/'+current['id']+'/context',params={'query':'violet quartz'})
+    assert preview.status_code==200 and any(r['kind']=='related_conversation' for r in preview.json()['references'])
+    assert api.get(P+'/chats/'+current['id']+'/context',params={'query':'x'*12001}).status_code==422
+    project=link(api,'project','Recall project');other_project=link(api,'project','Separate project')
+    project_current=saved('Project current',alpha['id'],'Question about basalt silk',project=project)
+    project_related=saved('Project recall',beta['id'],'Basalt silk sample passed review',project=project)
+    project_only_folder=saved('Folder only',alpha['id'],'Basalt silk belongs to another project',project=other_project)
+    project_refs=[r for r in scoped_context(project_current['id'],True,query='basalt silk')['references'] if r['kind']=='related_conversation']
+    assert any(r['id'].startswith(project_related['id']+':') for r in project_refs)
+    assert all(not r['id'].startswith(project_only_folder['id']+':') for r in project_refs)
+    task=link(api,'task','Recall task');other_task=link(api,'task','Separate task')
+    task_current=saved('Task current',alpha['id'],'Question about copper wool',project=project,task=task)
+    task_related=saved('Task recall',beta['id'],'Copper wool prototype passed review',project=project,task=task)
+    project_only=saved('Project only',alpha['id'],'Copper wool remains undecided',project=project,task=other_task)
+    task_refs=[r for r in scoped_context(task_current['id'],True,query='copper wool')['references'] if r['kind']=='related_conversation']
+    assert any(r['id'].startswith(task_related['id']+':') for r in task_refs)
+    assert all(not r['id'].startswith(project_only['id']+':') for r in task_refs)
+    from backend.ai_setup import Selection
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    calls=[]
+    async def fake_ollama(method,path,**kwargs):
+        calls.append(path)
+        prompt=kwargs['json']['messages'][0]['content']
+        assert 'Related design notes' in prompt and 'finish was approved' in prompt
+        assert 'Other private folder' not in prompt and 'Archived design notes' not in prompt
+        assert related['id'] not in prompt and related_refs[0]['id'].split(':',1)[1] not in prompt
+        return {'message':{'content':'The related design note approved the finish.'}}
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+    inference=api.post('/api/chat',json={'messages':[{'role':'user','content':'violet quartz'}],
+        'use_local_context':True,'workspace_chat_id':current['id'],'local_only':True,'request_id':str(uuid.uuid4())})
+    assert inference.status_code==200,inference.text
+    assert inference.json()['provider']=='local' and calls==['/api/chat']
+
 def test_branch_and_duplicate(api):
     c=create(api);r=api.post(P+'/chats/'+c['id']+'/fork',json={'title':'Branch','through':1});assert r.status_code==201,r.text
     assert r.json()['id']!=c['id'] and len(r.json()['messages'])==1

@@ -811,8 +811,9 @@ def purge(ident:str,request:Request,confirm:bool=False):
         if not confirm or not item['meta']['deleted']:raise HTTPException(409,'Move to Recently Deleted and confirm permanent deletion first.')
         c.execute('DELETE FROM records WHERE id=?',(ident,));sp.audit(c,'chat_purged','memory',ident);return {'deleted':True}
 
-def scoped_context(ident: str, include: bool, unsaved_folder: str=''):
-    """Return only explicitly linked references; no cross-project retrieval."""
+def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str=''):
+    """Return linked references and bounded related messages inside the exact authorized scope."""
+    if len(query)>12000:raise HTTPException(422,'Context query is too long.')
     with store() as c:
         if ident and unsaved_folder:raise HTTPException(422,'Choose a saved chat or an unsaved folder.')
         if ident:
@@ -838,18 +839,38 @@ def scoped_context(ident: str, include: bool, unsaved_folder: str=''):
             for i in [m.project,m.task]+m.linked_files+m.linked_memories:
                 if i:
                     r=sp.get_record(c,i);references.append({'id':i,'title':r['title'],'content':r['content'][:1800],'kind':r['kind']})
+            # Cross-chat recall is deliberately limited to the most specific
+            # explicit relationship available: task, then project, then folder.
+            scope_key,scope_id=next(((key,value) for key,value in (('task',m.task),('project',m.project),('folder',m.folder)) if value),('', ''))
+            terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)[:12]
+            if scope_key and terms:
+                match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
+                rows=c.execute(f'''SELECT m.chat_id,m.message_id,m.ordinal,m.role,substr(m.content,1,900) AS excerpt,
+                    bm25(chat_messages_fts) AS rank,r.payload AS record
+                    FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
+                    JOIN records r ON r.id=m.chat_id JOIN chat_meta cm ON cm.id=m.chat_id
+                    WHERE chat_messages_fts MATCH ? AND m.chat_id<>? AND r.module='memory'
+                    AND json_extract(r.payload,'$.kind')='conversation'
+                    AND json_extract(r.payload,'$.status')='active'
+                    AND COALESCE(json_extract(cm.payload,'$.archived'),0)=0
+                    AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0
+                    AND json_extract(cm.payload,'$.{scope_key}')=?
+                    ORDER BY rank,m.created DESC LIMIT 3''',(match,ident,scope_id)).fetchall()
+                for row in rows:
+                    record=sp.Record.model_validate_json(row['record'])
+                    references.append({'id':row['chat_id']+':'+row['message_id'],'title':f"{record.title} · Message {row['ordinal']+1}",'content':row['excerpt'],'kind':'related_conversation'})
             references=references[:10]
         return {'local_only':m.local_only or scope,'scoped':scope,'references':references}
 
 @router.get('/folders/{ident}/context')
-def folder_context_preview(ident:str,request:Request):
+def folder_context_preview(ident:str,request:Request,query:str=''):
     voice.guard(request)
-    return scoped_context('',True,ident)
+    return scoped_context('',True,ident,query)
 
 @router.get('/chats/{ident}/context')
-def context_preview(ident:str,request:Request):
+def context_preview(ident:str,request:Request,query:str=''):
     voice.guard(request)
-    return scoped_context(ident,True)
+    return scoped_context(ident,True,query=query)
 
 
 def backup_snapshot(c):
