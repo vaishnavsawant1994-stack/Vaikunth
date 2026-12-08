@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed implementation: `e33b3d2` on `main`; local follow-up adds inference-queue regression tests and fixes split-pane swap routing. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed implementation: `3189ef9` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@ Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed imp
 
 ## Phase 1 test record
 
-- CHAT-F folder suggestion application (local): review UI now offers an explicit folder checkbox; API only resolves one exact case-insensitive existing-folder name and rejects missing/ambiguous matches. Focused `backend/tests/test_chat_workspace.py`: **37 passed**; `npm run build`: TypeScript and Vite passed (412.10 KB JS / 122.29 KB gzip). Not committed yet.
+- CHAT-F folder suggestion application (pushed `3189ef9`): review UI now offers an explicit folder checkbox; API only resolves one exact case-insensitive existing-folder name and rejects missing/ambiguous matches. Focused `backend/tests/test_chat_workspace.py`: **37 passed**; `npm run build`: TypeScript and Vite passed (412.10 KB JS / 122.29 KB gzip). CI for this commit is pending.
 
 - Starting commit for this implementation work: `e56627dd35c06efe9b04da5201b64e509a85f724`. Commits `ebdab19a0bef91b68cb1e0f4a075da777768911e` (revision-safe message edits/bookmark remapping), `4337c76ed06a0876bf6e31a4f2dfa4d82e96e5dd` (bounded append/benchmark), `af60bd137fa45eeb8e9082ebc82e191a8cb75706` (measured benchmark record) and `d58ee87e39ae03967c7d25d55a1fdd3a72343fa3` (durable draft recovery) are pushed to `main`. Windows CI runs 16â€“19 passed; run 19 built the unsigned installer artifact noted above. `.\scripts\test-all.ps1`: **139 passed**; TypeScript check and Vite build passed (376.60 KB). `.\scripts\test-desktop.ps1`: Rust tests **2/2**, `cargo check`, runtime/security tests **3/3**. Focused `backend/tests/test_chat_workspace.py`: **27 passed**.
 - Saved-chat edit acceptance in browser: edited a saved user prompt, received the bounded updated page/count, used Generate response with local Ollama, saw the new response on the active branch and the previous response preserved in Versions. The prior session also verified 1,005-message browser paging and local inference. No 5k/10k benchmark or native long-history acceptance was performed in this slice.
