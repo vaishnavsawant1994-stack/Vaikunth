@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed implementation before current bounded-history slice: `9062b99` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed implementation before this local search pagination slice: `5381d2d` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -81,6 +81,13 @@ Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed imp
 - Regression evidence: `scripts/test-all.ps1` **146 passed**; TypeScript/Vite passed (400.16 KB JS); `scripts/test-desktop.ps1` passed (Rust **2/2**, Cargo check, runtime/security **3/3**). Focused tests cover bounded local request payload, revision conflict, opt-in field application, idempotent decisions, encrypted backup roundtrip, and rejection of cloud-only/uninstalled model selection.
 - Live local inference acceptance used an isolated synthetic saved conversation with `llama3.2:latest`; returned a pending suggestion with source ordinals 0 and 1 and a grounded title/summary. Actual browser acceptance opened the Summary tab, generated and displayed a pending local suggestion with source range, and showed explicit accept/dismiss controls; Playwright console had 0 errors and 0 warnings (one informational React DevTools notice). Native UI acceptance remains pending.
 - Remaining CHAT-F work: browser/native UI acceptance, explicit regeneration/versioning of summaries, automatic title lifecycle, user application for folder suggestions, and broader model-output quality testing. CHAT-F remains partial.
+
+### CHAT-G bounded-memory search pagination slice (local, not yet committed)
+
+- FTS message and metadata search now iterates SQLite cursors rather than calling `fetchall()` and retains only the best `offset + limit` authorized result objects before returning the requested page. Exact filtered totals, stable message IDs, highlighting, ranking and metadata-only deduplication are preserved. Memory is bounded by the requested prefix (API offset maximum is 100,000 and page maximum is 100), rather than by the full number of matching message rows.
+- Actual local API check used the existing synthetic 5,000- and 10,000-message records. Query `bounded page rendering acceptance` returned 10 results from an exact total of 15,000 matches. Across eight sequential requests, observed latency was 583.94–2,624.18 ms; median 894.03 ms and nearest-rank p95 2,624.18 ms. The prior implementation’s eight-run median was 956.55 ms, but these are noisy single-session observations and do not establish a controlled speedup. Python peak memory was not instrumented. This is API-only evidence, not browser/native search acceptance.
+- Verification after the code change: `scripts/test-all.ps1` **148 passed**, TypeScript/Vite passed (401.29 KB JS, 119.41 KB gzip); `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. `git diff --check` passed. Remote CI for this local change has not run yet.
+- Remaining CHAT-G scope stays open: exact memory instrumentation, native/browser search acceptance, attachment metadata, broader live filter coverage, and index restore/rebuild acceptance.
 
 1. Validate whether message editing should support assistant edits/branch selection; user-prompt edit persistence and bookmark remapping through fork/import/merge/version restore now have regression coverage.
 2. Add indexed search and comprehensive bookmark/search filters.

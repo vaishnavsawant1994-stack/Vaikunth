@@ -1,5 +1,6 @@
 """Local chat organization. Legacy conversation records remain the canonical message store."""
 import json
+import bisect
 import hashlib
 import re
 import uuid
@@ -582,18 +583,28 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
         if date_from and (not created or created[:10]<date_from) or date_to and (not created or created[:10]>date_to):return False
         return True
     with store() as c:
-        results=[];matched_message_chats=set()
+        # Count every authorized match but retain only the requested prefix.
+        # Common terms can match every message in a long conversation.
+        page_end=offset+limit;ordered=[];total=0;serial=0;matched_message_chats=set()
+        def add_result(item):
+            nonlocal total,serial
+            total+=1
+            updated=item.get('updated','') or ''
+            key=(item['rank'],tuple(-ord(ch) for ch in updated),serial,item)
+            serial+=1
+            bisect.insort(ordered,key)
+            if len(ordered)>page_end:ordered.pop()
         rows=c.execute('''SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,m.model,m.provider,
             snippet(chat_messages_fts,0,'[',']','…',22) AS excerpt,bm25(chat_messages_fts) AS rank,
             r.payload AS record,cm.payload AS metadata
             FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
             JOIN records r ON r.id=m.chat_id LEFT JOIN chat_meta cm ON cm.id=m.chat_id
-            WHERE chat_messages_fts MATCH ? ORDER BY rank,m.created DESC''',(match,)).fetchall()
+            WHERE chat_messages_fts MATCH ? ORDER BY rank,m.created DESC''',(match,))
         for row in rows:
             raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
             if not allowed(meta,raw,row['created'],row['model'],row['provider']):continue
             matched_message_chats.add(row['chat_id'])
-            results.append({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
+            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
         info_rows=c.execute('''SELECT f.chat_id,
             snippet(chat_info_fts,1,'[',']','…',18) AS title_excerpt,
             snippet(chat_info_fts,2,'[',']','…',18) AS tag_excerpt,
@@ -601,16 +612,14 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             snippet(chat_info_fts,4,'[',']','…',18) AS summary_excerpt,
             bm25(chat_info_fts) AS rank,r.payload AS record,cm.payload AS metadata
             FROM chat_info_fts f JOIN records r ON r.id=f.chat_id LEFT JOIN chat_meta cm ON cm.id=f.chat_id
-            WHERE chat_info_fts MATCH ? ORDER BY rank''',(match,)).fetchall()
+            WHERE chat_info_fts MATCH ? ORDER BY rank''',(match,))
         for row in info_rows:
             if row['chat_id'] in matched_message_chats:continue
             raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
             if not allowed(meta,raw):continue
             excerpt=next((row[k] for k in ('title_excerpt','tag_excerpt','notes_excerpt','summary_excerpt') if '[' in (row[k] or '')),(row['title_excerpt'] or raw.get('title','')))
-            results.append({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
-        results.sort(key=lambda x:x['updated'],reverse=True)
-        results.sort(key=lambda x:x['rank'])
-        total=len(results);page=results[offset:offset+limit]
+            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
+        page=[entry[3] for entry in ordered[offset:page_end]]
         return {'query':query,'offset':offset,'limit':limit,'total':total,'results':[{k:v for k,v in item.items() if k!='rank'} for item in page]}
 
 @router.post('/folders',status_code=201)
