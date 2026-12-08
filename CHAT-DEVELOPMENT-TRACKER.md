@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed source: `688980a8c4727f83cd53a6771237eec8770b858d` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed source: `846723f59f1830c192f5e80ba7a38e0cf7430f29` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed sou
 - Added independent in-memory tab snapshots, tab lifecycle controls and a single-flight inference queue. Queued requests carry stable UUIDs and their originating tab/conversation/model/context snapshot; UI response/error updates route back to that tab. Browser run showed Chat B queued behind Chat A, then received B's own response; A's result remained in A. User can cancel queued work or request cancellation of running backend inference.
 - Saved-chat request lifecycle records are local SQLite metadata/results. Duplicate completed request IDs replay the prior result; a different runtime marks prior running requests interrupted. Request IDs and reply content are not stored for Temporary or unsaved chats. Durable requests are plaintext and recovery UI/retry reconciliation remains unfinished.
 - Added per-chat autosave selection (`inherit`, `always`, `manual`) while retaining global manual-save default. The selected mode is stored in conversation metadata.
-- Validation: `scripts/test-all.ps1` passed (**143 tests**); TypeScript and Vite production build passed (391.28 KB JS bundle); `scripts/test-desktop.ps1` passed (Rust **2/2**, `cargo check`, runtime/security **3/3**). Live browser exercised independent A/B requests, queue advancement, response routing and active cancellation. No native tab/split-screen or tab-restart acceptance was performed.
+- Validation: `scripts/test-all.ps1` passed (**143 tests**); TypeScript and Vite production build passed (391.28 KB JS bundle); `scripts/test-desktop.ps1` passed (Rust **2/2**, `cargo check`, runtime/security **3/3**). Live browser exercised independent A/B requests, queue advancement, response routing and active cancellation. A synthetic saved chat was opted into tab restoration, the browser was reloaded, and the app reported “Restored 1 eligible chat tab” with its 2/2 messages loaded. No native tab/split-screen acceptance was performed.
 - This remains a partial foundation. Recovery of completed/interrupted results in the UI, autosave/revision conflict acceptance, true split-screen, responsive panes, concurrent cancellation/retry acceptance, and the CHAT-C operational and long-history browser/native gates remain. Tab restore metadata is opt-in; drafts remain separately opt-in and plaintext.
 
 1. Validate whether message editing should support assistant edits/branch selection; user-prompt edit persistence and bookmark remapping through fork/import/merge/version restore now have regression coverage.
