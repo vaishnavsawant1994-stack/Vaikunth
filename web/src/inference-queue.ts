@@ -9,6 +9,7 @@ export async function withInferenceSlot<T>(task:()=>Promise<T>,signal?:AbortSign
  let abortListener:(()=>void)|undefined;
  try{
   if(signal){
+   if(signal.aborted)throw new DOMException('Inference cancelled while queued.','AbortError');
    const aborted=new Promise<never>((_,reject)=>{abortListener=()=>reject(new DOMException('Inference cancelled while queued.','AbortError'));signal.addEventListener('abort',abortListener,{once:true});});
    await Promise.race([previous,aborted]);
    if(signal.aborted)throw new DOMException('Inference cancelled while queued.','AbortError');

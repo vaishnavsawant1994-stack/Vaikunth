@@ -9,4 +9,6 @@ if (-not (Test-Path $python)) { throw 'Run scripts/setup-dev.ps1 first.' }
 if ($LASTEXITCODE) { throw 'pip check failed.' }
 & $python -m pytest backend/tests -q
 if ($LASTEXITCODE) { throw 'Backend regression tests failed.' }
+Push-Location (Join-Path $root 'web')
+try { npm test; if ($LASTEXITCODE) { throw 'Frontend regression tests failed.' } } finally { Pop-Location }
 & (Join-Path $PSScriptRoot 'build-web.ps1')
