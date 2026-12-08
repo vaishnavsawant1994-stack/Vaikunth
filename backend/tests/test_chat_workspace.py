@@ -320,9 +320,14 @@ def test_cross_chat_context_is_opt_in_bounded_and_scope_isolated(api,monkeypatch
     assert all(not r['id'].startswith(project_only['id']+':') for r in task_refs)
     from backend.ai_setup import Selection
     monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
-    calls=[]
+    calls=[];embedding_failure={'enabled':False}
     async def fake_ollama(method,path,**kwargs):
         calls.append(path)
+        if path=='/api/embed':
+            if embedding_failure['enabled']:raise RuntimeError('Local embedding model unavailable.')
+            inputs=kwargs['json']['input']
+            return {'embeddings':[[1.0,0.0] if i==0 or 'Related design notes' in text else [0.0,1.0] for i,text in enumerate(inputs)]}
+        assert path=='/api/chat'
         prompt=kwargs['json']['messages'][0]['content']
         assert 'Related design notes' in prompt and 'finish was approved' in prompt
         assert 'Other private folder' not in prompt and 'Archived design notes' not in prompt
@@ -332,7 +337,13 @@ def test_cross_chat_context_is_opt_in_bounded_and_scope_isolated(api,monkeypatch
     inference=api.post('/api/chat',json={'messages':[{'role':'user','content':'violet quartz'}],
         'use_local_context':True,'workspace_chat_id':current['id'],'local_only':True,'request_id':str(uuid.uuid4())})
     assert inference.status_code==200,inference.text
-    assert inference.json()['provider']=='local' and calls==['/api/chat']
+    assert inference.json()['provider']=='local' and inference.json()['context_retrieval']=='semantic'
+    assert calls==['/api/embed','/api/chat']
+    embedding_failure['enabled']=True
+    fallback=api.post('/api/chat',json={'messages':[{'role':'user','content':'violet quartz'}],
+        'use_local_context':True,'workspace_chat_id':current['id'],'local_only':True,'request_id':str(uuid.uuid4())})
+    assert fallback.status_code==200 and fallback.json()['context_retrieval']=='lexical_fallback'
+    assert calls==['/api/embed','/api/chat','/api/embed','/api/chat']
 
 def test_branch_and_duplicate(api):
     c=create(api);r=api.post(P+'/chats/'+c['id']+'/fork',json={'title':'Branch','through':1});assert r.status_code==201,r.text

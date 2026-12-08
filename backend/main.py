@@ -168,6 +168,8 @@ async def chat(request: ChatRequest, http_request: Request):
             end_request('cancelled',error='Request cancelled by user.');raise
         except Exception as exc:
             end_request('failed',error=type(exc).__name__);raise
+    if request.use_local_context and scope and scope.get('scoped'):
+        scope=await chat_workspace.semantic_context(scope,request.workspace_chat_id,request.workspace_folder_id,request.messages[-1].content,ollama_request)
     if (request.local_only or (scope and scope["local_only"])) and urlsplit(OLLAMA_URL).hostname not in ("localhost","127.0.0.1","::1"):raise HTTPException(403,"This conversation requires loopback Ollama.")
     system=SYSTEM
     sources=[]
@@ -199,7 +201,7 @@ async def chat(request: ChatRequest, http_request: Request):
     if not isinstance(reply, str) or not reply.strip():
         end_request('failed',error='Local model returned an empty response.')
         raise HTTPException(502, "The local AI model returned no response.")
-    result={"reply":reply,"model":model,"provider":"local","context_sources":sources,"request_id":request.request_id}
+    result={"reply":reply,"model":model,"provider":"local","context_sources":sources,"context_retrieval":scope.get('retrieval','none') if scope else 'none',"request_id":request.request_id}
     end_request('completed',result)
     return result
 

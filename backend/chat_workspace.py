@@ -2,6 +2,8 @@
 import json
 import bisect
 import hashlib
+import math
+import os
 import re
 import uuid
 from contextlib import contextmanager
@@ -860,7 +862,74 @@ def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str
                     record=sp.Record.model_validate_json(row['record'])
                     references.append({'id':row['chat_id']+':'+row['message_id'],'title':f"{record.title} · Message {row['ordinal']+1}",'content':row['excerpt'],'kind':'related_conversation'})
             references=references[:10]
-        return {'local_only':m.local_only or scope,'scoped':scope,'references':references}
+        return {'local_only':m.local_only or scope,'scoped':scope,'references':references,'retrieval':'lexical' if any(r['kind']=='related_conversation' for r in references) else 'none'}
+
+def related_context_candidates(ident: str, unsaved_folder: str=''):
+    """Read up to 60 recent candidate messages from exactly one explicit scope."""
+    with store() as c:
+        if ident and unsaved_folder:raise HTTPException(422,'Choose a saved chat or an unsaved folder.')
+        if ident:
+            item=conversation(c,ident,include_messages=False)
+            if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before retrieving context.')
+            m=Meta.model_validate(item['meta'])
+        else:
+            if not unsaved_folder:raise HTTPException(422,'No chat scope selected.')
+            m=Meta(folder=unsaved_folder)
+        scope_key,scope_id=next(((key,value) for key,value in (('task',m.task),('project',m.project),('folder',m.folder)) if value),('', ''))
+        if not scope_key:return []
+        if scope_key=='folder':folder(c,scope_id)
+        rows=c.execute(f'''WITH eligible AS (
+            SELECT r.id AS chat_id,r.payload AS record FROM records r JOIN chat_meta cm ON cm.id=r.id
+            WHERE r.id<>? AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'
+                AND json_extract(r.payload,'$.status')='active'
+                AND COALESCE(json_extract(cm.payload,'$.archived'),0)=0
+                AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0
+                AND json_extract(cm.payload,'$.{scope_key}')=?
+            ORDER BY r.updated DESC LIMIT 30
+        ) SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,substr(m.content,1,900) AS content,e.record
+            FROM eligible e JOIN chat_messages m ON m.chat_id=e.chat_id
+                AND m.ordinal>=COALESCE((SELECT MAX(last.ordinal)-1 FROM chat_messages last WHERE last.chat_id=e.chat_id),0)
+            ORDER BY m.created DESC LIMIT 60''',(ident,scope_id)).fetchall()
+        return [{'id':r['chat_id']+':'+r['message_id'],'chat_id':r['chat_id'],'title':sp.Record.model_validate_json(r['record']).title,
+            'ordinal':r['ordinal'],'role':r['role'],'content':r['content'],'created':r['created']} for r in rows]
+
+async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
+    """Rank at most 60 authorized messages with local-only transient embeddings."""
+    if not scope or not scope.get('scoped') or not query.strip():return scope
+    candidates=related_context_candidates(ident,unsaved_folder)
+    if not candidates:return scope
+    try:
+        from backend.ai_setup import valid_model
+        model=valid_model(os.getenv('VAIKUNTH_EMBEDDING_MODEL','nomic-embed-text:latest'))
+        response=await embed_request('POST','/api/embed',json={'model':model,'input':[query[:2000],*[f"{r['title']}: {r['content']}" for r in candidates]]},timeout=45)
+        vectors=response.get('embeddings') if isinstance(response,dict) else None
+        if not isinstance(vectors,list) or len(vectors)!=len(candidates)+1:raise ValueError('Invalid embedding response.')
+        if not all(isinstance(v,list) and len(v)==len(vectors[0]) and len(v)>0 and all(isinstance(x,(int,float)) and math.isfinite(float(x)) for x in v) for v in vectors):raise ValueError('Invalid embedding vector.')
+        q=vectors[0];qnorm=math.sqrt(sum(float(x)*float(x) for x in q))
+        if not qnorm:raise ValueError('Empty query embedding.')
+        ranked=[]
+        for candidate,vector in zip(candidates,vectors[1:]):
+            norm=math.sqrt(sum(float(x)*float(x) for x in vector))
+            if not norm:continue
+            score=sum(float(a)*float(b) for a,b in zip(q,vector))/(qnorm*norm)
+            ranked.append((score,candidate))
+        ranked.sort(key=lambda x:x[0],reverse=True)
+        selected=[];seen_chats=set()
+        for score,candidate in ranked:
+            if score<0.35:break
+            if candidate['chat_id'] in seen_chats:continue
+            seen_chats.add(candidate['chat_id'])
+            selected.append({'id':candidate['id'],'title':f"{candidate['title']} · Message {candidate['ordinal']+1}",
+                'content':candidate['content'],'kind':'related_conversation'})
+            if len(selected)==3:break
+        if selected:
+            references=[r for r in scope['references'] if r['kind']!='related_conversation']
+            scope={**scope,'references':(references+selected)[:10],'retrieval':'semantic'}
+    except Exception:
+        # Keep already-authorized FTS matches when the optional local embed
+        # model is unavailable or returns an invalid response. No cloud path.
+        scope={**scope,'retrieval':'lexical_fallback' if any(r['kind']=='related_conversation' for r in scope['references']) else 'none'}
+    return scope
 
 @router.get('/folders/{ident}/context')
 def folder_context_preview(ident:str,request:Request,query:str=''):
