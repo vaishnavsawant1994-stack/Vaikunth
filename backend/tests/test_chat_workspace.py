@@ -2,7 +2,7 @@ import json
 import uuid
 import pytest
 from fastapi.testclient import TestClient
-from backend import main, setup_platform as sp
+from backend import main, setup_platform as sp, chat_workspace
 from backend.chat_workspace import scoped_context, inference_context as chat_workspace_context
 
 @pytest.fixture
@@ -199,6 +199,21 @@ def test_fts_search_message_metadata_filters_edit_and_pagination(api):
     assert deleted.status_code==200
     assert api.delete(P+f"/chats/{chat['id']}",params={'confirm':True}).status_code==200
     assert api.get(P+'/search',params={'query':'updated chromatic'}).json()['total']==0
+
+def test_organize_metadata_uses_bounded_message_reads(api,monkeypatch):
+    chat=create(api,'bounded metadata save')
+    meta=chat['meta'];meta['bookmark_ids']=[chat['messages'][0]['id']]
+    original=chat_workspace.conversation;calls=[]
+    def bounded(conn,ident,include_messages=True):
+        calls.append(include_messages)
+        assert include_messages is False
+        return original(conn,ident,include_messages=False)
+    monkeypatch.setattr(chat_workspace,'conversation',bounded)
+    response=api.put(P+f"/chats/{chat['id']}/organize?include_messages=false",json={'title':chat['title'],'tags':chat['tags'],'revision':chat['revision'],'meta':meta})
+    assert response.status_code==200,response.text
+    assert response.json()['messages']==[] and calls==[False,False]
+    with sp.db() as conn:
+        assert conn.execute('SELECT COUNT(*) FROM chat_messages WHERE chat_id=?',(chat['id'],)).fetchone()[0]==2
 
 def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkeypatch,tmp_path):
     from backend.ai_setup import Selection

@@ -444,6 +444,26 @@ def validate_marks(m,messages):
     if len(set(m.bookmark_ids))!=len(m.bookmark_ids) or any(ident not in by_id for ident in m.bookmark_ids):raise HTTPException(422,'Invalid stable message bookmark.')
     if any(i<0 or i>=len(messages) or (messages[i].role if isinstance(messages[i],Message) else messages[i]['role'])!='assistant' for i in m.provenance):raise HTTPException(422,'Invalid response provenance.')
 
+def validate_stored_marks(c,ident,m,message_count):
+    if len(set(m.bookmarks))!=len(m.bookmarks) or any(i<0 or i>=message_count for i in m.bookmarks):raise HTTPException(422,'Invalid message bookmark.')
+    if len(set(m.bookmark_ids))!=len(m.bookmark_ids):raise HTTPException(422,'Invalid stable message bookmark.')
+    if m.bookmarks:
+        legacy=[]
+        for start in range(0,len(m.bookmarks),500):
+            page=m.bookmarks[start:start+500]
+            rows=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND ordinal IN ('+','.join('?' for _ in page)+')',(ident,*page)).fetchall()
+            legacy.extend(r[0] for r in rows)
+        m.bookmark_ids=list(dict.fromkeys([*m.bookmark_ids,*legacy]));m.bookmarks=[]
+    for start in range(0,len(m.bookmark_ids),500):
+        page=m.bookmark_ids[start:start+500]
+        rows=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND message_id IN ('+','.join('?' for _ in page)+')',(ident,*page)).fetchall()
+        if {r[0] for r in rows}!=set(page):raise HTTPException(422,'Invalid stable message bookmark.')
+    if len(m.provenance)>message_count or any(i<0 or i>=message_count for i in m.provenance):raise HTTPException(422,'Invalid response provenance.')
+    for start in range(0,len(m.provenance),500):
+        page=list(m.provenance)[start:start+500]
+        rows=c.execute('SELECT ordinal,role FROM chat_messages WHERE chat_id=? AND ordinal IN ('+','.join('?' for _ in page)+')',(ident,*page)).fetchall()
+        if any(r['role']!='assistant' for r in rows) or {r['ordinal'] for r in rows}!=set(page):raise HTTPException(422,'Invalid response provenance.')
+
 def remember_version(c,old):
     m=Meta.model_validate(old['meta'])
     p=VersionContent(messages=old['messages'],bookmarks=m.bookmarks,bookmark_ids=m.bookmark_ids,provenance=m.provenance)
@@ -750,13 +770,9 @@ def append_messages(ident:str,p:AppendMessages,request:Request):
 def organize(ident:str,p:Rename,request:Request,include_messages:bool=True):
     voice.guard(request)
     with store(True) as c:
-        old=conversation(c,ident)
+        old=conversation(c,ident,include_messages=False)
         if old['revision']!=p.revision:raise HTTPException(409,'Conversation changed; reload first.')
-        validate_marks(p.meta,old['messages'])
-        if p.meta.bookmarks:
-            legacy_ids=[r[0] for r in c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND ordinal IN ('+','.join('?' for _ in p.meta.bookmarks)+')',(ident,*p.meta.bookmarks)).fetchall()]
-            p.meta.bookmark_ids=list(dict.fromkeys([*p.meta.bookmark_ids,*legacy_ids]));p.meta.bookmarks=[]
-        validate_marks(p.meta,old['messages']);set_meta(c,ident,p.meta)
+        validate_stored_marks(c,ident,p.meta,old['message_count']);set_meta(c,ident,p.meta)
         r=sp.Record(module='memory',kind='conversation',title=p.title,content='[]',tags=p.tags,status='archived' if p.meta.archived or p.meta.deleted else 'active')
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),sp.now(),ident));sp.audit(c,'chat_organized','memory',ident);return conversation(c,ident,include_messages=include_messages)
 
