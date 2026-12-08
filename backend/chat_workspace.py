@@ -154,6 +154,8 @@ class ChatPreferences(Strict):
 class DraftRecovery(Strict):
     content: str=Field('',max_length=12000)
     revision: str=Field('',max_length=64)
+    chat_id: str|None=None
+    independent: bool=False
 
 def validate_draft_id(draft_id:str):
     if draft_id!='new':
@@ -259,10 +261,11 @@ def put_recovery_draft(draft_id:str,p:DraftRecovery,request:Request):
     with store(True) as c:
         if not read_preferences(c).draft_recovery:raise HTTPException(409,'Enable draft recovery before saving a recovery draft.')
         chat_id=None;current_revision=''
-        if draft_id!='new':
-            item=conversation(c,draft_id,include_messages=False)
+        linked_chat=None if p.independent or draft_id=='new' else (p.chat_id if p.chat_id is not None else draft_id)
+        if linked_chat:
+            item=conversation(c,linked_chat,include_messages=False)
             if item['meta']['deleted'] or item['meta']['archived']:raise HTTPException(409,'Restore this conversation before saving its draft.')
-            chat_id=draft_id;current_revision=item['revision']
+            chat_id=linked_chat;current_revision=item['revision']
             if p.revision and p.revision!=current_revision:raise HTTPException(409,'Conversation revision changed; review the recovered draft before retrying.')
         if not p.content:
             c.execute('DELETE FROM chat_drafts WHERE draft_id=?',(draft_id,))

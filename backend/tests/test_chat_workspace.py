@@ -344,6 +344,11 @@ def test_durable_draft_recovery_is_opt_in_revision_checked_and_cleared(api):
     created=api.put(P+'/drafts/new',json={'content':'new chat draft','revision':''})
     assert created.status_code==200 and created.json()['saved']
     assert api.get(P+'/drafts/new').json()['content']=='new chat draft'
+    tab_a,tab_b=str(uuid.uuid4()),str(uuid.uuid4())
+    assert api.put(P+f'/drafts/{tab_a}',json={'content':'tab A draft','independent':True}).status_code==200
+    assert api.put(P+f'/drafts/{tab_b}',json={'content':'tab B draft','independent':True}).status_code==200
+    assert api.get(P+f'/drafts/{tab_a}').json()['content']=='tab A draft'
+    assert api.get(P+f'/drafts/{tab_b}').json()['content']=='tab B draft'
     chat=create(api,'Recoverable')
     saved=api.put(P+f"/drafts/{chat['id']}",json={'content':'saved chat draft','revision':chat['revision']})
     assert saved.status_code==200
