@@ -218,6 +218,9 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_preferences(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_drafts(draft_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, content TEXT NOT NULL, revision TEXT NOT NULL DEFAULT \'\', updated TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_inference_requests(request_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK(status IN (\'running\',\'completed\',\'interrupted\',\'failed\',\'cancelled\')), runtime_id TEXT NOT NULL, model TEXT NOT NULL DEFAULT \'\', provider TEXT NOT NULL DEFAULT \'\', result TEXT NOT NULL DEFAULT \'{}\', error TEXT NOT NULL DEFAULT \'\', created TEXT NOT NULL, updated TEXT NOT NULL)')
+    request_columns={r[1] for r in c.execute('PRAGMA table_info(chat_inference_requests)')}
+    for name,declaration in (('user_message_id',"TEXT NOT NULL DEFAULT ''"),('request_input',"TEXT NOT NULL DEFAULT ''"),('base_revision',"TEXT NOT NULL DEFAULT ''")):
+        if name not in request_columns:c.execute(f'ALTER TABLE chat_inference_requests ADD COLUMN {name} {declaration}')
     c.execute('CREATE INDEX IF NOT EXISTS chat_inference_chat_idx ON chat_inference_requests(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_ai_suggestions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'pending\',\'accepted\',\'dismissed\')), created TEXT NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS chat_ai_suggestions_chat_idx ON chat_ai_suggestions(chat_id,created)')
@@ -332,15 +335,20 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         set_meta(c,row['chat_id'],m);c.execute("UPDATE chat_ai_suggestions SET status='accepted' WHERE id=?",(suggestion_id,));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
         return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json')}
 
-def begin_inference_request(request_id,chat_id,runtime_id,model,provider):
+def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_message_id='',request_input=''):
     with store(True) as c:
-        conversation(c,chat_id,include_messages=False)
+        item=conversation(c,chat_id,include_messages=False)
         row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if row and row['chat_id']!=chat_id:raise HTTPException(409,'Request ID is already associated with another conversation.')
         if row and row['status']=='completed':return {'status':'completed','result':json.loads(row['result'])}
         if row and row['status']=='running' and row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
+        auto_save=item['meta']['auto_save']=='always' or item['meta']['auto_save']=='inherit' and read_preferences(c).auto_save
+        retain_input=bool(auto_save and user_message_id and request_input)
+        if user_message_id:
+            try:uuid.UUID(user_message_id)
+            except ValueError:raise HTTPException(422,'User message ID must be a UUID.')
         now=sp.now()
-        c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated) VALUES (?,?,?,?,?,?,\'{}\',\'\',?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=\'{}\',error=\'\',updated=excluded.updated',(request_id,chat_id,'running',runtime_id,model,provider,now,now))
+        c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?,?,?,?,?,\'{}\',\'\',?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=\'{}\',error=\'\',updated=excluded.updated,user_message_id=excluded.user_message_id,request_input=excluded.request_input,base_revision=excluded.base_revision',(request_id,chat_id,'running',runtime_id,model,provider,now,now,user_message_id if retain_input else '',request_input if retain_input else '',item['revision']))
         return {'status':'running'}
 
 def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
@@ -349,6 +357,11 @@ def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
         if not row or row['runtime_id']!=runtime_id or row['status']!='running':return False
         c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,json.dumps(result or {},ensure_ascii=False),error[:1000],sp.now(),request_id))
         return True
+
+def interrupt_orphaned_inference_requests(runtime_id):
+    with store(True) as c:
+        cursor=c.execute("UPDATE chat_inference_requests SET status='interrupted',error='Application restarted while the request was running.',updated=? WHERE status='running' AND runtime_id<>?",(sp.now(),runtime_id))
+        return cursor.rowcount
 
 def get_inference_request(request_id,runtime_id):
     with store(True) as c:
@@ -362,8 +375,59 @@ def list_inference_requests(ident:str,request:Request):
     voice.guard(request)
     with store() as c:
         conversation(c,ident,include_messages=False)
-        rows=c.execute('SELECT request_id,status,model,provider,result,error,created,updated FROM chat_inference_requests WHERE chat_id=? ORDER BY created DESC LIMIT 25',(ident,)).fetchall()
-        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(r['result'])} for r in rows]}
+        rows=c.execute('SELECT request_id,status,model,provider,result,error,created,updated,user_message_id,request_input FROM chat_inference_requests WHERE chat_id=? ORDER BY created DESC LIMIT 25',(ident,)).fetchall()
+        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(r['result']),'recoverable':bool(r['request_input'] and r['user_message_id'] and r['status']=='completed'),'retryable':bool(r['request_input'] and r['user_message_id'] and r['provider']=='local' and r['status'] in ('interrupted','failed','cancelled'))} for r in rows]}
+
+def prepare_local_inference_retry(request_id):
+    with store() as c:
+        row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        if not row:raise HTTPException(404,'Saved inference request was not found.')
+        if row['provider']!='local' or row['status'] not in ('interrupted','failed','cancelled'):raise HTTPException(409,'Only interrupted local requests can be retried here.')
+        if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request has no retained input; autosave was not enabled when it started.')
+        item=conversation(c,row['chat_id'],include_messages=False)
+        user=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(row['chat_id'],row['user_message_id'])).fetchone()
+        if user and (user['role']!='user' or user['content']!=row['request_input']):raise HTTPException(409,'The stable user message ID points to different content.')
+        if not user and item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after the request. Reload and resolve the revision before retrying.')
+        if user:
+            tail=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 1',(row['chat_id'],)).fetchone()
+            response_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'vaikunth-inference-response:'+request_id))
+            if tail and tail['message_id'] not in (row['user_message_id'],response_id):raise HTTPException(409,'Newer messages exist; resolve them before retrying this request.')
+        return {'chat_id':row['chat_id'],'model':row['model'],'user_message_id':row['user_message_id'],'request_input':row['request_input'],'local_only':bool(item['meta']['local_only'] or item['meta']['folder'] or item['meta']['project'] or item['meta']['task'] or item['meta']['linked_files'] or item['meta']['linked_memories'])}
+
+@router.post('/chats/{ident}/requests/{request_id}/recover')
+def recover_inference_request(ident:str,request_id:str,request:Request):
+    voice.guard(request)
+    try:request_id=str(uuid.UUID(request_id))
+    except ValueError:raise HTTPException(422,'Request ID must be a UUID.')
+    response_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'vaikunth-inference-response:'+request_id))
+    with store(True) as c:
+        item=conversation(c,ident,include_messages=False)
+        row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=? AND chat_id=?',(request_id,ident)).fetchone()
+        if not row:raise HTTPException(404,'Saved inference request was not found.')
+        if row['status']!='completed':raise HTTPException(409,'Only a completed response can be recovered.')
+        result=json.loads(row['result']);reply=result.get('reply')
+        if not isinstance(reply,str) or not reply.strip():raise HTTPException(409,'The completed request has no recoverable response.')
+        assistant=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,response_id)).fetchone()
+        if assistant:return {'recovered':True,'already_saved':True,'conversation':conversation(c,ident,include_messages=False)}
+        if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request did not retain recovery input because autosave was not enabled when it started.')
+        existing_append=c.execute('SELECT result FROM chat_append_idempotency WHERE key=? AND chat_id=?',(request_id,ident)).fetchone()
+        if existing_append:
+            c.execute("UPDATE chat_inference_requests SET request_input='' WHERE request_id=?",(request_id,))
+            return {'recovered':True,'already_saved':True,'conversation':conversation(c,ident,include_messages=False)}
+        user=c.execute('SELECT ordinal,role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,row['user_message_id'])).fetchone()
+        if user and (user['role']!='user' or user['content']!=row['request_input']):raise HTTPException(409,'The stable user message ID points to different content.')
+        if not user and item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after the request. Reload and resolve the revision before recovery.')
+        if user:
+            tail=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 1',(ident,)).fetchone()
+            if tail and tail['message_id'] not in (row['user_message_id'],response_id) and not assistant:raise HTTPException(409,'Newer messages exist; the interrupted reply cannot be inserted safely.')
+        count=item['message_count'];now=sp.now()
+        if count+(0 if user else 1)+(0 if assistant else 1)>10000:raise HTTPException(409,'Conversation message limit reached; export or branch before recovering.')
+        if not user:
+            c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',(ident,row['user_message_id'],count,'user',row['request_input'],now));count+=1
+        if not assistant:
+            c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',(ident,response_id,count,'assistant',reply,now,row['user_message_id'],row['provider'],row['model']));m=Meta.model_validate(item['meta']);m.provenance[count]=Provenance(provider=row['provider'] or 'unknown',model=row['model'] or 'unknown');set_meta(c,ident,m)
+        raw=sp.get_record(c,ident);record=sp.Record(module='memory',kind='conversation',title=raw['title'],content='[]',tags=raw['tags'],status='active');revision=sp.now();c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),revision,ident));c.execute("UPDATE chat_inference_requests SET request_input='',updated=? WHERE request_id=?",(revision,request_id));sp.audit(c,'chat_inference_recovered','memory',ident)
+        return {'recovered':True,'already_saved':False,'conversation':conversation(c,ident,include_messages=False)}
 
 @router.get('/preferences')
 def get_preferences(request:Request):
@@ -376,6 +440,7 @@ def put_preferences(p:ChatPreferences,request:Request):
     with store(True) as c:
         c.execute('INSERT INTO chat_preferences VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(p.model_dump_json(),))
         if not p.draft_recovery:c.execute('DELETE FROM chat_drafts')
+        if not p.auto_save:c.execute("UPDATE chat_inference_requests SET request_input='' WHERE chat_id NOT IN (SELECT id FROM chat_meta WHERE json_extract(payload,'$.auto_save')='always')")
     return p
 
 @router.get('/drafts/{draft_id}')
@@ -492,6 +557,8 @@ def remember_version(c,old):
 def set_meta(c,i,m):
     validate_links(c,m)
     c.execute('INSERT INTO chat_meta VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(i,m.model_dump_json()))
+    if m.auto_save!='always' and not read_preferences(c).auto_save:
+        c.execute("UPDATE chat_inference_requests SET request_input='' WHERE chat_id=?",(i,))
 
 def save(c,p,i=None):
     validate_links(c,p.meta)
@@ -789,6 +856,7 @@ def append_messages(ident:str,p:AppendMessages,request:Request):
         revision=sp.now();c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),revision,ident))
         result={'revision':revision,'message_count':p.expected_count+len(rows),'messages':[dict(id=r[1],created=r[5],role=r[3],content=r[4],parent_id=r[6],provider=r[7],model=r[8]) for r in rows],'meta':p.meta.model_dump(mode='json')}
         c.execute('INSERT INTO chat_append_idempotency(key,chat_id,request_hash,revision,result) VALUES (?,?,?,?,?)',(p.idempotency_key,ident,fingerprint,revision,json.dumps(result,ensure_ascii=False)));sp.audit(c,'chat_messages_appended','memory',ident)
+        c.execute('UPDATE chat_inference_requests SET request_input=\'\',updated=? WHERE request_id=? AND chat_id=?',(revision,p.idempotency_key,ident))
         return result
 
 @router.put('/chats/{ident}/organize')

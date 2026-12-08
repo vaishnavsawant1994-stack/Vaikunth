@@ -4,6 +4,7 @@ import json
 import asyncio
 import uuid
 import time
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 from typing import Literal
 
@@ -12,7 +13,16 @@ from fastapi import FastAPI, HTTPException, Request
 from backend import ai_setup, voice, gemini_live, vision, setup_platform, chat_workspace
 from pydantic import BaseModel, Field, field_validator, ValidationError
 
-app = FastAPI(title="Vaikunth Chat", version="0.7.0")
+RUNTIME_ID=str(uuid.uuid4())
+ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
+CANCELLED_REQUESTS:dict[str,float]={}
+
+@asynccontextmanager
+async def lifespan(app):
+    chat_workspace.interrupt_orphaned_inference_requests(RUNTIME_ID)
+    yield
+
+app = FastAPI(title="Vaikunth Chat", version="0.7.0",lifespan=lifespan)
 MODEL = os.getenv("VAIKUNTH_MODEL", "qwen2.5:3b")
 OLLAMA_URL = os.getenv("VAIKUNTH_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 SYSTEM = "You are Vaikunth, a helpful personal AI assistant. Be clear, practical and honest. Do not claim to have performed actions or accessed data unless actually available."
@@ -35,6 +45,7 @@ class ChatRequest(BaseModel):
     workspace_folder_id: str = Field(default="", max_length=64)
     local_model: str = Field(default="", max_length=200)
     request_id: str = Field(default='',max_length=64)
+    user_message_id: str = Field(default='',max_length=64)
     messages: list[Message] = Field(min_length=1, max_length=40)
 
     @field_validator("messages")
@@ -52,6 +63,14 @@ class ChatRequest(BaseModel):
         if value:
             try:uuid.UUID(value)
             except ValueError as exc:raise ValueError('Request ID must be a UUID.') from exc
+        return value
+
+    @field_validator('user_message_id')
+    @classmethod
+    def valid_user_message_id(cls,value:str)->str:
+        if value:
+            try:uuid.UUID(value)
+            except ValueError as exc:raise ValueError('User message ID must be a UUID.') from exc
         return value
 
 @app.post('/api/chat-workspace/chats/{chat_id}/analyze')
@@ -93,10 +112,6 @@ async def analyze_chat(chat_id:str,body:chat_workspace.AnalyzeRequest,http_reque
     except (ValueError,ValidationError):raise HTTPException(502,'The local model returned invalid analysis; no suggestion was saved.')
     return chat_workspace.save_ai_suggestion(chat_id,body.revision,model,source_first,source_last,analysis)
 
-RUNTIME_ID=str(uuid.uuid4())
-ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
-CANCELLED_REQUESTS:dict[str,float]={}
-
 def cancelled_request(request_id):
     now=time.monotonic()
     for key,created in list(CANCELLED_REQUESTS.items()):
@@ -133,7 +148,7 @@ async def chat(request: ChatRequest, http_request: Request):
         if not request.request_id:return None
         if cancelled_request(request.request_id):raise HTTPException(409,'Inference request was cancelled before it started.')
         if request.workspace_chat_id:
-            state=chat_workspace.begin_inference_request(request.request_id,request.workspace_chat_id,RUNTIME_ID,model,provider)
+            state=chat_workspace.begin_inference_request(request.request_id,request.workspace_chat_id,RUNTIME_ID,model,provider,request.user_message_id,request.messages[-1].content)
             if state['status']=='completed':return state['result']
         task=asyncio.current_task()
         if task:ACTIVE_REQUESTS[request.request_id]=task
@@ -215,6 +230,15 @@ async def chat_request_status(request_id:str,http_request:Request):
     result=chat_workspace.get_inference_request(request_id,RUNTIME_ID)
     if not result:raise HTTPException(404,'Inference request was not found.')
     return result
+
+@app.post('/api/chat/requests/{request_id}/retry')
+async def retry_local_chat_request(request_id:str,http_request:Request):
+    voice.guard(http_request)
+    try:request_id=str(uuid.UUID(request_id))
+    except ValueError:raise HTTPException(422,'Request ID must be a UUID.')
+    saved=chat_workspace.prepare_local_inference_retry(request_id)
+    body=ChatRequest(workspace_chat_id=saved['chat_id'],local_only=saved['local_only'],local_model=saved['model'],request_id=request_id,user_message_id=saved['user_message_id'],messages=[Message(role='user',content=saved['request_input'])])
+    return await chat(body,http_request)
 
 @app.post('/api/chat/requests/{request_id}/cancel')
 async def cancel_chat_request(request_id:str,http_request:Request):

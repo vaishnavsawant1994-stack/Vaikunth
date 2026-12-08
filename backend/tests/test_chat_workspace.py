@@ -555,6 +555,7 @@ def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api
     assert api.get('/api/chat/requests/'+first).json()['status']=='completed'
     second=str(uuid.uuid4())
     cw.begin_inference_request(second,saved['id'],'runtime-a','llama3.2:latest','local')
+    assert cw.interrupt_orphaned_inference_requests('runtime-b')==1
     state=api.get('/api/chat/requests/'+second).json()
     assert state['status']=='interrupted' and state['chat_id']==saved['id']
 
@@ -571,6 +572,81 @@ def test_activity_lists_completed_and_interrupted_saved_requests(api):
     assert items[completed]['status']=='completed' and items[completed]['result']['reply']=='Recorded synthetic reply'
     assert items[interrupted]['status']=='interrupted' and 'restarted' in items[interrupted]['error'].lower()
     assert 'request_input' not in items[completed]
+
+def test_autosave_completed_request_recovers_exchange_exactly_once(api):
+    saved=create(api,'Recover completed request',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    assert chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,'recover this prompt')['status']=='running'
+    result={'request_id':request_id,'reply':'Recovered local answer','model':'llama3.2:latest','provider':'local'}
+    assert chat_workspace.finish_inference_request(request_id,'runtime-a','completed',result)
+    activity=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
+    assert activity['recoverable'] is True and 'request_input' not in activity
+    route=P+f"/chats/{saved['id']}/requests/{request_id}/recover"
+    recovered=api.post(route);assert recovered.status_code==200,recovered.text
+    assert recovered.json()['conversation']['message_count']==4
+    messages=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
+    assert [m['content'] for m in messages[-2:]]==['recover this prompt','Recovered local answer']
+    assert messages[-2]['id']==user_id and messages[-1]['parent_id']==user_id
+    retry=api.post(route);assert retry.status_code==200 and retry.json()['already_saved'] is True
+    messages_after=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
+    assert len(messages_after)==4
+    with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
+
+def test_manual_save_request_does_not_retain_recovery_input(api):
+    saved=create(api,'Manual save request',meta={'auto_save':'manual'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,'private prompt')
+    activity=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
+    assert activity['recoverable'] is False
+    assert api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover").status_code==409
+    with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
+
+def test_disabling_global_autosave_clears_inherited_recovery_input(api):
+    assert api.put(P+'/preferences',json={'auto_save':True}).status_code==200
+    saved=create(api,'Clear opt-out recovery input')
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,'clear me on opt-out')
+    with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]=='clear me on opt-out'
+    assert api.put(P+'/preferences',json={'auto_save':False}).status_code==200
+    activity=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
+    assert activity['retryable'] is False and activity['recoverable'] is False
+    with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
+
+def test_explicit_local_retry_after_restart_reuses_request_id_and_recovers_once(api,monkeypatch):
+    from backend.ai_setup import Selection
+    saved=create(api,'Retry interrupted request',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'old-runtime','llama3.2:latest','local',user_id,'retry this exact input')
+    state=api.get('/api/chat/requests/'+request_id)
+    assert state.status_code==200 and state.json()['status']=='interrupted'
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    calls=[]
+    async def fake(method,path,**kwargs):
+        calls.append((method,path,kwargs))
+        if path=='/api/tags':return {'models':[{'name':'llama3.2:latest'}]}
+        assert kwargs['json']['messages'][-1]['content']=='retry this exact input'
+        return {'message':{'content':'retried answer'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    retried=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert retried.status_code==200,retried.text
+    assert retried.json()['request_id']==request_id and retried.json()['reply']=='retried answer'
+    assert [p for _,p,_ in calls]==['/api/tags','/api/chat']
+    recovered=api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover")
+    assert recovered.status_code==200,recovered.text
+    messages=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
+    assert [m['content'] for m in messages[-2:]]==['retry this exact input','retried answer']
+    assert api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover").json()['already_saved'] is True
+
+def test_local_request_retry_refuses_conversation_revision_conflict(api,monkeypatch):
+    saved=create(api,'Reject stale retry',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'old-runtime','llama3.2:latest','local',user_id,'old request')
+    append={'revision':saved['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),'messages':[{'role':'user','content':'newer request'}],'meta':saved['meta']}
+    assert api.post(P+f"/chats/{saved['id']}/messages/append",json=append).status_code==200
+    assert api.get('/api/chat/requests/'+request_id).json()['status']=='interrupted'
+    retried=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert retried.status_code==409 and 'changed' in retried.json()['detail'].lower()
 
 def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     from backend import ai_setup
