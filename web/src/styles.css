@@ -29,3 +29,5 @@
 .bookmarked-turn .bubble{outline:1px solid #d5aa62;outline-offset:3px}.chat-item input[type=checkbox]{flex-shrink:0;width:13px}.chat-details .chat-check{padding:10px 0}.chat-details .chat-editor{margin:12px 0}.chat-details textarea{resize:vertical}
 
 .history-controls{display:flex;align-items:center;justify-content:center;gap:12px;padding:10px;color:var(--muted);font-size:12px}.history-controls button{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:6px 10px;cursor:pointer}
+
+.bookmark-library-item{flex-basis:100%;white-space:normal;text-align:left;font-size:12px;line-height:1.4;padding:7px 10px;margin-left:20px}
