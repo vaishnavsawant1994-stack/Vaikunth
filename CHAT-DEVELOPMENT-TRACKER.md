@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Baseline: `c27779c18e185a63dee09aacc50f460f492268ce` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Baseline: `c9da57c0ac48f7c9cc84a0c55294d45ca8229cb3` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Baseline: `c27779c18e185a63dee09aacc50f460f492268ce` on `main`. Track implementa
 | CHAT-L | Scoped Voice and Vision | Pending | Protected chat shortcuts remain disabled pending scoped routing and device acceptance. |
 | CHAT-M | Private folders and data protection | Pending | No owner authentication or database encryption at rest. |
 | CHAT-N | Supervised agent execution | Pending | Agent is a mode label; no governed task execution. |
-| CHAT-O | Native interaction and installer acceptance | Partial | Native Windows Chat generated a real local Ollama reply, manually saved it, and reopened the conversation with both messages present. Windows CI passed on commits `8d09a7b` (run 12) and `c27779c` (run 13), including the installer workflow. Installer upgrade/data preservation and physical-device acceptance remain. |
+| CHAT-O | Native interaction and installer acceptance | Partial | Native Windows Chat generated a real local Ollama reply, manually saved it, and reopened the conversation with both messages present. Windows CI run 14 passed on `c9da57c`, including an unsigned installer artifact (115,257,167 bytes; artifact SHA-256 `c2d88405c51c94db01acd394e26a0aacba2bd6ff235a0c01a7a3632321fd3f6f`). Installer upgrade/data preservation and physical-device acceptance remain. |
 | CHAT-P | Final v0.8 qualification | Pending | Do not version or describe this source as a qualified v0.8 release until mandatory gates pass. |
 
 ## Phase 1 test record
@@ -29,6 +29,7 @@ Baseline: `c27779c18e185a63dee09aacc50f460f492268ce` on `main`. Track implementa
 - Opt-in composer draft recovery was verified in a browser on isolated development data: an ordinary unsent draft survived reload; Temporary Chat text did not replace or persist over it; turning the preference off cleared it and the next reload showed an empty composer. The current implementation stores drafts in browser localStorage and is not encrypted or shared with the desktop WebView profile.
 - Native desktop runtime acceptance generated a local Ollama response, saved it, and reopened the saved chat with `2 of 2 messages loaded`. This verifies native interaction and persistence for a short conversation, not long-history paging or installer upgrade behavior.
 - GitHub Windows Desktop CI completed successfully for commits `8d09a7bdc0ef827a41b4c23741ef711a9d352004` (run 12) and `c27779c18e185a63dee09aacc50f460f492268ce` (run 13).
+- GitHub Windows Desktop CI run 14 passed for `c9da57c0ac48f7c9cc84a0c55294d45ca8229cb3`; the unsigned installer artifact was uploaded at 115,257,167 bytes with artifact digest `sha256:c2d88405c51c94db01acd394e26a0aacba2bd6ff235a0c01a7a3632321fd3f6f`.
 - New isolated tests exercise a 1,001-message create/edit/page/branch/reopen flow, stable message IDs through an edit, append-only database writes, idempotent create retry, one-time migration of a legacy 40-message conversation, and encrypted v2 legacy-chat restore. Existing backup coverage exercises v3 normalized message restore, folders, links, bookmarks and message revisions.
 - No packaged or owner database was migrated during these tests. The migration runs lazily when Chat Workspace opens a database; test databases were isolated under pytest temporary directories.
 
