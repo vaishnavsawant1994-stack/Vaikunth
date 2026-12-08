@@ -62,6 +62,7 @@ class Meta(Strict):
     linked_files: list[str]=Field(default_factory=list,max_length=20)
     linked_memories: list[str]=Field(default_factory=list,max_length=20)
     preferred_model: str=Field('',max_length=200)
+    auto_save: Literal['inherit','always','manual']='inherit'
 
 class Save(Strict):
     title: str=Field(min_length=1,max_length=160)
@@ -150,6 +151,7 @@ class Bulk(Strict):
 class ChatPreferences(Strict):
     auto_save: bool=False
     draft_recovery: bool=False
+    restore_tabs: bool=False
 
 class DraftRecovery(Strict):
     content: str=Field('',max_length=12000)
@@ -187,6 +189,8 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_collections(id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_preferences(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_drafts(draft_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, content TEXT NOT NULL, revision TEXT NOT NULL DEFAULT \'\', updated TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_inference_requests(request_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK(status IN (\'running\',\'completed\',\'interrupted\',\'failed\',\'cancelled\')), runtime_id TEXT NOT NULL, model TEXT NOT NULL DEFAULT \'\', provider TEXT NOT NULL DEFAULT \'\', result TEXT NOT NULL DEFAULT \'{}\', error TEXT NOT NULL DEFAULT \'\', created TEXT NOT NULL, updated TEXT NOT NULL)')
+    c.execute('CREATE INDEX IF NOT EXISTS chat_inference_chat_idx ON chat_inference_requests(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, payload TEXT NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS chat_version_idx ON chat_versions(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_schema(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)')
@@ -227,6 +231,31 @@ def inference_context(ident,latest_user):
         context=[{'role':r['role'],'content':r['content']} for r in rows]
         if context and context[-1]=={'role':'user','content':latest_user}:return context
         return context[-39:]+[{'role':'user','content':latest_user}]
+
+def begin_inference_request(request_id,chat_id,runtime_id,model,provider):
+    with store(True) as c:
+        conversation(c,chat_id,include_messages=False)
+        row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        if row and row['chat_id']!=chat_id:raise HTTPException(409,'Request ID is already associated with another conversation.')
+        if row and row['status']=='completed':return {'status':'completed','result':json.loads(row['result'])}
+        if row and row['status']=='running' and row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
+        now=sp.now()
+        c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated) VALUES (?,?,?,?,?,?,\'{}\',\'\',?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=\'{}\',error=\'\',updated=excluded.updated',(request_id,chat_id,'running',runtime_id,model,provider,now,now))
+        return {'status':'running'}
+
+def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
+    with store(True) as c:
+        row=c.execute('SELECT status,runtime_id FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        if not row or row['runtime_id']!=runtime_id or row['status']!='running':return False
+        c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,json.dumps(result or {},ensure_ascii=False),error[:1000],sp.now(),request_id))
+        return True
+
+def get_inference_request(request_id,runtime_id):
+    with store(True) as c:
+        c.execute("UPDATE chat_inference_requests SET status='interrupted',error='Application restarted while the request was running.',updated=? WHERE status='running' AND runtime_id<>?",(sp.now(),runtime_id))
+        row=c.execute('SELECT request_id,chat_id,status,model,provider,result,error,created,updated FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        if not row:return None
+        return {**dict(row),'result':json.loads(row['result'])}
 
 @router.get('/preferences')
 def get_preferences(request:Request):

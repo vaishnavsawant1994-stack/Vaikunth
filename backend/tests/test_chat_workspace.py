@@ -53,6 +53,30 @@ def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
     assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
     with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==1
 
+def test_operational_v1_backup_restore_then_migration_retry_in_disposable_database(api,tmp_path,monkeypatch):
+    ident=str(uuid.uuid4());messages=[{'role':'user','content':'pre-migration prompt'},{'role':'assistant','content':'pre-migration reply'}]
+    record=sp.Record(module='memory',kind='conversation',title='Pre-migration rollback drill',content=json.dumps(messages))
+    now=sp.now();payload={'version':1,'records':[{'id':ident,**record.model_dump(),'created':now,'updated':now}],'preferences':sp.Preferences().model_dump()}
+    password='isolated-recovery-drill';envelope=sp.encrypt(json.dumps(payload,ensure_ascii=False).encode(),password)
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'recovered-disposable-db')
+    from backend import chat_workspace as cw
+    original=cw.migrate_legacy_records
+    def interrupted(c,identifiers=None):
+        c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',(ident,str(uuid.uuid4()),0,'user','partial',sp.now()))
+        raise RuntimeError('operational interruption')
+    monkeypatch.setattr(cw,'migrate_legacy_records',interrupted)
+    with pytest.raises(RuntimeError,match='operational interruption'):
+        api.post('/api/setup/backup/restore',json={'password':password,'envelope':envelope,'confirm':True})
+    with sp.db() as c:
+        assert c.execute('SELECT COUNT(*) FROM records WHERE id=?',(ident,)).fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='chat_messages'").fetchone()[0]==0
+    monkeypatch.setattr(cw,'migrate_legacy_records',original)
+    restored=api.post('/api/setup/backup/restore',json={'password':password,'envelope':envelope,'confirm':True})
+    assert restored.status_code==200 and restored.json()['restored']==1
+    migrated=api.get(P+'/chats/'+ident)
+    assert migrated.status_code==200 and migrated.json()['id']==ident
+    assert [m['content'] for m in migrated.json()['messages']]==['pre-migration prompt','pre-migration reply']
+
 def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_path,monkeypatch):
     payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
     r=api.post(P+'/chats',json=payload);assert r.status_code==201,r.text
@@ -327,7 +351,7 @@ def test_scope_model_override_and_cloud_rejection(api,monkeypatch):
     r=api.post('/api/chat',json={'messages':p['messages'],'workspace_folder_id':f['id'],'local_model':'local:3b','use_local_context':True});assert r.status_code==200 and r.json()['context_sources']==[f['id']]
 
 def test_preferences_import_merge_and_unlink(api):
-    assert api.get(P+'/preferences').json()=={'auto_save':False,'draft_recovery':False}
+    assert api.get(P+'/preferences').json()=={'auto_save':False,'draft_recovery':False,'restore_tabs':False}
     assert api.put(P+'/preferences',json={'auto_save':True,'draft_recovery':False}).status_code==200
     assert api.get(P+'/preferences').json()['auto_save'] is True
     p=link(api,'project','Project');c=create(api,meta={'project':p});other=create(api,'Other')
@@ -360,6 +384,47 @@ def test_durable_draft_recovery_is_opt_in_revision_checked_and_cleared(api):
     assert api.get(P+'/drafts/new').json()['content']==''
     assert api.get(P+f"/drafts/{chat['id']}").json()['content']==''
     assert api.put(P+'/drafts/not-a-chat-id',json={'content':'no','revision':''}).status_code==422
+
+def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api):
+    from backend import chat_workspace as cw
+    saved=create(api,'Request lifecycle',meta={'auto_save':'always'})
+    assert saved['meta']['auto_save']=='always'
+    first=str(uuid.uuid4())
+    assert cw.begin_inference_request(first,saved['id'],'runtime-a','llama3.2:latest','local')['status']=='running'
+    result={'request_id':first,'reply':'one response','model':'llama3.2:latest','provider':'local'}
+    assert cw.finish_inference_request(first,'runtime-a','completed',result)
+    assert cw.begin_inference_request(first,saved['id'],'runtime-b','llama3.2:latest','local')=={'status':'completed','result':result}
+    assert api.get('/api/chat/requests/'+first).json()['status']=='completed'
+    second=str(uuid.uuid4())
+    cw.begin_inference_request(second,saved['id'],'runtime-a','llama3.2:latest','local')
+    state=api.get('/api/chat/requests/'+second).json()
+    assert state['status']=='interrupted' and state['chat_id']==saved['id']
+
+def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
+    from backend import ai_setup
+    saved=create(api,'Idempotent inference');request_id=str(uuid.uuid4());calls=[]
+    monkeypatch.setattr(ai_setup,'selection',lambda:ai_setup.Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    async def fake(method,path,**kwargs):
+        calls.append(path);return {'message':{'content':'saved response'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    body={'request_id':request_id,'workspace_chat_id':saved['id'],'messages':[{'role':'user','content':'one question'}]}
+    first=api.post('/api/chat',json=body);retry=api.post('/api/chat',json=body)
+    assert first.status_code==retry.status_code==200
+    assert first.json()==retry.json() and first.json()['request_id']==request_id
+    assert calls==['/api/chat']
+    assert api.get('/api/chat/requests/'+request_id).json()['status']=='completed'
+
+def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
+    from backend import ai_setup
+    request_id=str(uuid.uuid4());calls=[]
+    monkeypatch.setattr(ai_setup,'selection',lambda:ai_setup.Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    async def fake(*args,**kwargs):calls.append(True);return {'message':{'content':'should not run'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    assert api.post('/api/chat/requests/'+request_id+'/cancel').json()['status']=='cancelled'
+    response=api.post('/api/chat',json={'request_id':request_id,'messages':[{'role':'user','content':'cancelled'}]})
+    assert response.status_code==409 and not calls
 
 def test_native_token_on_chat_workspace(api,monkeypatch):
     monkeypatch.setenv('VAIKUNTH_RUNTIME_TOKEN','fixture-only-token');monkeypatch.setenv('VAIKUNTH_ALLOWED_ORIGIN','http://tauri.localhost')
