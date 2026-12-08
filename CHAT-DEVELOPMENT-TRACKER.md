@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Baseline: `e56627dd35c06efe9b04da5201b64e509a85f724` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed source: `d58ee87e39ae03967c7d25d55a1fdd3a72343fa3` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -18,12 +18,12 @@ Baseline: `e56627dd35c06efe9b04da5201b64e509a85f724` on `main`. Track implementa
 | CHAT-L | Scoped Voice and Vision | Pending | Protected chat shortcuts remain disabled pending scoped routing and device acceptance. |
 | CHAT-M | Private folders and data protection | Pending | No owner authentication or database encryption at rest. |
 | CHAT-N | Supervised agent execution | Pending | Agent is a mode label; no governed task execution. |
-| CHAT-O | Native interaction and installer acceptance | Partial | Native Windows Chat generated a real local Ollama reply, manually saved it, and reopened the conversation with both messages present. Windows CI run 14 passed on `c9da57c`, including an unsigned installer artifact (115,257,167 bytes; artifact SHA-256 `c2d88405c51c94db01acd394e26a0aacba2bd6ff235a0c01a7a3632321fd3f6f`). Installer upgrade/data preservation and physical-device acceptance remain. |
+| CHAT-O | Native interaction and installer acceptance | Partial | Native Windows Chat generated a real local Ollama reply, manually saved it, and reopened the conversation with both messages present. Windows CI run 19 passed on `d58ee87e39ae03967c7d25d55a1fdd3a72343fa3`; unsigned installer artifact: 115,270,662 bytes, SHA-256 `b27b6b685f9ce66b55532d7813eecc1319d58c347fe72a8dff3926ee96e9b545`. Installer upgrade/data preservation, packaged draft-database acceptance and physical-device acceptance remain. |
 | CHAT-P | Final v0.8 qualification | Pending | Do not version or describe this source as a qualified v0.8 release until mandatory gates pass. |
 
 ## Phase 1 test record
 
-- Starting commit for this implementation work: `e56627dd35c06efe9b04da5201b64e509a85f724`. Commits `ebdab19a0bef91b68cb1e0f4a075da777768911e` (revision-safe message edits/bookmark remapping) and `4337c76ed06a0876bf6e31a4f2dfa4d82e96e5dd` (bounded append and reproducible benchmark) are pushed to `main`; Windows CI runs 16 and 17 passed. `.\scripts\test-all.ps1`: **139 passed**; TypeScript check and Vite build passed (376.60 KB). `.\scripts\test-desktop.ps1`: Rust tests **2/2**, `cargo check`, runtime/security tests **3/3**. Focused `backend/tests/test_chat_workspace.py`: **27 passed**.
+- Starting commit for this implementation work: `e56627dd35c06efe9b04da5201b64e509a85f724`. Commits `ebdab19a0bef91b68cb1e0f4a075da777768911e` (revision-safe message edits/bookmark remapping), `4337c76ed06a0876bf6e31a4f2dfa4d82e96e5dd` (bounded append/benchmark), `af60bd137fa45eeb8e9082ebc82e191a8cb75706` (measured benchmark record) and `d58ee87e39ae03967c7d25d55a1fdd3a72343fa3` (durable draft recovery) are pushed to `main`. Windows CI runs 16–19 passed; run 19 built the unsigned installer artifact noted above. `.\scripts\test-all.ps1`: **139 passed**; TypeScript check and Vite build passed (376.60 KB). `.\scripts\test-desktop.ps1`: Rust tests **2/2**, `cargo check`, runtime/security tests **3/3**. Focused `backend/tests/test_chat_workspace.py`: **27 passed**.
 - Saved-chat edit acceptance in browser: edited a saved user prompt, received the bounded updated page/count, used Generate response with local Ollama, saw the new response on the active branch and the previous response preserved in Versions. The prior session also verified 1,005-message browser paging and local inference. No 5k/10k benchmark or native long-history acceptance was performed in this slice.
 - Isolated migration interruption test confirms SQLite rollback of partial message rows/schema version and successful retry from the untouched legacy record. This is failure-path regression coverage; it is not a full operational backup/restore rollback drill.
 - Stable bookmarks are regression-tested across fork, import and merge. Import and merge create fresh message IDs and remap parent/bookmark references; fork filters bookmarks beyond its retained prefix.
