@@ -163,6 +163,15 @@ def test_nested_folders_and_cycles(api):
     assert organize(api,c,folder='').status_code==200
     assert api.delete(P+'/folders/'+b['id']).status_code==200
 
+def test_folder_model_defaults_roundtrip_and_legacy_payload(api):
+    created=api.post(P+'/folders',json={'name':'Local models','parent':'','preferred_model':'qwen2.5vl:3b'})
+    assert created.status_code==201 and created.json()['preferred_model']=='qwen2.5vl:3b'
+    ident=created.json()['id']
+    updated=api.put(P+'/folders/'+ident,json={key:value for key,value in created.json().items() if key!='id'})
+    assert updated.status_code==200 and updated.json()['preferred_model']=='qwen2.5vl:3b'
+    legacy=api.post(P+'/folders',json={'name':'Legacy folder','parent':''})
+    assert legacy.status_code==201 and legacy.json()['preferred_model']==''
+
 def test_save_update_revision_and_search(api):
     c=create(api);payload={'title':'New name','messages':[{'role':'user','content':'unique search text'}],'revision':c['revision'],'meta':c['meta']}
     r=api.put(P+'/chats/'+c['id'],json=payload);assert r.status_code==200,r.text

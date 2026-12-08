@@ -52,7 +52,7 @@ type QueuedInference={requestId:string;tabId:string;text:string;before:Message[]
 type ComparedModel={model:string;provider:'local';ok:boolean;reply?:string;duration_ms:number;error?:string;usage?:Record<string,number>};
 type ModelComparison={comparison_id:string;results:ComparedModel[];context_used:boolean;context_retrieval:string;persisted:false;execution:'sequential';prompt:string;originTabId:string;originChatId:string;baseRevision:string};
 type RestorableTab={id:string;chatId:string;recoveryId:string;meta:Meta;useContext:boolean;detailTab:DetailTab;scrollTop:number;hasDraft:boolean};
-function emptyWorkspaceTab(id:string,folder='',temporary=false):WorkspaceTab{return{id,recoveryId:id,title:'New conversation',chat:null,messages:[],meta:{...emptyMeta,folder,local_only:temporary||!!folder},temporary,draft:'',useContext:false,detailTab:'Chat',page:'chat',chatPanel:true,historyOffset:0,historyTotal:0,historySnapshot:[],error:'',savedNotice:'',contextPreview:'',contextCount:0,scrollTop:0,createKey:'',appendKey:''};}
+function emptyWorkspaceTab(id:string,folder='',temporary=false,preferredModel=''):WorkspaceTab{return{id,recoveryId:id,title:'New conversation',chat:null,messages:[],meta:{...emptyMeta,folder,preferred_model:preferredModel,local_only:temporary||!!folder},temporary,draft:'',useContext:false,detailTab:'Chat',page:'chat',chatPanel:true,historyOffset:0,historyTotal:0,historySnapshot:[],error:'',savedNotice:'',contextPreview:'',contextCount:0,scrollTop:0,createKey:'',appendKey:''};}
 type Health = { ready: boolean; model: string; detail: string; provider?:string };
 
 function Mark({ small = false }: { small?: boolean }) {
@@ -181,8 +181,8 @@ function App() {
   }
   function closeOtherTabs(){saveCurrentTab();const kept=tabsRef.current.find(t=>t.id===activeTabId);if(!kept)return;const others=tabsRef.current.filter(t=>t.id!==activeTabId);const dirty=others.some(t=>!t.temporary&&(t.messages.length&&!t.chat||t.chat&&JSON.stringify(t.messages)!==JSON.stringify(t.chat.messages)||t.draft.trim()));if(dirty&&!window.confirm('Close other tabs with unsaved changes? Recoverable composer drafts may remain saved.'))return;setClosedTabs(prev=>[...others.filter(t=>!t.temporary),...prev].slice(0,5));replaceTabs([kept]);}
   function reopenClosedTab(){const item=closedTabs[0];if(!item)return;saveCurrentTab();replaceTabs([...tabsRef.current,item]);setClosedTabs(prev=>prev.slice(1));switchTab(item.id);}
-  function createWorkspaceTab(folder='',temp=false){
-    if(navBlocked||saveInFlight.current)return;voice.stopPlayback();saveCurrentTab();const tab=emptyWorkspaceTab(crypto.randomUUID(),folder,temp);replaceTabs([...tabsRef.current,tab]);switchTab(tab.id);setPage('chat');setChatPanel(true);setSidebarOpen(false);settingsDialog.current?.close();requestAnimationFrame(()=>input.current?.focus());
+  function createWorkspaceTab(folder='',temp=false,preferredModel=''){
+    if(navBlocked||saveInFlight.current)return;voice.stopPlayback();saveCurrentTab();const tab=emptyWorkspaceTab(crypto.randomUUID(),folder,temp,preferredModel);replaceTabs([...tabsRef.current,tab]);switchTab(tab.id);setPage('chat');setChatPanel(true);setSidebarOpen(false);settingsDialog.current?.close();requestAnimationFrame(()=>input.current?.focus());
   }
   function reorderWorkspaceTab(from:string,to:string){if(from===to)return;const next=[...tabsRef.current],a=next.findIndex(t=>t.id===from),b=next.findIndex(t=>t.id===to);if(a<0||b<0)return;const [item]=next.splice(a,1);next.splice(b,0,item);replaceTabs(next);}
   useEffect(()=>{function onTabKey(event:globalThis.KeyboardEvent){if(!(event.ctrlKey||event.metaKey)||event.key!=='Tab'||tabsRef.current.length<2)return;event.preventDefault();const index=tabsRef.current.findIndex(t=>t.id===activeTabId);const direction=event.shiftKey?-1:1;const next=(index+direction+tabsRef.current.length)%tabsRef.current.length;switchTab(tabsRef.current[next].id);}window.addEventListener('keydown',onTabKey);return()=>window.removeEventListener('keydown',onTabKey);},[activeTabId,navBlocked]);
@@ -430,7 +430,7 @@ function App() {
     if(visualReply)void voice.speak(visualReply);
     requestAnimationFrame(()=>{const origin=dialogOrigin.current;dialogOrigin.current=null;if(origin?.isConnected&&!origin.closest('[inert]'))origin.focus();else if(sidebarOpen)settingsButton.current?.focus();else menuButton.current?.focus();});
   }
-  function reset(folder='',temp=false){setWakeOpen(false);if(busy.current||voice.recording||voice.busy||savingChat||saveInFlight.current)return;createWorkspaceTab(folder,temp);}
+  function reset(folder='',temp=false,preferredModel=''){setWakeOpen(false);if(busy.current||voice.recording||voice.busy||savingChat||saveInFlight.current)return;createWorkspaceTab(folder,temp,preferredModel);}
   const desktopAction=useRef<(action:string)=>void>(()=>{});
   desktopAction.current=(action)=>{if(action==='new-chat')reset();else if(action==='search')navigate('search');else if(action==='today')navigate('today');else if(action==='settings')settingsButton.current?.click();else if(action==='open'||action==='toggle'){if(compact)setSidebarOpen(true);}else if(action==='stop-capture'){voice.cancelCapture();voice.stopPlayback();setWakeOpen(false);window.dispatchEvent(new Event('vaikunth-stop-visual-capture'));}};
   useEffect(()=>{const listener=(event:Event)=>desktopAction.current((event as CustomEvent<string>).detail);window.addEventListener('vaikunth-desktop-action',listener);return()=>window.removeEventListener('vaikunth-desktop-action',listener);},[]);

@@ -20,6 +20,7 @@ class Strict(BaseModel):
 class Folder(Strict):
     name: str = Field(min_length=1,max_length=100)
     parent: str = Field('',max_length=64)
+    preferred_model: str = Field('',max_length=200)
     color: Literal['amber','blue','green','violet','gray']='amber'
     pinned: bool=False
     icon: Literal['folder','project','task','personal','research']='folder'
