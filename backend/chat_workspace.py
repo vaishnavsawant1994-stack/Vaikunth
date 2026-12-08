@@ -495,15 +495,26 @@ def append_messages(ident:str,p:AppendMessages,request:Request):
         if old['meta']['archived'] or old['meta']['deleted']:raise HTTPException(409,'Restore this conversation before editing.')
         if old['message_count']!=p.expected_count:raise HTTPException(409,'Conversation message count changed; reload before appending.')
         validate_links(c,p.meta)
-        existing={r[0] for r in c.execute('SELECT message_id FROM chat_messages WHERE chat_id=?',(ident,))}
         seen=set();rows=[];at=sp.now()
         for offset,m in enumerate(p.messages):
             message_id=m.id or str(uuid.uuid4())
-            if message_id in existing or message_id in seen:raise HTTPException(422,'Duplicate message ID.')
-            if m.parent_id and m.parent_id not in existing|seen:raise HTTPException(422,'Message parent must refer to an earlier message in this conversation.')
+            if message_id in seen or c.execute('SELECT 1 FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,message_id)).fetchone():raise HTTPException(422,'Duplicate message ID.')
+            if m.parent_id and m.parent_id not in seen and not c.execute('SELECT 1 FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,m.parent_id)).fetchone():raise HTTPException(422,'Message parent must refer to an earlier message in this conversation.')
             seen.add(message_id);rows.append((ident,message_id,p.expected_count+offset,m.role,m.content,m.created or at,m.parent_id,m.provider,m.model))
+        total=p.expected_count+len(rows)
+        if len(set(p.meta.bookmarks))!=len(p.meta.bookmarks) or any(i<0 or i>=total for i in p.meta.bookmarks):raise HTTPException(422,'Invalid message bookmark.')
+        if len(set(p.meta.bookmark_ids))!=len(p.meta.bookmark_ids):raise HTTPException(422,'Invalid stable message bookmark.')
+        for bookmark_id in p.meta.bookmark_ids:
+            if bookmark_id not in seen and not c.execute('SELECT 1 FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,bookmark_id)).fetchone():raise HTTPException(422,'Invalid stable message bookmark.')
+        roles={row[2]:row[3] for row in rows}
+        for index in p.meta.provenance:
+            if index<0 or index>=total:raise HTTPException(422,'Invalid response provenance.')
+            role=roles.get(index)
+            if role is None:
+                found=c.execute('SELECT role FROM chat_messages WHERE chat_id=? AND ordinal=?',(ident,index)).fetchone();role=found[0] if found else None
+            if role!='assistant':raise HTTPException(422,'Invalid response provenance.')
         for row in rows:c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',row)
-        validate_marks(p.meta,conversation(c,ident)['messages']);set_meta(c,ident,p.meta)
+        set_meta(c,ident,p.meta)
         raw=sp.get_record(c,ident);record=sp.Record(module='memory',kind='conversation',title=raw['title'],content='[]',tags=raw['tags'],status='active')
         revision=sp.now();c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),revision,ident))
         result={'revision':revision,'message_count':p.expected_count+len(rows),'messages':[dict(id=r[1],created=r[5],role=r[3],content=r[4],parent_id=r[6],provider=r[7],model=r[8]) for r in rows],'meta':p.meta.model_dump(mode='json')}
