@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest pushed implementation: 9bd3305 on main; prior CI runs 48071220735, 48072835075 and 48073755201 passed; CI run 48080288592 for the local model comparison implementation passed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest pushed implementation: 70093c on main; Windows CI runs 48080288592 and 48082165411 passed; CI run 48084733397 for folder model defaults is in progress. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
