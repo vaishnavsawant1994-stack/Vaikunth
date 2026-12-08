@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed source: `d58ee87e39ae03967c7d25d55a1fdd3a72343fa3` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed source: `688980a8c4727f83cd53a6771237eec8770b858d` on `main`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Starting baseline: `e56627dd35c06efe9b04da5201b64e509a85f724`; latest pushed sou
 | CHAT-L | Scoped Voice and Vision | Pending | Protected chat shortcuts remain disabled pending scoped routing and device acceptance. |
 | CHAT-M | Private folders and data protection | Pending | No owner authentication or database encryption at rest. |
 | CHAT-N | Supervised agent execution | Pending | Agent is a mode label; no governed task execution. |
-| CHAT-O | Native interaction and installer acceptance | Partial | Native Windows Chat generated a real local Ollama reply, manually saved it, and reopened the conversation with both messages present. Windows CI run 19 passed on `d58ee87e39ae03967c7d25d55a1fdd3a72343fa3`; unsigned installer artifact: 115,270,662 bytes, SHA-256 `b27b6b685f9ce66b55532d7813eecc1319d58c347fe72a8dff3926ee96e9b545`. Installer upgrade/data preservation, packaged draft-database acceptance and physical-device acceptance remain. |
+| CHAT-O | Native interaction and installer acceptance | Partial | Native Windows Chat generated a real local Ollama reply, manually saved it, and reopened the conversation with both messages present. Windows CI run 21 passed on `688980a8c4727f83cd53a6771237eec8770b858d`; unsigned installer artifact: 115,272,588 bytes, SHA-256 `c1eab84f9fcadfebef3fd75e98b4292d189635344114c1cdf9000d0100a29c51`. Installer upgrade/data preservation, packaged draft-database acceptance and physical-device acceptance remain. |
 | CHAT-P | Final v0.8 qualification | Pending | Do not version or describe this source as a qualified v0.8 release until mandatory gates pass. |
 
 ## Phase 1 test record
