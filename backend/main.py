@@ -69,6 +69,9 @@ async def chat(request: ChatRequest, http_request: Request):
     voice.guard(http_request)
     selected=ai_setup.selection(); model=selected.model
     scope=chat_workspace.scoped_context(request.workspace_chat_id,request.use_local_context,request.workspace_folder_id) if request.workspace_chat_id or request.workspace_folder_id else None
+    if request.workspace_chat_id:
+        canonical=chat_workspace.inference_context(request.workspace_chat_id,request.messages[-1].content)
+        request=request.model_copy(update={'messages':[Message.model_validate(m) for m in canonical]})
     if request.local_model:
         if urlsplit(OLLAMA_URL).hostname not in ("localhost","127.0.0.1","::1"):raise HTTPException(403,"Model override requires loopback Ollama.")
         model=ai_setup.valid_model(request.local_model)

@@ -3,7 +3,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 from backend import main, setup_platform as sp
-from backend.chat_workspace import scoped_context
+from backend.chat_workspace import scoped_context, inference_context as chat_workspace_context
 
 @pytest.fixture
 def api(tmp_path,monkeypatch):
@@ -36,6 +36,8 @@ def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_
     payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
     r=api.post(P+'/chats',json=payload);assert r.status_code==201,r.text
     chat=r.json();ident=chat['id'];assert len(chat['messages'])==1000
+    header=api.get(P+f'/chats/{ident}',params={'include_messages':'false'}).json()
+    assert header['message_count']==1000 and header['messages']==[]
     first_ids=[m['id'] for m in chat['messages'][:3]]
     assert len(set(first_ids))==3 and all(chat['messages'][i]['created'] for i in range(3))
     page=api.get(P+f'/chats/{ident}/messages',params={'offset':450,'limit':100}).json()
@@ -177,6 +179,35 @@ def test_version_restore_conflict_and_bookmark_bounds(api):
     v=api.get(P+'/chats/'+i+'/versions').json()['versions'][0]
     assert api.post(P+'/chats/'+i+'/versions/'+v['id']+'/restore',json={'revision':c['revision']}).status_code==409
     other=create(api,'Other');assert api.post(P+'/chats/'+other['id']+'/versions/'+v['id']+'/restore',json={'revision':other['revision']}).status_code==404
+
+def test_stable_bookmark_migrates_from_legacy_index_and_metadata_stays_bounded(api):
+    c=create(api,meta={'bookmarks':[1]});ident=c['id'];stable=c['messages'][1]['id']
+    assert c['meta']['bookmark_ids']==[stable]
+    migrated=api.put(P+f'/chats/{ident}/organize',json={'title':c['title'],'tags':c['tags'],'revision':c['revision'],'meta':c['meta']})
+    assert migrated.status_code==200 and migrated.json()['meta']['bookmarks']==[]
+    assert migrated.json()['meta']['bookmark_ids']==[stable]
+    header=api.get(P+f'/chats/{ident}',params={'include_messages':'false'}).json()
+    assert header['message_count']==2 and header['messages']==[] and header['meta']['bookmark_ids']==[stable]
+    target=api.get(P+f'/chats/{ident}/messages/{stable}').json()
+    assert target['ordinal']==1 and target['message']['id']==stable
+
+def test_incremental_append_is_revision_checked_and_idempotent(api):
+    c=create(api);ident=c['id'];user_id=str(uuid.uuid4());assistant_id=str(uuid.uuid4())
+    body={'revision':c['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),'messages':[{'id':user_id,'role':'user','content':'continue'},{'id':assistant_id,'role':'assistant','content':'continued','parent_id':user_id}]}
+    first=api.post(P+f'/chats/{ident}/messages/append',json=body)
+    assert first.status_code==200 and first.json()['message_count']==4 and len(first.json()['messages'])==2
+    retry=api.post(P+f'/chats/{ident}/messages/append',json=body)
+    assert retry.status_code==200 and retry.json()['revision']==first.json()['revision']
+    assert api.get(P+f'/chats/{ident}/messages',params={'offset':0,'limit':20}).json()['total']==4
+    stale={**body,'idempotency_key':str(uuid.uuid4()),'expected_count':4}
+    assert api.post(P+f'/chats/{ident}/messages/append',json=stale).status_code==409
+
+def test_model_context_is_bounded_and_assembled_from_saved_history(api):
+    payload={'title':'Canonical','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'canonical {i}'} for i in range(100)]}
+    chat=api.post(P+'/chats',json=payload).json()
+    context=chat_workspace_context(chat['id'],'current prompt')
+    assert len(context)==40 and context[0]['content']=='canonical 61'
+    assert context[-2]['content']=='canonical 99' and context[-1]=={'role':'user','content':'current prompt'}
 
 def test_hidden_archive_from_legacy_global_search(api):
     c=create(api,'Secret conversation');c=organize(api,c,deleted=True).json()
