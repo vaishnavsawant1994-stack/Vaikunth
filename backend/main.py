@@ -201,7 +201,9 @@ async def chat(request: ChatRequest, http_request: Request):
     if not isinstance(reply, str) or not reply.strip():
         end_request('failed',error='Local model returned an empty response.')
         raise HTTPException(502, "The local AI model returned no response.")
-    result={"reply":reply,"model":model,"provider":"local","context_sources":sources,"context_retrieval":scope.get('retrieval','none') if scope else 'none',"request_id":request.request_id}
+    result={"reply":reply,"model":model,"provider":"local","context_sources":sources,
+        "context_citations":[{"title":r["title"],"kind":r["kind"]} for r in scope["references"]] if request.use_local_context and scope else [],
+        "context_retrieval":scope.get('retrieval','none') if scope else 'none',"request_id":request.request_id}
     end_request('completed',result)
     return result
 

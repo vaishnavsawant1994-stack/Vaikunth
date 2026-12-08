@@ -338,6 +338,7 @@ def test_cross_chat_context_is_opt_in_bounded_and_scope_isolated(api,monkeypatch
         'use_local_context':True,'workspace_chat_id':current['id'],'local_only':True,'request_id':str(uuid.uuid4())})
     assert inference.status_code==200,inference.text
     assert inference.json()['provider']=='local' and inference.json()['context_retrieval']=='semantic'
+    assert any(c['title'].startswith('Related design notes') for c in inference.json()['context_citations'])
     assert calls==['/api/embed','/api/chat']
     embedding_failure['enabled']=True
     fallback=api.post('/api/chat',json={'messages':[{'role':'user','content':'violet quartz'}],
