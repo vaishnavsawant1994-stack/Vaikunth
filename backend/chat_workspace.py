@@ -348,6 +348,14 @@ def get_inference_request(request_id,runtime_id):
         if not row:return None
         return {**dict(row),'result':json.loads(row['result'])}
 
+@router.get('/chats/{ident}/requests')
+def list_inference_requests(ident:str,request:Request):
+    voice.guard(request)
+    with store() as c:
+        conversation(c,ident,include_messages=False)
+        rows=c.execute('SELECT request_id,status,model,provider,result,error,created,updated FROM chat_inference_requests WHERE chat_id=? ORDER BY created DESC LIMIT 25',(ident,)).fetchall()
+        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(r['result'])} for r in rows]}
+
 @router.get('/preferences')
 def get_preferences(request:Request):
     voice.guard(request)

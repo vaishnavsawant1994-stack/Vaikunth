@@ -491,6 +491,20 @@ def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api
     state=api.get('/api/chat/requests/'+second).json()
     assert state['status']=='interrupted' and state['chat_id']==saved['id']
 
+def test_activity_lists_completed_and_interrupted_saved_requests(api):
+    saved=create(api,'Request activity')
+    completed,interrupted=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(completed,saved['id'],'runtime-a','llama3.2:latest','local')
+    chat_workspace.finish_inference_request(completed,'runtime-a','completed',{'reply':'Recorded synthetic reply'})
+    chat_workspace.begin_inference_request(interrupted,saved['id'],'runtime-a','llama3.2:latest','local')
+    chat_workspace.get_inference_request(interrupted,'runtime-b')
+    response=api.get(P+f"/chats/{saved['id']}/requests")
+    assert response.status_code==200
+    items={r['request_id']:r for r in response.json()['requests']}
+    assert items[completed]['status']=='completed' and items[completed]['result']['reply']=='Recorded synthetic reply'
+    assert items[interrupted]['status']=='interrupted' and 'restarted' in items[interrupted]['error'].lower()
+    assert 'request_input' not in items[completed]
+
 def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     from backend import ai_setup
     saved=create(api,'Idempotent inference');request_id=str(uuid.uuid4());calls=[]
