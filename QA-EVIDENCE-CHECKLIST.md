@@ -17,7 +17,7 @@ Legend: `PASS` observed this session · `PARTIAL` automated/source only · `SKIP
 
 | Gate | Command / check | Result | Evidence |
 |------|-----------------|--------|----------|
-| Backend unit/integration | `.venv/Scripts/python.exe -m pytest backend/tests -q` with tools on PATH | **PASS** | **157 passed, 2 skipped** (~74s) |
+| Backend unit/integration | `.venv/Scripts/python.exe -m pytest backend/tests -q` with tools on PATH | **PASS** | **159 passed, 0 skipped** (~49s) |
 | Frontend typecheck + build | `cd web && npm run build` | **PASS** | earlier this session |
 | Tauri compile | `cargo check` then `cargo build` | **PASS** | `web/src-tauri/target/debug/vaikunth-desktop.exe` built |
 | Desktop runtime tests | `pytest backend/tests/test_desktop_runtime.py` | **PASS** | 3 passed |
@@ -32,12 +32,13 @@ Legend: `PASS` observed this session · `PARTIAL` automated/source only · `SKIP
 ### A.1 Skipped tests — before vs after tools on PATH
 
 **Before:** 152 passed, **7 skipped** (tools not on shell PATH).  
-**After:** 157 passed, **2 skipped**.
+**After tools on PATH:** 157 passed, **2 skipped** (hin/mar OCR needed raqm).
+**After shaped fixtures:** **159 passed, 0 skipped** (pre-shaped Devanagari PNGs + tessdata seed; no Pillow raqm required on Windows).
 
 | # | Status | Location | Reason | Notes |
 |---|--------|----------|--------|-------|
 | — | fixed | vision OCR / PDF / video + voice espeak/ffmpeg | Tesseract, Poppler, FFmpeg, eSpeak on PATH | User PATH updated for WinGet tool bins |
-| 1–2 | **still SKIP** | `test_vision.py:192` `test_real_indian_language_ocr` (hin, mar) | `Language or text shaping unavailable` | Needs Pillow **raqm**/libraqm (+ fonts). Nirmala font + hin/mar tessdata present is not enough without raqm |
+| 1–2 | **PASS** | `test_vision.py` `test_real_indian_language_ocr` (hin, mar) | — | Pre-shaped fixtures under `backend/tests/fixtures/ocr_{hin,mar}_*.png` (GDI+/Nirmala). Test seeds `vision.ROOT/tessdata` from `.local/dev` or user tessdata. Official Windows Pillow wheels still lack raqm; product OCR path unchanged. |
 
 Install notes (already present on this machine; PATH was the gap):
 - FFmpeg: WinGet `Gyan.FFmpeg` → `.../ffmpeg-9.1-full_build/bin`
@@ -107,7 +108,7 @@ Screenshots: `01-home.png` … `11-mobile-menu.png`, `05-after-send.png`
 |-----------|-----|--------------|
 | Integration | INTEGRATION-QA | loopback smoke + local chat UI **PASS**; cloud **OPEN** |
 | Voice 0.3.2 | VOICE-COMPLETION-QA | API/tests **PASS**; UI controls present; live mic/cloud **OPEN** |
-| Vision 0.4.0 | VISION-QA | tests mostly **PASS**; 2 raqm skips; live capture **OPEN** |
+| Vision 0.4.0 | VISION-QA | tests **PASS** (incl. hin/mar OCR fixtures); live capture **OPEN** |
 | Platform 0.5.0 | PLATFORM-QA | setup status via UI/settings **PARTIAL** |
 | Navigation 0.6.0 | SIDEBAR-QA | browser nav/draft/mobile **PASS** sample; full 25-module **OPEN** |
 | Desktop 0.7.0 | DESKTOP-QA | build + short launch **PARTIAL** |
@@ -148,4 +149,4 @@ cargo build
 
 ## H. Explicit non-claims
 
-Still **not** asserted: production release, wake accuracy, cloud providers, neural vision quality, signed installer, Store packaging, full 25-module Settings acceptance, raqm Indian OCR paths.
+Still **not** asserted: production release, wake accuracy, cloud providers, neural vision quality, signed installer, Store packaging, full 25-module Settings acceptance. Indian OCR language packs covered via fixture-based pytest (not live camera).

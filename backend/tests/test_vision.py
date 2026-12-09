@@ -186,13 +186,36 @@ def test_rekognition(client,monkeypatch,task):
 def test_protect_selected_vision_model(client):
     assert client.post('/api/ai/remove',json={'model':'moondream:1.8b'}).status_code==409
 
-@pytest.mark.parametrize('lang,phrase',[('hin','\u0928\u092e\u0938\u094d\u0924\u0947 \u0926\u0941\u0928\u093f\u092f\u093e'),('mar','\u0928\u092e\u0938\u094d\u0915\u093e\u0930 \u092e\u0939\u093e\u0930\u093e\u0937\u094d\u091f\u094d\u0930')])
-def test_real_indian_language_ocr(client,lang,phrase):
-    from PIL import features
-    if lang not in vision.langs() or not features.check_feature('raqm'):pytest.skip('Language or text shaping unavailable')
-    fonts=[Path('C:/Windows/Fonts/Nirmala.ttc'),Path('/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf'),Path('/usr/share/fonts/truetype/noto/NotoSansDevanagariUI-Regular.ttf')]
-    font=next((x for x in fonts if x.exists()),None)
-    if not font:pytest.skip('Devanagari font not installed')
-    im=Image.new('RGB',(800,240),'white');ImageDraw.Draw(im).text((40,60),phrase,font=ImageFont.truetype(str(font),66),fill='black');b=io.BytesIO();im.save(b,format='PNG')
+@pytest.mark.parametrize('lang,phrase,fixture',[
+    ('hin','नमस्ते दुनिया','ocr_hin_namaste.png'),
+    ('mar','नमस्कार महाराष्ट्र','ocr_mar_namaskar.png'),
+])
+def test_real_indian_language_ocr(client,lang,phrase,fixture):
+    # Real OCR path with pre-shaped Devanagari fixtures (GDI+/Nirmala). Avoids Pillow raqm,
+    # which official Windows wheels lack, while still exercising tesseract hin/mar packs.
+    if not shutil.which('tesseract'):
+        pytest.skip('Language or text shaping unavailable')
+    img_path=Path(__file__).resolve().parent/'fixtures'/fixture
+    if not img_path.is_file():
+        pytest.skip('Language or text shaping unavailable')
+    pack=None
+    repo=Path(__file__).resolve().parents[2]
+    for base in (
+        Path.home()/'.vaikunth'/'vision'/'tessdata',
+        repo/'.local'/'dev'/'vision'/'tessdata',
+        repo/'.local'/'dev'/'tessdata-root'/'tessdata',
+        Path('/usr/share/tesseract-ocr/5/tessdata'),
+        Path('/usr/share/tesseract-ocr/4.00/tessdata'),
+        Path('C:/Program Files/Tesseract-OCR/tessdata'),
+    ):
+        cand=base/f'{lang}.traineddata'
+        if cand.is_file() and cand.stat().st_size>0:
+            pack=cand;break
+    if pack is None:
+        pytest.skip('Language or text shaping unavailable')
+    dest=vision.ROOT/'tessdata';dest.mkdir(parents=True,exist_ok=True)
+    shutil.copy2(pack,dest/f'{lang}.traineddata')
     assert client.put('/api/vision/preferences',json={'language':lang}).status_code==200
-    r=call(client,'ocr',data=b.getvalue());assert r.status_code==200;assert phrase in r.json()['reply'],r.json()['reply']
+    r=call(client,'ocr',data=img_path.read_bytes())
+    assert r.status_code==200 and phrase in r.json()['reply'],r.json()['reply']
+
