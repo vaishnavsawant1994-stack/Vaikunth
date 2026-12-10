@@ -306,6 +306,52 @@ def test_fts_search_message_metadata_filters_edit_and_pagination(api):
     assert api.delete(P+f"/chats/{chat['id']}",params={'confirm':True}).status_code==200
     assert api.get(P+'/search',params={'query':'updated chromatic'}).json()['total']==0
 
+def test_indexed_search_filter_matrix(api):
+    target_folder=folder(api,'Search filter folder')['id']
+    project=link(api,'project','Search filter project')
+    task=link(api,'task','Search filter task')
+    marker='filtermatrixneedle86420'
+    target_id='filter-matrix-message-target'
+    target=api.post(P+'/chats',json={
+        'title':'Filter matrix target','tags':'alpha, reviewed',
+        'messages':[{'id':target_id,'role':'user','content':marker,
+                     'created':'2025-03-11T12:00:00+00:00',
+                     'provider':'local','model':'llama3.2:latest'}],
+        'meta':{'folder':target_folder,'project':project,'task':task,
+                'mode':'research','pinned':True,'favorite':True,
+                'bookmark_ids':[target_id],'preferred_model':'llama3.2:latest'},
+    })
+    assert target.status_code==201,target.text
+    target=target.json()
+    other=api.post(P+'/chats',json={
+        'title':'Filter matrix control','tags':'beta',
+        'messages':[{'id':'filter-matrix-message-control','role':'user','content':marker,
+                     'created':'2026-08-15T12:00:00+00:00',
+                     'provider':'openai','model':'qwen2.5:3b'}],
+        'meta':{'mode':'general','preferred_model':'qwen2.5:3b'},
+    })
+    assert other.status_code==201,other.text
+    other=other.json()
+
+    def ids(**filters):
+        result=api.get(P+'/search',params={'query':marker,**filters})
+        assert result.status_code==200,result.text
+        return {item['chat_id'] for item in result.json()['results']}
+
+    assert ids()=={target['id'],other['id']}
+    for key,value in [('folder_id',target_folder),('project_id',project),('task_id',task),
+                      ('tag','reviewed'),('mode','research'),
+                      ('model','llama3.2:latest'),('provider','local'),
+                      ('view','pinned'),('view','favorites'),('view','bookmarked')]:
+        assert ids(**{key:value})=={target['id']},(key,value)
+    assert ids(date_from='2025-03-11',date_to='2025-03-11')=={target['id']}
+    assert ids(date_from='2025-03-12')=={other['id']}
+    assert ids(date_to='2025-03-10')==set()
+    archived=organize(api,other,archived=True)
+    assert archived.status_code==200,archived.text
+    assert ids()=={target['id']}
+    assert ids(view='archived')=={other['id']}
+
 def test_organize_metadata_uses_bounded_message_reads(api,monkeypatch):
     chat=create(api,'bounded metadata save')
     meta=chat['meta'];meta['bookmark_ids']=[chat['messages'][0]['id']]
