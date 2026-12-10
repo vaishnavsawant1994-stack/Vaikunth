@@ -281,3 +281,8 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 
 - Corrected the encrypted archive import confirmation so preview warnings render on separate lines instead of literal `\n` text.
 - Verification: `npm run build` passed TypeScript and Vite (439.01 KB JS / 129.42 KB gzip); `git diff --check` passed. Windows CI run **48636507074** for `8bb2a9d` remains in progress; CI run **48637804110** for this follow-up commit `a678367` is also in progress.
+
+### CHAT-K current-source regression verification (2026-12-11)
+
+- On source commit `4b08f5f`, backend regression completed with **205 passed and 7 skipped** (212 collected; skips were unavailable optional local Tesseract, Poppler, FFmpeg, language shaping, or eSpeak dependencies). Frontend tests passed **14/14**. TypeScript/Vite build passed (439.01 KB JS / 129.42 KB gzip). Desktop verification passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**.
+- Windows CI runs **48636507074** (`8bb2a9d`), **48637804110** (`a678367`), and **48637922697** (`4b08f5f`) were observed in progress during verification. These local results do not substitute for their final remote conclusions.
