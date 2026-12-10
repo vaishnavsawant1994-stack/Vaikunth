@@ -358,7 +358,7 @@ def save_ai_suggestion(chat_id,revision,model,source_first,source_last,analysis)
         if item['revision']!=revision:raise HTTPException(409,'Conversation changed; reload before accepting AI analysis.')
         ident=str(uuid.uuid4());created=sp.now();payload=analysis.model_dump(mode='json')
         c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,0)',(ident,chat_id,revision,model,source_first,source_last,json.dumps(payload,ensure_ascii=False),'pending',created))
-        return {'id':ident,'chat_id':chat_id,'revision':revision,'model':model,'source_first':source_first,'source_last':source_last,'analysis':payload,'status':'pending','created':created,'summary_applied':False}
+        return {'id':ident,'chat_id':chat_id,'revision':revision,'model':model,'source_first':source_first,'source_last':source_last,'analysis':payload,'status':'pending','created':created,'summary_applied':False,'summary_outdated':False}
 
 @router.get('/chats/{ident}/analysis')
 def list_ai_suggestions(ident:str,request:Request):
@@ -371,7 +371,7 @@ def list_ai_suggestions(ident:str,request:Request):
             for action in c.execute('SELECT a.task_index,a.record_id FROM chat_ai_task_actions a WHERE a.suggestion_id=? ORDER BY a.task_index',(r['id'],)):
                 task_record=sp.unpack(c.execute('SELECT * FROM records WHERE id=?',(action['record_id'],)).fetchone())
                 actions.append({'index':action['task_index'],'record_id':action['record_id'],'title':task_record['title']})
-            suggestions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'analysis':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied']),'task_actions':actions})
+            suggestions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'analysis':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied']),'summary_outdated':bool(r['summary_applied'] and r['revision']!=item['revision']),'task_actions':actions})
         return {'revision':item['revision'],'suggestions':suggestions}
 
 @router.post('/analysis/{suggestion_id}/tasks/{task_index}',status_code=201)
@@ -430,7 +430,7 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         validate_links(c,m)
         record=sp.Record(module='memory',kind='conversation',title=title,content='[]',tags=tags,status='archived' if m.archived else 'active')
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),now,row['chat_id']))
-        set_meta(c,row['chat_id'],m);c.execute("UPDATE chat_ai_suggestions SET status='accepted',summary_applied=? WHERE id=?",(int(p.apply_summary),suggestion_id));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
+        set_meta(c,row['chat_id'],m);c.execute("UPDATE chat_ai_suggestions SET status='accepted',summary_applied=?,revision=? WHERE id=?",(int(p.apply_summary),now,suggestion_id));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
         return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json'),'summary_applied':bool(p.apply_summary)}
 
 def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_message_id='',request_input=''):
