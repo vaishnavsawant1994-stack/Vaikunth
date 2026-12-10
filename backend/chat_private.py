@@ -1,0 +1,186 @@
+"""Cryptographic primitives for per-folder private Chat data.
+
+This module only wraps and encrypts folder keys and payload bytes. Callers must
+still enforce authorization, keep unlocked keys in memory only, and ensure all
+private fields are excluded from indexes and backups unless explicitly sealed.
+"""
+from __future__ import annotations
+
+import base64
+import ctypes
+import json
+import os
+from typing import Any
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+ENVELOPE_VERSION = 1
+KDF_N = 2**15
+KDF_R = 8
+KDF_P = 1
+KEY_BYTES = 32
+NONCE_BYTES = 12
+SALT_BYTES = 16
+MAX_PASSPHRASE_BYTES = 1024
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode('ascii')
+
+
+def _unb64(value: Any, *, max_bytes: int) -> bytes:
+    if not isinstance(value, str) or len(value) > max_bytes * 2:
+        raise ValueError('Invalid private-folder key envelope.')
+    try:
+        result = base64.b64decode(value, validate=True)
+    except (ValueError, TypeError) as exc:
+        raise ValueError('Invalid private-folder key envelope.') from exc
+    if len(result) > max_bytes:
+        raise ValueError('Invalid private-folder key envelope.')
+    return result
+
+
+def _folder_entropy(folder_id: str) -> bytes:
+    if not isinstance(folder_id, str) or not folder_id or len(folder_id) > 64:
+        raise ValueError('Invalid private folder ID.')
+    return b'Vaikunth private folder key v1:' + folder_id.encode('utf-8')
+
+
+def _passphrase_key(passphrase: str, salt: bytes) -> bytes:
+    if not isinstance(passphrase, str) or not passphrase.strip() or len(passphrase.encode('utf-8')) > MAX_PASSPHRASE_BYTES:
+        raise ValueError('Enter a non-empty folder passphrase of at most 1024 UTF-8 bytes.')
+    return __import__('hashlib').scrypt(
+        passphrase.encode('utf-8'), salt=salt, n=KDF_N, r=KDF_R, p=KDF_P,
+        dklen=KEY_BYTES, maxmem=128 * 1024 * 1024,
+    )
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [('cbData', ctypes.c_uint32), ('pbData', ctypes.POINTER(ctypes.c_ubyte))]
+
+
+def _dpapi(data: bytes, entropy: bytes, *, protect: bool) -> bytes:
+    if os.name != 'nt':
+        raise RuntimeError('Windows DPAPI is available only in the native Windows runtime.')
+    crypt32 = ctypes.WinDLL('crypt32', use_last_error=True)
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    input_buffer = ctypes.create_string_buffer(data)
+    entropy_buffer = ctypes.create_string_buffer(entropy)
+    input_blob = _DataBlob(len(data), ctypes.cast(input_buffer, ctypes.POINTER(ctypes.c_ubyte)))
+    entropy_blob = _DataBlob(len(entropy), ctypes.cast(entropy_buffer, ctypes.POINTER(ctypes.c_ubyte)))
+    output_blob = _DataBlob()
+    if protect:
+        fn = crypt32.CryptProtectData
+        fn.argtypes = [ctypes.POINTER(_DataBlob), ctypes.c_wchar_p, ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_DataBlob)]
+        fn.restype = ctypes.c_int
+        ok = fn(ctypes.byref(input_blob), 'Vaikunth private folder key', ctypes.byref(entropy_blob), None, None, 0x1, ctypes.byref(output_blob))
+    else:
+        fn = crypt32.CryptUnprotectData
+        fn.argtypes = [ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_DataBlob)]
+        fn.restype = ctypes.c_int
+        ok = fn(ctypes.byref(input_blob), None, ctypes.byref(entropy_blob), None, None, 0x1, ctypes.byref(output_blob))
+    if not ok:
+        raise ValueError('Windows account key protection failed.')
+    try:
+        return ctypes.string_at(output_blob.pbData, output_blob.cbData)
+    finally:
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+        kernel32.LocalFree(output_blob.pbData)
+
+
+def _dpapi_protect(key: bytes, entropy: bytes) -> bytes:
+    return _dpapi(key, entropy, protect=True)
+
+
+def _dpapi_unprotect(blob: bytes, entropy: bytes) -> bytes:
+    return _dpapi(blob, entropy, protect=False)
+
+
+def create_key_envelope(folder_id: str, *, passphrase: str | None = None, dpapi: bool = False) -> tuple[bytes, dict[str, Any]]:
+    """Create one random folder key and protect it by either or both methods."""
+    entropy = _folder_entropy(folder_id)
+    if passphrase is None and not dpapi:
+        raise ValueError('Choose Windows account protection, a folder passphrase, or both.')
+    key = os.urandom(KEY_BYTES)
+    wrappers: dict[str, Any] = {}
+    if dpapi:
+        wrappers['dpapi'] = _b64(_dpapi_protect(key, entropy))
+    if passphrase is not None:
+        salt = os.urandom(SALT_BYTES)
+        nonce = os.urandom(NONCE_BYTES)
+        wrapping_key = _passphrase_key(passphrase, salt)
+        wrappers['passphrase'] = {
+            'salt': _b64(salt), 'nonce': _b64(nonce),
+            'wrapped_key': _b64(AESGCM(wrapping_key).encrypt(nonce, key, entropy)),
+            'kdf': {'name': 'scrypt', 'n': KDF_N, 'r': KDF_R, 'p': KDF_P},
+        }
+    return key, {'version': ENVELOPE_VERSION, 'wrappers': wrappers}
+
+
+def unlock_folder_key(folder_id: str, envelope: dict[str, Any], *, method: str, passphrase: str | None = None) -> bytes:
+    entropy = _folder_entropy(folder_id)
+    if not isinstance(envelope, dict) or envelope.get('version') != ENVELOPE_VERSION or not isinstance(envelope.get('wrappers'), dict):
+        raise ValueError('Unsupported private-folder key envelope.')
+    wrappers = envelope['wrappers']
+    try:
+        if method == 'dpapi' and 'dpapi' in wrappers:
+            key = _dpapi_unprotect(_unb64(wrappers['dpapi'], max_bytes=4096), entropy)
+        elif method == 'passphrase' and 'passphrase' in wrappers:
+            if passphrase is None:
+                raise ValueError('Enter the folder passphrase to unlock this folder.')
+            wrapper = wrappers['passphrase']
+            if not isinstance(wrapper, dict) or wrapper.get('kdf') != {'name': 'scrypt', 'n': KDF_N, 'r': KDF_R, 'p': KDF_P}:
+                raise ValueError('Unsupported folder passphrase key derivation settings.')
+            salt = _unb64(wrapper.get('salt'), max_bytes=SALT_BYTES)
+            nonce = _unb64(wrapper.get('nonce'), max_bytes=NONCE_BYTES)
+            wrapped = _unb64(wrapper.get('wrapped_key'), max_bytes=256)
+            if len(salt) != SALT_BYTES or len(nonce) != NONCE_BYTES:
+                raise ValueError('Invalid private-folder key envelope.')
+            key = AESGCM(_passphrase_key(passphrase, salt)).decrypt(nonce, wrapped, entropy)
+        else:
+            raise ValueError('This private folder is not protected by the selected unlock method.')
+    except InvalidTag as exc:
+        raise ValueError('Folder passphrase is incorrect or the key envelope was changed.') from exc
+    if len(key) != KEY_BYTES:
+        raise ValueError('Private-folder key has an invalid length.')
+    return key
+
+
+def seal(folder_id: str, record_id: str, plaintext: bytes, key: bytes) -> str:
+    """Encrypt a field with folder and record binding to prevent row swapping."""
+    if len(key) != KEY_BYTES or not isinstance(plaintext, bytes):
+        raise ValueError('Invalid private-folder plaintext or key.')
+    entropy = _folder_entropy(folder_id)
+    if not isinstance(record_id, str) or not record_id or len(record_id) > 128:
+        raise ValueError('Invalid private record ID.')
+    nonce = os.urandom(NONCE_BYTES)
+    aad = entropy + b':' + record_id.encode('utf-8')
+    ciphertext = AESGCM(key).encrypt(nonce, plaintext, aad)
+    return 'v1.' + _b64(nonce + ciphertext)
+
+
+def unseal(folder_id: str, record_id: str, ciphertext: str, key: bytes) -> bytes:
+    if len(key) != KEY_BYTES or not isinstance(ciphertext, str) or not ciphertext.startswith('v1.'):
+        raise ValueError('Invalid encrypted private-folder value.')
+    entropy = _folder_entropy(folder_id)
+    if not isinstance(record_id, str) or not record_id or len(record_id) > 128:
+        raise ValueError('Invalid private record ID.')
+    raw = _unb64(ciphertext[3:], max_bytes=16 * 1024 * 1024)
+    if len(raw) < NONCE_BYTES + 16:
+        raise ValueError('Invalid encrypted private-folder value.')
+    try:
+        return AESGCM(key).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], entropy + b':' + record_id.encode('utf-8'))
+    except InvalidTag as exc:
+        raise ValueError('Encrypted private-folder value failed authentication.') from exc
+
+
+def envelope_json(envelope: dict[str, Any]) -> str:
+    """Serialize a bounded envelope without ever including the plaintext key."""
+    if not isinstance(envelope, dict) or envelope.get('version') != ENVELOPE_VERSION:
+        raise ValueError('Unsupported private-folder key envelope.')
+    encoded = json.dumps(envelope, separators=(',', ':'), sort_keys=True)
+    if len(encoded) > 16_384:
+        raise ValueError('Private-folder key envelope is too large.')
+    return encoded
