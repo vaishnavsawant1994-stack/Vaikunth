@@ -1,11 +1,12 @@
 """Bounded, locally planned Chat agent runs with explicit per-action approval."""
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend import setup_platform as sp, voice
 from backend import chat_workspace as cw
@@ -43,10 +44,20 @@ class ProposedTask(Strict):
             raise ValueError('Agent task fields cannot be blank.')
         return value.strip()
 
+def safe_task(task: ProposedTask) -> bool:
+    forbidden = re.compile(r'\b(clone|download|install|upload|deploy|execute|terminal|shell|credentials?|internet|network|send (?:an? )?(?:email|message)|purchase|run (?:the )?model|run a command|open (?:a )?website|connect to)\b', re.I)
+    return not forbidden.search(task.title + ' ' + task.description)
+
 
 class AgentPlan(Strict):
     summary: str = Field(min_length=1, max_length=2000)
     tasks: list[ProposedTask] = Field(min_length=1, max_length=5)
+
+    @model_validator(mode='after')
+    def local_tasks_only(self):
+        if any(not safe_task(task) for task in self.tasks):
+            raise ValueError('Agent task proposals must stay within local planning and cannot request external access or execution.')
+        return self
 
 
 class RunDecision(Strict):
@@ -186,6 +197,8 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
         if step['tool'] != 'create_workspace_task':
             raise HTTPException(403, 'This tool is not in the restricted local registry.')
         args = ProposedTask.model_validate_json(step['arguments'])
+        if not safe_task(args):
+            raise HTTPException(409, 'This saved plan contains a task requiring external access or execution. Generate a fresh plan before approving actions.')
         task = sp.validate_record(sp.Record(
             module='workspace', kind='task', title=args.title,
             content=args.description, tags='supervised-agent',

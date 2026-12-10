@@ -95,6 +95,19 @@ def test_agent_mode_and_local_only_are_required(api, monkeypatch):
     assert api.get(P + '/chats/' + ordinary['id'] + '/agent-runs').status_code == 403
 
 
+def test_agent_planner_rejects_external_execution_suggestions(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'Inspect the benchmark.',
+        'tasks': [{'title': 'Install dependencies', 'description': 'Install dependencies and run the benchmark model.'}],
+    }])
+    chat = saved(api)
+    response = plan(api, chat)
+    assert response.status_code == 502
+    assert api.get(P + f"/chats/{chat['id']}/agent-runs").json()['runs'] == []
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
+
+
 def test_agent_plan_rejects_stale_revision_and_cancel_blocks_unapproved_steps(api, monkeypatch):
     fake_local_planner(monkeypatch, [{
         'summary': 'Two disposable local task proposals.',
