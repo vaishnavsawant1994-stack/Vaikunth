@@ -54,9 +54,18 @@ jobs:
         run: cargo check --manifest-path web/src-tauri/Cargo.toml
       - name: Check desktop runtime authentication and lifecycle
         run: python -m pytest backend/tests/test_desktop_runtime.py -q
+      - uses: actions/cache/restore@v4
+        with:
+          path: web/src-tauri/target/.tauri
+          key: tauri-windows-${{ hashFiles('web/src-tauri/Cargo.lock') }}
       - name: Build Windows app and NSIS installer
         shell: pwsh
         run: .\scripts\build-desktop.ps1
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: web/src-tauri/target/.tauri
+          key: tauri-windows-${{ hashFiles('web/src-tauri/Cargo.lock') }}
       - name: Generate SHA-256 checksums
         shell: pwsh
         run: |
