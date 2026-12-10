@@ -48,6 +48,8 @@ ATTACHMENT_TYPES = {
 MAX_ATTACHMENT_EXTRACTED = 50_000
 MAX_OFFICE_UNPACKED = 50_000_000
 MAX_ATTACHMENT_IMAGE_PIXELS = 20_000_000
+MAX_PDF_PAGES = 200
+MAX_PDF_PAGE_STREAM = 2_000_000
 
 def validate_image_content(data):
     try:
@@ -94,6 +96,27 @@ def extract_office_text(ext, data):
     except (zipfile.BadZipFile,KeyError,ET.ParseError,RuntimeError) as exc:
         raise ValueError('Invalid Office document structure.') from exc
 
+def extract_pdf_text(data):
+    """Extract bounded embedded PDF text; scanned pages remain metadata-only."""
+    from pypdf import PdfReader
+    try:
+        reader=PdfReader(io.BytesIO(data),strict=True,root_object_recovery_limit=1000,xref_stream_maximum_entries=100_000,xref_rebuild_maximum_entries=100_000)
+        if reader.is_encrypted:return ''
+        if len(reader.pages)>MAX_PDF_PAGES:raise ValueError('PDF exceeds the 200-page extraction limit.')
+        output=[];total=0
+        for page in reader.pages:
+            stream=page.get_contents()
+            if stream and len(stream.get_data())>MAX_PDF_PAGE_STREAM:raise ValueError('PDF page content exceeds the extraction limit.')
+            text=page.extract_text() or ''
+            if text:
+                piece=text[:MAX_ATTACHMENT_EXTRACTED-total]
+                output.append(piece);total+=len(piece)
+            if total>=MAX_ATTACHMENT_EXTRACTED:break
+        return '\n'.join(output)[:MAX_ATTACHMENT_EXTRACTED].strip()
+    except ValueError:raise
+    except Exception as exc:
+        raise ValueError('Invalid or unsupported PDF structure.') from exc
+
 def valid_attachment_content(ext,data):
     signatures={'.png':lambda b:b.startswith(b'\x89PNG\r\n\x1a\n'),'.jpg':lambda b:b.startswith(b'\xff\xd8\xff'),'.jpeg':lambda b:b.startswith(b'\xff\xd8\xff'),'.webp':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WEBP','.gif':lambda b:b.startswith((b'GIF87a',b'GIF89a')),'.pdf':lambda b:b.startswith(b'%PDF-'),'.wav':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WAVE','.mp3':lambda b:b.startswith(b'ID3') or len(b)>1 and b[0]==0xff and b[1]&0xe0==0xe0,'.mp4':lambda b:len(b)>=12 and b[4:8]==b'ftyp','.docx':lambda b:b.startswith(b'PK\x03\x04'),'.xlsx':lambda b:b.startswith(b'PK\x03\x04'),'.pptx':lambda b:b.startswith(b'PK\x03\x04')}
     check=signatures.get(ext)
@@ -101,6 +124,9 @@ def valid_attachment_content(ext,data):
         if not check(data):return False
         if ext in ('.png','.jpg','.jpeg','.webp','.gif'):
             try:validate_image_content(data)
+            except ValueError:return False
+        if ext=='.pdf':
+            try:extract_pdf_text(data)
             except ValueError:return False
         if ext in ('.docx','.xlsx','.pptx'):
             try:extract_office_text(ext,data)
@@ -372,7 +398,7 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
         with os.fdopen(fd,'wb') as out:out.write(data)
         created=True
         text_exts={'.txt','.md','.json','.csv','.py','.ts','.tsx','.js','.jsx','.rs','.css','.xml'}
-        extracted=data.decode('utf-8-sig')[:MAX_ATTACHMENT_EXTRACTED] if ext in text_exts else extract_office_text(ext,data) if ext in ('.docx','.xlsx','.pptx') else extract_image_text(data) if ext in ('.png','.jpg','.jpeg','.webp','.gif') else ''
+        extracted=data.decode('utf-8-sig')[:MAX_ATTACHMENT_EXTRACTED] if ext in text_exts else extract_office_text(ext,data) if ext in ('.docx','.xlsx','.pptx') else extract_image_text(data) if ext in ('.png','.jpg','.jpeg','.webp','.gif') else extract_pdf_text(data) if ext=='.pdf' else ''
         record_content=extracted.strip() or f'Local attachment · {media} · {len(data)} bytes · SHA-256 {digest}'
         record=Record(module='knowledge',kind='document',title=filename,content=record_content)
         with db() as c:

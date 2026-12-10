@@ -98,6 +98,27 @@ def test_managed_image_uses_local_ocr_text_for_search(c,monkeypatch):
     record=c.get('/api/setup/records',params={'module':'knowledge','query':'local OCR phrase'}).json()['records'][0]
     assert record['id']==uploaded.json()['record_id'] and record['content']=='Vaikunth local OCR phrase'
 
+def make_text_pdf(text):
+    stream=f'BT /F1 18 Tf 20 100 Td ({text}) Tj ET'.encode()
+    bodies=[b'<< /Type /Catalog /Pages 2 0 R >>',b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',b'<< /Length '+str(len(stream)).encode()+b' >>\nstream\n'+stream+b'\nendstream']
+    data=bytearray(b'%PDF-1.4\n');offsets=[0]
+    for i,body in enumerate(bodies,1):
+        offsets.append(len(data));data.extend(f'{i} 0 obj\n'.encode()+body+b'\nendobj\n')
+    xref=len(data);data.extend(b'xref\n0 6\n0000000000 65535 f \n')
+    for offset in offsets[1:]:data.extend(f'{offset:010d} 00000 n \n'.encode())
+    data.extend(f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode())
+    return bytes(data)
+
+def test_managed_pdf_extracts_embedded_text_for_local_search(c):
+    uploaded=c.post('/api/setup/files',files={'file':('notes.pdf',make_text_pdf('Vaikunth searchable PDF phrase'),'application/pdf')})
+    assert uploaded.status_code==201,uploaded.text
+    record=c.get('/api/setup/records',params={'module':'knowledge','query':'searchable PDF'}).json()['records'][0]
+    assert record['id']==uploaded.json()['record_id'] and 'Vaikunth searchable PDF phrase' in record['content']
+
+def test_managed_pdf_rejects_malformed_document(c):
+    rejected=c.post('/api/setup/files',files={'file':('invalid.pdf',b'%PDF-not-a-valid-pdf','application/pdf')})
+    assert rejected.status_code==415
+
 def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('backup-note.txt',b'Attachment backup sample','text/plain')});assert uploaded.status_code==201
     password='attachment-backup-test-password';export=c.post('/api/setup/backup/export',json={'password':password});assert export.status_code==200,export.text

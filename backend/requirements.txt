@@ -9,3 +9,4 @@ websockets>=13,<17
 Pillow>=11,<13
 
 cryptography>=43,<47
+pypdf>=7.3,<8
