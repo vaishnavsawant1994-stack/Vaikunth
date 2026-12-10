@@ -62,3 +62,31 @@ def test_windows_dpapi_wraps_folder_key_for_current_account():
     assert private.unlock_folder_key(folder, envelope, method='dpapi') == key
     with pytest.raises(ValueError, match='account key protection failed'):
         private.unlock_folder_key('other-synthetic-folder', envelope, method='dpapi')
+
+
+def test_unlocked_key_cache_expires_caps_and_locks_keys():
+    private.lock_all_folders()
+    old_cap = private.MAX_UNLOCKED_FOLDERS
+    try:
+        first = b'A' * private.KEY_BYTES
+        second = b'B' * private.KEY_BYTES
+        private.cache_unlocked_key('synthetic-cache-a', first, now=1.0)
+        assert private.cached_unlocked_key('synthetic-cache-a', now=2.0) == first
+        assert private.cached_unlocked_key('synthetic-cache-a', now=2.0 + private.KEY_CACHE_TTL_SECONDS + 1) is None
+        private.cache_unlocked_key('synthetic-cache-a', first, now=10.0)
+        private.lock_folder('synthetic-cache-a')
+        assert private.cached_unlocked_key('synthetic-cache-a', now=11.0) is None
+        private.MAX_UNLOCKED_FOLDERS = 2
+        private.cache_unlocked_key('synthetic-cache-a', first, now=20.0)
+        private.cache_unlocked_key('synthetic-cache-b', second, now=21.0)
+        assert private.cached_unlocked_key('synthetic-cache-a', now=21.5) == first
+        private.cache_unlocked_key('synthetic-cache-c', b'C' * private.KEY_BYTES, now=22.0)
+        assert private.cached_unlocked_key('synthetic-cache-a', now=23.0) == first
+        assert private.cached_unlocked_key('synthetic-cache-b', now=23.0) is None
+        private.cache_unlocked_key('synthetic-cache-d', b'D' * private.KEY_BYTES, now=24.0)
+        assert private.cached_unlocked_key('synthetic-cache-a', now=25.0) == first
+        assert private.cached_unlocked_key('synthetic-cache-c', now=25.0) is None
+        assert private.cached_unlocked_key('synthetic-cache-d', now=25.0) == b'D' * private.KEY_BYTES
+    finally:
+        private.MAX_UNLOCKED_FOLDERS = old_cap
+        private.lock_all_folders()

@@ -10,6 +10,8 @@ import base64
 import ctypes
 import json
 import os
+import threading
+import time
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
@@ -23,6 +25,10 @@ KEY_BYTES = 32
 NONCE_BYTES = 12
 SALT_BYTES = 16
 MAX_PASSPHRASE_BYTES = 1024
+KEY_CACHE_TTL_SECONDS = 15 * 60
+MAX_UNLOCKED_FOLDERS = 64
+_CACHE_LOCK = threading.RLock()
+_UNLOCKED_KEYS: dict[str, tuple[bytes, float]] = {}
 
 
 def _b64(raw: bytes) -> str:
@@ -184,3 +190,45 @@ def envelope_json(envelope: dict[str, Any]) -> str:
     if len(encoded) > 16_384:
         raise ValueError('Private-folder key envelope is too large.')
     return encoded
+
+
+def cache_unlocked_key(folder_id: str, key: bytes, *, now: float | None = None) -> None:
+    """Keep an unlocked key in process memory only, with a sliding TTL and cap."""
+    _folder_entropy(folder_id)
+    if not isinstance(key, bytes) or len(key) != KEY_BYTES:
+        raise ValueError('Invalid private-folder key.')
+    current = time.monotonic() if now is None else now
+    with _CACHE_LOCK:
+        for ident, (_, expires) in tuple(_UNLOCKED_KEYS.items()):
+            if expires <= current:
+                _UNLOCKED_KEYS.pop(ident, None)
+        if folder_id not in _UNLOCKED_KEYS and len(_UNLOCKED_KEYS) >= MAX_UNLOCKED_FOLDERS:
+            oldest = min(_UNLOCKED_KEYS, key=lambda ident: _UNLOCKED_KEYS[ident][1])
+            _UNLOCKED_KEYS.pop(oldest, None)
+        _UNLOCKED_KEYS[folder_id] = (bytes(key), current + KEY_CACHE_TTL_SECONDS)
+
+
+def cached_unlocked_key(folder_id: str, *, now: float | None = None) -> bytes | None:
+    _folder_entropy(folder_id)
+    current = time.monotonic() if now is None else now
+    with _CACHE_LOCK:
+        cached = _UNLOCKED_KEYS.get(folder_id)
+        if cached is None:
+            return None
+        key, expires = cached
+        if expires <= current:
+            _UNLOCKED_KEYS.pop(folder_id, None)
+            return None
+        _UNLOCKED_KEYS[folder_id] = (key, current + KEY_CACHE_TTL_SECONDS)
+        return bytes(key)
+
+
+def lock_folder(folder_id: str) -> None:
+    _folder_entropy(folder_id)
+    with _CACHE_LOCK:
+        _UNLOCKED_KEYS.pop(folder_id, None)
+
+
+def lock_all_folders() -> None:
+    with _CACHE_LOCK:
+        _UNLOCKED_KEYS.clear()
