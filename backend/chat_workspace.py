@@ -279,6 +279,11 @@ class AnalyzeRequest(Strict):
     revision: str=Field(min_length=1,max_length=64)
     model: str=Field('',max_length=200)
 
+class AutoTitleRequest(Strict):
+    revision: str=Field(min_length=1,max_length=64)
+    expected_title: str=Field(min_length=1,max_length=160)
+    model: str=Field('',max_length=200)
+
 class DraftRecovery(Strict):
     content: str=Field('',max_length=12000)
     revision: str=Field('',max_length=64)

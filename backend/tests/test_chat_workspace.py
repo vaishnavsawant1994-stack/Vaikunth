@@ -27,6 +27,23 @@ def test_import_preview_validates_without_writing_and_warns_on_foreign_links(api
     duplicate={**payload,'messages':[payload['messages'][0],payload['messages'][0]]}
     assert api.post(P+'/import/preview',json=duplicate).status_code==422
 
+def test_local_auto_title_is_revision_guarded_and_applies_only_valid_model_output(api,monkeypatch):
+    saved=create(api,'hello there')
+    calls=[]
+    async def ollama(method,path,**kwargs):
+        calls.append((method,path,kwargs))
+        if path=='/api/tags':return {'models':[{'name':'qwen2.5:3b'}]}
+        return {'message':{'content':json.dumps({'title':'  SQLite conversation history  '})}}
+    monkeypatch.setattr(main,'ollama_request',ollama)
+    result=api.post(P+f"/chats/{saved['id']}/auto-title",json={'revision':saved['revision'],'expected_title':'hello there','model':'qwen2.5:3b'})
+    assert result.status_code==200,result.text
+    assert result.json()['title']=='SQLite conversation history'
+    assert result.json()['message_count']==2
+    assert len(calls)==2 and calls[1][2]['json']['format']=='json'
+    stale=api.post(P+f"/chats/{saved['id']}/auto-title",json={'revision':saved['revision'],'expected_title':'hello there','model':'qwen2.5:3b'})
+    assert stale.status_code==409
+    assert api.get(P+f"/chats/{saved['id']}").json()['title']=='SQLite conversation history'
+
 def test_multi_chat_exports_and_batch_import_preview_roundtrip(api):
     a=create(api,'Batch export one');b=create(api,'Batch export two')
     for fmt,expected in [('json','application/json'),('md','text/markdown'),('txt','text/plain'),('pdf','application/pdf')]:
