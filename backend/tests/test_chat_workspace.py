@@ -542,6 +542,19 @@ def test_semantic_candidates_include_older_lexical_matches_before_recent_tail(ap
     assert len(candidates)<=60
     assert any(candidate['chat_id']==older['id'] and 'selenium migration' in candidate['content'] for candidate in candidates)
 
+def test_semantic_candidates_diversify_matches_across_conversations(api):
+    from backend.chat_workspace import related_context_candidates
+    scope=folder(api,'Diversified recall')
+    current=create(api,meta={'folder':scope['id']})
+    repeated=[{'role':'user' if i%2==0 else 'assistant','content':f'Quartz alloy review detail {i}.'} for i in range(12)]
+    crowded=api.post(P+'/chats',json={'title':'Crowded matching chat','meta':{'folder':scope['id']},'messages':repeated})
+    other=api.post(P+'/chats',json={'title':'Second matching chat','meta':{'folder':scope['id']},'messages':[{'role':'user','content':'Quartz alloy has one separate finding.'}]})
+    assert crowded.status_code==other.status_code==201
+    candidates=related_context_candidates(current['id'],query='quartz alloy')
+    assert len(candidates)<=60
+    assert sum(candidate['chat_id']==crowded.json()['id'] for candidate in candidates)<=5
+    assert any(candidate['chat_id']==other.json()['id'] for candidate in candidates)
+
 def test_branch_and_duplicate(api):
     c=create(api);r=api.post(P+'/chats/'+c['id']+'/fork',json={'title':'Branch','through':1});assert r.status_code==201,r.text
     assert r.json()['id']!=c['id'] and len(r.json()['messages'])==1

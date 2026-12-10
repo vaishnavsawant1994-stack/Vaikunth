@@ -1082,8 +1082,10 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
         terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)[:12]
         if terms:
             match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
-            rows=c.execute(f'''SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,
-                    substr(m.content,1,900) AS content,r.payload AS record
+            rows=c.execute(f'''WITH matches AS (
+                SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,
+                    substr(m.content,1,900) AS content,r.payload AS record,
+                    bm25(chat_messages_fts) AS rank
                 FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
                 JOIN records r ON r.id=m.chat_id JOIN chat_meta cm ON cm.id=m.chat_id
                 WHERE chat_messages_fts MATCH ? AND m.chat_id<>?
@@ -1092,11 +1094,17 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
                     AND COALESCE(json_extract(cm.payload,'$.archived'),0)=0
                     AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0
                     AND json_extract(cm.payload,'$.{scope_key}')=?
-                ORDER BY bm25(chat_messages_fts),m.created DESC LIMIT 60''',
+            ), diversified AS (
+                SELECT *,ROW_NUMBER() OVER (PARTITION BY chat_id ORDER BY rank,created DESC) AS chat_rank
+                FROM matches
+            ) SELECT chat_id,message_id,ordinal,created,role,content,record FROM diversified
+                WHERE chat_rank<=5 ORDER BY rank,created DESC LIMIT 60''',
                 (match,ident,scope_id)).fetchall()
         # Fill any remaining candidate slots with the most recent messages in
         # the same authorized scope; never exceed the embedding request bound.
         seen={r['chat_id']+':'+r['message_id'] for r in rows}
+        per_chat={}
+        for row in rows:per_chat[row['chat_id']]=per_chat.get(row['chat_id'],0)+1
         recent=c.execute(f'''WITH eligible AS (
             SELECT r.id AS chat_id,r.payload AS record FROM records r JOIN chat_meta cm ON cm.id=r.id
             WHERE r.id<>? AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'
@@ -1112,8 +1120,8 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
         selected=list(rows)
         for row in recent:
             key=row['chat_id']+':'+row['message_id']
-            if key not in seen:
-                selected.append(row);seen.add(key)
+            if key not in seen and per_chat.get(row['chat_id'],0)<5:
+                selected.append(row);seen.add(key);per_chat[row['chat_id']]=per_chat.get(row['chat_id'],0)+1
                 if len(selected)>=60:break
         return [{'id':r['chat_id']+':'+r['message_id'],'chat_id':r['chat_id'],'title':sp.Record.model_validate_json(r['record']).title,
             'ordinal':r['ordinal'],'role':r['role'],'content':r['content'],'created':r['created']} for r in selected[:60]]
