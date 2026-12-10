@@ -463,10 +463,11 @@ def list_summary_versions(ident:str,request:Request):
     voice.guard(request)
     with store() as c:
         item=conversation(c,ident,include_messages=False)
+        latest_ordinal=c.execute('SELECT MAX(ordinal) FROM chat_messages WHERE chat_id=?',(ident,)).fetchone()[0]
         versions=[]
         for r in c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? ORDER BY created DESC LIMIT 50',(ident,)):
             source_ids=json.loads(r['source_message_ids']);fingerprint=summary_source_fingerprint(c,ident,source_ids)
-            outdated=not fingerprint or bool(r['source_fingerprint'] and fingerprint!=r['source_fingerprint'])
+            outdated=not fingerprint or bool(r['source_fingerprint'] and fingerprint!=r['source_fingerprint']) or (latest_ordinal is not None and r['source_last']<latest_ordinal)
             versions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'summary':r['summary'],'created':r['created'],'outdated':outdated})
         return {'revision':item['revision'],'current_summary':item['meta']['summary'],'versions':versions}
 

@@ -577,6 +577,19 @@ def test_schema_v4_summary_history_migrates_source_fingerprint(api):
     history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
     assert history[0]['id']==ident and history[0]['outdated'] is False
 
+def test_summary_history_becomes_outdated_when_new_messages_are_appended(api):
+    chat=create(api,'Summary coverage freshness')
+    analysis=chat_workspace.ChatAnalysis(title='Summary coverage',summary='Covers the first two messages.')
+    suggestion=chat_workspace.save_ai_suggestion(chat['id'],chat['revision'],'local:test',0,1,analysis)
+    accepted=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_summary':True})
+    assert accepted.status_code==200,accepted.text
+    history_path=P+f"/chats/{chat['id']}/summaries"
+    assert api.get(history_path).json()['versions'][0]['outdated'] is False
+    current=api.get(P+f"/chats/{chat['id']}").json()
+    appended=api.post(P+f"/chats/{chat['id']}/messages/append",json={'revision':accepted.json()['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),'meta':current['meta'],'messages':[{'role':'user','content':'A new message arrived after the generated summary.'}]})
+    assert appended.status_code==200,appended.text
+    assert api.get(history_path).json()['versions'][0]['outdated'] is True
+
 def test_ai_task_suggestion_requires_current_reviewable_revision(api):
     chat=create(api,'Task suggestion revision guard')
     analysis=chat_workspace.ChatAnalysis(title='Reviewed',summary='',task_suggestions=['Inspect the test fixture'])
