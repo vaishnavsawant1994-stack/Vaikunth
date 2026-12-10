@@ -1,6 +1,7 @@
 import json
 import io
 import zipfile
+from PIL import Image
 from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
@@ -85,6 +86,17 @@ def test_managed_presentation_and_spreadsheet_extract_text(c,name,media,parts,qu
 def test_managed_office_attachment_rejects_invalid_package(c):
     rejected=c.post('/api/setup/files',files={'file':('invalid.docx',b'PK\\x03\\x04not-a-package','application/vnd.openxmlformats-officedocument.wordprocessingml.document')})
     assert rejected.status_code==415
+
+def test_managed_image_uses_local_ocr_text_for_search(c,monkeypatch):
+    raw=io.BytesIO();Image.new('RGB',(4,3),'white').save(raw,format='PNG')
+    calls=[]
+    class Result: returncode=0; stdout=b'Vaikunth local OCR phrase\n'
+    monkeypatch.setattr(s.shutil,'which',lambda name:'tesseract.exe' if name=='tesseract' else None)
+    monkeypatch.setattr(s.subprocess,'run',lambda args,**kw:(calls.append((args,kw)) or Result()))
+    uploaded=c.post('/api/setup/files',files={'file':('ocr.png',raw.getvalue(),'image/png')})
+    assert uploaded.status_code==201 and calls and calls[0][1]['input']==raw.getvalue()
+    record=c.get('/api/setup/records',params={'module':'knowledge','query':'local OCR phrase'}).json()['records'][0]
+    assert record['id']==uploaded.json()['record_id'] and record['content']=='Vaikunth local OCR phrase'
 
 def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('backup-note.txt',b'Attachment backup sample','text/plain')});assert uploaded.status_code==201

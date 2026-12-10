@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import subprocess
 import uuid
 import zipfile
 import xml.etree.ElementTree as ET
@@ -22,6 +23,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 from fastapi.responses import FileResponse
+from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from backend import voice
 
@@ -45,6 +47,26 @@ ATTACHMENT_TYPES = {
 }
 MAX_ATTACHMENT_EXTRACTED = 50_000
 MAX_OFFICE_UNPACKED = 50_000_000
+MAX_ATTACHMENT_IMAGE_PIXELS = 20_000_000
+
+def extract_image_text(data):
+    """Use a local Tesseract install when available; never upload the image."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.width*image.height>MAX_ATTACHMENT_IMAGE_PIXELS:raise ValueError('Image exceeds the local OCR pixel limit.')
+            image.verify()
+    except (OSError,ValueError,Image.DecompressionBombError) as exc:
+        raise ValueError('Invalid or oversized image attachment.') from exc
+    executable=shutil.which('tesseract')
+    if not executable and os.name=='nt':
+        candidate=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Tesseract-OCR'/'tesseract.exe'
+        if candidate.is_file():executable=str(candidate)
+    if not executable:return ''
+    try:
+        result=subprocess.run([executable,'stdin','stdout','-l','eng','--psm','3'],input=data,capture_output=True,timeout=15,check=False)
+        if result.returncode!=0:return ''
+        return result.stdout.decode('utf-8','replace')[:MAX_ATTACHMENT_EXTRACTED].strip()
+    except (OSError,subprocess.TimeoutExpired):return ''
 
 def extract_office_text(ext, data):
     """Extract bounded plain text from inert OOXML parts; never execute macros."""
@@ -74,6 +96,9 @@ def valid_attachment_content(ext,data):
     check=signatures.get(ext)
     if check:
         if not check(data):return False
+        if ext in ('.png','.jpg','.jpeg','.webp','.gif'):
+            try:extract_image_text(data)
+            except ValueError:return False
         if ext in ('.docx','.xlsx','.pptx'):
             try:extract_office_text(ext,data)
             except ValueError:return False
@@ -344,7 +369,7 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
         with os.fdopen(fd,'wb') as out:out.write(data)
         created=True
         text_exts={'.txt','.md','.json','.csv','.py','.ts','.tsx','.js','.jsx','.rs','.css','.xml'}
-        extracted=data.decode('utf-8-sig')[:MAX_ATTACHMENT_EXTRACTED] if ext in text_exts else extract_office_text(ext,data) if ext in ('.docx','.xlsx','.pptx') else ''
+        extracted=data.decode('utf-8-sig')[:MAX_ATTACHMENT_EXTRACTED] if ext in text_exts else extract_office_text(ext,data) if ext in ('.docx','.xlsx','.pptx') else extract_image_text(data) if ext in ('.png','.jpg','.jpeg','.webp','.gif') else ''
         record_content=extracted.strip() or f'Local attachment · {media} · {len(data)} bytes · SHA-256 {digest}'
         record=Record(module='knowledge',kind='document',title=filename,content=record_content)
         with db() as c:
