@@ -143,6 +143,20 @@ class BatchImport(Strict):
         if sum(sum(len(m.content.encode('utf-8')) for m in chat.messages) for chat in v)>6_000_000:raise ValueError('Batch import exceeds the 6 MB message-content limit.')
         return v
 
+class FolderBundleItem(Strict):
+    id: str=Field(min_length=1,max_length=64)
+    folder: Folder
+
+class FolderTreeImport(Strict):
+    version: Literal[3]=3
+    folders: list[FolderBundleItem]=Field(min_length=1,max_length=1000)
+    chats: list[ImportChat]=Field(min_length=1,max_length=50)
+    @field_validator('chats')
+    @classmethod
+    def bounded_folder_bundle(cls,v):
+        if sum(sum(len(m.content.encode('utf-8')) for m in chat.messages) for chat in v)>6_000_000:raise ValueError('Folder export exceeds the 6 MB message-content limit.')
+        return v
+
 class BatchExport(Strict):
     chat_ids: list[str]=Field(min_length=1,max_length=50)
     format: Literal['json','md','txt','pdf']='json'
@@ -1313,14 +1327,63 @@ def preview_import(p:ImportChat,request:Request):
         warnings.append('Folder, project, task and linked-record relationships are not imported; the new chat will be local-only.')
     return {'valid':True,'title':p.title,'tags':p.tags,'message_count':len(p.messages),'text_characters':sum(len(m.content) for m in p.messages),'warnings':warnings,'creates_new_local_copy':True,'message_ids_will_be_remapped':True}
 
-def prepare_import(p:ImportChat):
+def prepare_import(p:ImportChat,folder_map:dict[str,str]|None=None):
     source_ids=[x.id for x in p.messages if x.id]
     if len(set(source_ids))!=len(source_ids):raise HTTPException(422,'Duplicate source message ID.')
     ids=[str(uuid.uuid4()) for _ in p.messages];mapping={x.id:ids[n] for n,x in enumerate(p.messages) if x.id}
     messages=[Message(id=ids[n],role=x.role,content=x.content,parent_id=mapping.get(x.parent_id,'') if x.parent_id else '',provider=x.provider,model=x.model) for n,x in enumerate(p.messages)]
     bookmark_ids=[mapping[x] for x in p.meta.bookmark_ids if x in mapping]
     bookmark_ids.extend(ids[n] for n in p.meta.bookmarks if 0<=n<len(ids))
-    return Save(title=p.title,tags=p.tags,messages=messages,meta=Meta(local_only=True,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids))))
+    mapped_folder=(folder_map or {}).get(p.meta.folder,'')
+    return Save(title=p.title,tags=p.tags,messages=messages,meta=Meta(local_only=True,folder=mapped_folder,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids))))
+
+def validate_folder_tree_import(p:FolderTreeImport):
+    folders={}
+    for item in p.folders:
+        try:ident=str(uuid.UUID(item.id))
+        except ValueError:raise HTTPException(422,'Folder bundle contains an invalid folder ID.')
+        if ident in folders:raise HTTPException(422,'Folder bundle contains duplicate folder IDs.')
+        folders[ident]=item.folder
+    for ident,item in folders.items():
+        if item.parent and item.parent not in folders:raise HTTPException(422,'Folder bundle has a parent reference outside its folder tree.')
+    depths={}
+    for ident in folders:
+        seen=set();current=ident;depth=0
+        while current:
+            if current in seen:raise HTTPException(422,'Folder bundle contains a cycle.')
+            seen.add(current);depth+=1
+            if depth>32:raise HTTPException(422,'Folder bundle exceeds the maximum nesting depth.')
+            current=folders[current].parent
+        depths[ident]=depth
+    warnings=[]
+    for number,item in enumerate(p.chats,1):
+        source_ids=[message.id for message in item.messages if message.id]
+        if len(set(source_ids))!=len(source_ids):raise HTTPException(422,f'Chat {number} contains duplicate message IDs.')
+        if item.meta.folder and item.meta.folder not in folders:raise HTTPException(422,f'Chat {number} references a folder outside the exported tree.')
+        if item.meta.project or item.meta.task or item.meta.linked_files or item.meta.linked_memories:
+            warnings.append(f'{item.title}: project, task and linked-record relationships are omitted; imported chats remain local-only.')
+    return folders,depths,warnings
+
+@router.post('/import/folder-tree/preview')
+def preview_folder_tree_import(p:FolderTreeImport,request:Request):
+    voice.guard(request)
+    folders,_,warnings=validate_folder_tree_import(p)
+    return {'valid':True,'folder_count':len(folders),'chat_count':len(p.chats),'message_count':sum(len(chat.messages) for chat in p.chats),'titles':[chat.title for chat in p.chats],'folder_names':[folders[item.id].name for item in p.folders],'warnings':warnings,'creates_new_folder_tree_and_local_copies':True,'message_ids_will_be_remapped':True}
+
+@router.post('/import/folder-tree',status_code=201)
+def import_folder_tree(p:FolderTreeImport,request:Request):
+    preview_folder_tree_import(p,request)
+    folders,depths,_=validate_folder_tree_import(p)
+    results=[];mapping={ident:str(uuid.uuid4()) for ident in folders}
+    with store(True) as c:
+        for source_id in sorted(folders,key=lambda ident:(depths[ident],ident)):
+            item=folders[source_id]
+            imported=item.model_copy(update={'parent':mapping[item.parent] if item.parent else ''})
+            c.execute('INSERT INTO chat_folders VALUES (?,?)',(mapping[source_id],imported.model_dump_json()))
+        for item in p.chats:
+            saved=save(c,prepare_import(item,mapping))
+            results.append({'id':saved['id'],'title':saved['title'],'message_count':len(saved['messages']),'folder':saved['meta']['folder']})
+    return {'imported':len(results),'folders_imported':len(mapping),'chats':results}
 
 @router.post('/import/batch/preview')
 def preview_batch_import(p:BatchImport,request:Request):
@@ -1414,6 +1477,7 @@ def export_chats(p:BatchExport,request:Request):
 def export_chat_scope(p:ScopeExport,request:Request):
     """Export a bounded folder tree or the chats linked to a project/task."""
     voice.guard(request)
+    folder_bundle=None
     if p.scope=='folder':
         try: root=str(uuid.UUID(p.scope_id))
         except ValueError: raise HTTPException(422,'Invalid folder ID.')
@@ -1428,6 +1492,13 @@ def export_chat_scope(p:ScopeExport,request:Request):
                 parent=pending.pop()
                 children=[ident for ident in children_by_parent.get(parent,[]) if ident not in included]
                 included.update(children);pending.extend(children)
+            depths={}
+            for ident in included:
+                depth=0;current=ident;seen=set()
+                while current and current in included and current not in seen:
+                    seen.add(current);depth+=1;current=folders[current].parent
+                depths[ident]=depth
+            folder_bundle=[{'id':ident,'folder':folders[ident].model_copy(update={'parent':''}) .model_dump(mode='json') if ident==root else folders[ident].model_dump(mode='json')} for ident in sorted(included,key=lambda value:(depths[value],value))]
             rows=c.execute("SELECT r.id,r.updated,cm.payload FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' ORDER BY r.updated DESC,r.id").fetchall()
             ids=[row['id'] for row in rows if (Meta.model_validate_json(row['payload']).folder in included)]
     else:
@@ -1444,7 +1515,13 @@ def export_chat_scope(p:ScopeExport,request:Request):
         raise HTTPException(404,'No conversations match this export scope.')
     if len(ids)>50:
         raise HTTPException(413,'Scoped export is limited to 50 conversations; select a smaller folder or scope.')
-    return export_chats(BatchExport(chat_ids=ids,format=p.format),request)
+    response=export_chats(BatchExport(chat_ids=ids,format=p.format),request)
+    if folder_bundle is not None and p.format=='json':
+        payload=json.loads(response.body);payload['version']=3;payload['folders']=folder_bundle
+        raw=json.dumps(payload,ensure_ascii=False,indent=2).encode('utf-8')
+        if len(raw)>8_000_000:raise HTTPException(413,'Folder export exceeds the 8 MB limit.')
+        return Response(raw,media_type='application/json',headers={'Content-Disposition':'attachment; filename="vaikunth-chats.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+    return response
 
 def render_message_pdf(title,message):
     from reportlab.lib.pagesizes import letter

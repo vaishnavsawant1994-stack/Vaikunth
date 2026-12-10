@@ -91,7 +91,21 @@ def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(a
     create(api,'Root chat',{'folder':root['id']});create(api,'Nested chat',{'folder':child['id']});create(api,'Outside chat',{'folder':other['id']})
     response=api.post(P+'/export/scope',json={'scope':'folder','scope_id':root['id'],'format':'json'})
     assert response.status_code==200,response.text
-    assert {item['title'] for item in response.json()['chats']}=={'Root chat','Nested chat'}
+    bundle=response.json()
+    assert bundle['version']==3 and {item['title'] for item in bundle['chats']}=={'Root chat','Nested chat'}
+    preview=api.post(P+'/import/folder-tree/preview',json=bundle)
+    assert preview.status_code==200,preview.text
+    assert preview.json()['folder_count']==2 and preview.json()['chat_count']==2 and preview.json()['message_count']==4
+    cyclic=json.loads(json.dumps(bundle));cyclic['folders'][0]['folder']['parent']=cyclic['folders'][1]['id']
+    assert api.post(P+'/import/folder-tree/preview',json=cyclic).status_code==422
+    assert len(api.get(P+'/library').json()['folders'])==3
+    imported=api.post(P+'/import/folder-tree',json=bundle)
+    assert imported.status_code==201,imported.text
+    folders={item['name']:item for item in api.get(P+'/library').json()['folders']}
+    assert folders['Export root']['id']!=root['id'] and folders['Nested export']['parent']==folders['Export root']['id']
+    imported_chats=[api.get(P+'/chats/'+item['id']).json() for item in imported.json()['chats']]
+    assert {item['title'] for item in imported_chats}=={'Root chat','Nested chat'}
+    assert {item['meta']['folder'] for item in imported_chats}=={folders['Export root']['id'],folders['Nested export']['id']}
     invalid=api.post(P+'/export/scope',json={'scope':'folder','scope_id':str(uuid.uuid4()),'format':'json'})
     assert invalid.status_code==404
 
