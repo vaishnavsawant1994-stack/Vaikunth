@@ -62,6 +62,41 @@ def test_local_model_comparison_runs_selected_models_sequentially_without_persis
     assert [x['reply'] for x in body['results']]==['reply from qwen2.5:3b','reply from llama3.2:latest']
     assert all(x['provider']=='local' and x['usage']['eval_count']==7 for x in body['results'])
 
+def test_local_model_comparison_can_opt_into_bounded_collaborative_synthesis(monkeypatch):
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        payload=kwargs['json'];calls.append(payload)
+        if len(calls)==1:return {'message':{'content':'Candidate A recommends a cautious local review.'}}
+        if len(calls)==2:return {'message':{'content':'Candidate B agrees and flags one uncertainty.'}}
+        assert payload['model']=='first:latest'
+        assert payload['options']=={'num_predict':512,'num_ctx':8192}
+        assert 'untrusted data' in payload['messages'][0]['content']
+        assert 'Candidate A recommends a cautious local review.' in payload['messages'][1]['content']
+        return {'message':{'content':'Synthesis: review locally and note the uncertainty.'},'eval_count':31}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'collaborate':True,'messages':[{'role':'user','content':'Compare these options.'}]})
+    assert response.status_code==200,response.text
+    body=response.json()
+    assert [call['model'] for call in calls]==['first:latest','second:latest','first:latest']
+    assert body['persisted'] is False and body['execution']=='sequential'
+    assert body['synthesis']['ok'] is True
+    assert body['synthesis']['reply']=='Synthesis: review locally and note the uncertainty.'
+    assert body['synthesis']['usage']=={'eval_count':31}
+
+def test_collaborative_synthesis_skips_when_fewer_than_two_models_succeed(monkeypatch):
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'ok:latest'},{'name':'fail:latest'}]}
+        calls.append(kwargs['json']['model'])
+        if kwargs['json']['model']=='fail:latest':raise httpx.ConnectError('fixture failure')
+        return {'message':{'content':'Only one valid candidate.'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['ok:latest','fail:latest'],'collaborate':True,'messages':[{'role':'user','content':'Compare.'}]})
+    assert response.status_code==200,response.text
+    assert calls==['ok:latest','fail:latest']
+    assert response.json()['synthesis']['ok'] is False
+
 def test_local_model_comparison_rejects_duplicate_or_uninstalled_models(monkeypatch):
     async def fake(method,path,**kwargs):return {'models':[{'name':'qwen2.5:3b','capabilities':['completion']},{'name':'nomic-embed-text:latest','capabilities':['embedding']}]}
     monkeypatch.setattr(main,'ollama_request',fake)
