@@ -349,10 +349,11 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert listed['task_actions']==[{'index':0,'record_id':task.json()['task']['id'],'title':'Measure 10k search latency.'}]
     decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False,'apply_folder':True})
     assert decision.status_code==200,decision.text
+    assert decision.json()['summary_applied'] is True
     saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags'] and saved['meta']['folder']==target_folder['id']
     assert api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]['summary_applied'] is True
     retry=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision']})
-    assert retry.status_code==200 and retry.json()['status']=='accepted'
+    assert retry.status_code==200 and retry.json()['status']=='accepted' and retry.json()['summary_applied'] is True
     password='analysis-backup-review';backup=api.post('/api/setup/backup/export',json={'password':password})
     assert backup.status_code==200,backup.text
     snapshot=sp.decrypt(backup.json()['envelope'],password)

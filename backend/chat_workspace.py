@@ -413,13 +413,13 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         if not row:raise HTTPException(404,'AI suggestion not found.')
         item=conversation(c,row['chat_id'],include_messages=False)
         if row['status']!='pending':
-            if row['status']==('accepted' if p.action=='accept' else 'dismissed'):return {'status':row['status'],'revision':item['revision']}
+            if row['status']==('accepted' if p.action=='accept' else 'dismissed'):return {'status':row['status'],'revision':item['revision'],'summary_applied':bool(row['summary_applied'])}
             raise HTTPException(409,'This suggestion already has a different decision.')
         if item['revision']!=p.revision or row['revision']!=p.revision:raise HTTPException(409,'Conversation changed after this analysis. Generate a fresh suggestion before applying it.')
         now=sp.now()
         if p.action=='dismiss':
             c.execute("UPDATE chat_ai_suggestions SET status='dismissed' WHERE id=?",(suggestion_id,))
-            return {'status':'dismissed','revision':item['revision']}
+            return {'status':'dismissed','revision':item['revision'],'summary_applied':False}
         analysis=ChatAnalysis.model_validate_json(row['payload']);title=analysis.title if p.apply_title else item['title'];tags=', '.join(analysis.tags)[:200] if p.apply_tags else item['tags'];m=Meta.model_validate(item['meta'])
         if p.apply_folder:
             if not analysis.folder_suggestion.strip():raise HTTPException(422,'This suggestion has no folder to apply.')
@@ -431,7 +431,7 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         record=sp.Record(module='memory',kind='conversation',title=title,content='[]',tags=tags,status='archived' if m.archived else 'active')
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),now,row['chat_id']))
         set_meta(c,row['chat_id'],m);c.execute("UPDATE chat_ai_suggestions SET status='accepted',summary_applied=? WHERE id=?",(int(p.apply_summary),suggestion_id));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
-        return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json')}
+        return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json'),'summary_applied':bool(p.apply_summary)}
 
 def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_message_id='',request_input=''):
     with store(True) as c:
