@@ -1115,17 +1115,23 @@ def context_preview(ident:str,request:Request,query:str=''):
 
 def backup_snapshot(c):
     ensure_tables(c)
+    from backend import chat_agents
+    chat_agents.ensure_tables(c)
     messages={}
     for r in c.execute('SELECT * FROM chat_messages ORDER BY chat_id,ordinal'):
         messages.setdefault(r['chat_id'],[]).append({'id':r['message_id'],'created':r['created'],'role':r['role'],'content':r['content'],'parent_id':r['parent_id'],'provider':r['provider'],'model':r['model']})
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')}}
+    agent_runs={}
+    for run in c.execute('SELECT * FROM chat_agent_runs'):
+        agent_runs[run['run_id']]={k:run[k] for k in ('chat_id','request_id','revision','model','summary','status','created','updated')}
+        agent_runs[run['run_id']]['steps']=[{k:step[k] for k in ('step_index','tool','arguments','status','record_id','created','updated')} for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index',(run['run_id'],))]
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'agent_runs':agent_runs}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
     from pydantic import ValidationError
     ensure_tables(c)
     try:
-        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','meta','versions','collections','messages','ai_suggestions','ai_task_actions'}:raise ValueError()
+        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','meta','versions','collections','messages','ai_suggestions','ai_task_actions','agent_runs'}:raise ValueError()
         fs={str(uuid.UUID(k)):Folder.model_validate(v) for k,v in snapshot['folders'].items()}
         ms={str(uuid.UUID(k)):Meta.model_validate(v) for k,v in snapshot['meta'].items()}
         cs={str(uuid.UUID(k)):Collection.model_validate(v) for k,v in snapshot.get('collections',{}).items()}
@@ -1157,6 +1163,27 @@ def restore_snapshot(c,snapshot,validated,confirm):
             sid=str(uuid.UUID(v['suggestion_id']));record_id=str(uuid.UUID(v['record_id']));index=v['task_index'];created=str(v['created'])
             if not isinstance(index,int) or index<0 or index>=12 or len(created)>64 or key!=f'{sid}:{index}':raise ValueError()
             task_actions[key]={'suggestion_id':sid,'task_index':index,'record_id':record_id,'created':created}
+        from backend import chat_agents
+        chat_agents.ensure_tables(c)
+        agent_runs={}
+        agent_request_ids=set()
+        raw_runs=snapshot.get('agent_runs',{})
+        if not isinstance(raw_runs,dict) or len(raw_runs)>1000:raise ValueError()
+        for key,value in raw_runs.items():
+            run_id=str(uuid.UUID(key));chat_id=str(uuid.UUID(value['chat_id']));request_id=str(uuid.UUID(value['request_id']))
+            revision=str(value['revision']);model=str(value['model']);summary=str(value['summary']);status=value['status'];created=str(value['created']);updated=str(value['updated']);raw_steps=value['steps']
+            if request_id in agent_request_ids or chat_id not in rec or rec[chat_id].kind!='conversation' or chat_id not in ms or ms[chat_id].mode!='agent' or not ms[chat_id].local_only or len(revision)>64 or len(model)>200 or not summary.strip() or len(summary)>2000 or len(created)>64 or len(updated)>64 or status not in ('awaiting_approval','completed','cancelled') or not isinstance(raw_steps,list) or not 1<=len(raw_steps)<=5:raise ValueError()
+            agent_request_ids.add(request_id)
+            steps=[]
+            for index,step in enumerate(raw_steps):
+                if step['step_index']!=index or step['tool']!='create_workspace_task' or step['status'] not in ('awaiting_approval','completed','cancelled'):raise ValueError()
+                args=chat_agents.ProposedTask.model_validate_json(step['arguments']);record_id=str(uuid.UUID(step['record_id'])) if step['record_id'] else None
+                if (step['status']=='completed')!=(record_id is not None) or len(str(step['created']))>64 or len(str(step['updated']))>64:raise ValueError()
+                if record_id and (record_id not in rec or rec[record_id].module!='workspace' or rec[record_id].kind!='task'):raise ValueError()
+                steps.append({'step_index':index,'tool':step['tool'],'arguments':args.model_dump_json(),'status':step['status'],'record_id':record_id,'created':str(step['created']),'updated':str(step['updated'])})
+            statuses=[step['status'] for step in steps]
+            if (status=='completed' and any(x!='completed' for x in statuses)) or (status=='cancelled' and ('awaiting_approval' in statuses or 'cancelled' not in statuses)) or (status=='awaiting_approval' and 'awaiting_approval' not in statuses):raise ValueError()
+            agent_runs[run_id]={'chat_id':chat_id,'request_id':request_id,'revision':revision,'model':model,'summary':summary,'status':status,'created':created,'updated':updated,'steps':steps}
         from collections import Counter
         if any(n>20 for n in Counter(v['chat_id'] for v in versions.values()).values()):raise ValueError()
         for k,f in fs.items():
@@ -1196,6 +1223,10 @@ def restore_snapshot(c,snapshot,validated,confirm):
         task_exists=bool(task and task.module=='workspace' and task.kind=='task') or bool(not task and c.execute('SELECT 1 FROM records WHERE id=? AND module=\'workspace\' AND json_extract(payload,\'$.kind\')=\'task\'',(action['record_id'],)).fetchone())
         if action['suggestion_id'] not in available_suggestions or action['task_index']>=len(suggestion_tasks) or not task_exists:raise HTTPException(422,'Backup contains invalid AI task action links.')
     if any(k in existing['ai_task_actions'] and existing['ai_task_actions'][k]!=v for k,v in task_actions.items()):raise HTTPException(409,'Backup conflicts with AI task action history.')
+    for run_id,value in agent_runs.items():
+        old=c.execute('SELECT run_id,request_id FROM chat_agent_runs WHERE run_id=? OR request_id=?',(run_id,value['request_id'])).fetchone()
+        if old and old['run_id']!=run_id:raise HTTPException(409,'Backup conflicts with an existing supervised agent request ID.')
+        if old and existing.get('agent_runs',{}).get(run_id)!=value:raise HTTPException(409,'Backup conflicts with existing supervised agent history.')
     if any(n>20 for n in Counter(v['chat_id'] for v in {**existing['versions'],**versions}.values()).values()):raise HTTPException(409,'Restore exceeds version limit.')
     for chat_id,items in message_map.items():
         current=existing['messages'].get(chat_id)
@@ -1211,13 +1242,17 @@ def restore_snapshot(c,snapshot,validated,confirm):
             if k not in existing['ai_suggestions']:c.execute('INSERT INTO chat_ai_suggestions VALUES (?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['payload'],ensure_ascii=False),v['status'],v['created']))
         for k,v in task_actions.items():
             if k not in existing['ai_task_actions']:c.execute('INSERT INTO chat_ai_task_actions VALUES (?,?,?,?)',(v['suggestion_id'],v['task_index'],v['record_id'],v['created']))
+        for run_id,value in agent_runs.items():
+            if run_id not in existing.get('agent_runs',{}):
+                c.execute('INSERT INTO chat_agent_runs VALUES (?,?,?,?,?,?,?,?,?)',(run_id,value['chat_id'],value['request_id'],value['revision'],value['model'],value['summary'],value['status'],value['created'],value['updated']))
+                c.executemany('INSERT INTO chat_agent_steps VALUES (?,?,?,?,?,?,?,?)',[(run_id,step['step_index'],step['tool'],step['arguments'],step['status'],step['record_id'],step['created'],step['updated']) for step in value['steps']])
         for chat_id,items in message_map.items():
             if chat_id not in existing['messages']:
                 c.executemany('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',[(chat_id,m.id,i,m.role,m.content,m.created,m.parent_id,m.provider,m.model) for i,m in enumerate(items)])
                 record=rec[chat_id]
                 placeholder=sp.Record(module='memory',kind='conversation',title=record.title,content='[]',tags=record.tags,status=record.status)
                 c.execute('UPDATE records SET payload=? WHERE id=?',(placeholder.model_dump_json(),chat_id))
-    return {'new_folders':sum(k not in existing['folders'] for k in fs),'new_chat_links':sum(k not in existing['meta'] for k in ms),'new_chat_versions':sum(k not in existing['versions'] for k in versions),'new_collections':sum(k not in existing['collections'] for k in cs),'new_ai_suggestions':sum(k not in existing['ai_suggestions'] for k in suggestions),'new_ai_task_actions':sum(k not in existing['ai_task_actions'] for k in task_actions)}
+    return {'new_folders':sum(k not in existing['folders'] for k in fs),'new_chat_links':sum(k not in existing['meta'] for k in ms),'new_chat_versions':sum(k not in existing['versions'] for k in versions),'new_collections':sum(k not in existing['collections'] for k in cs),'new_ai_suggestions':sum(k not in existing['ai_suggestions'] for k in suggestions),'new_ai_task_actions':sum(k not in existing['ai_task_actions'] for k in task_actions),'new_agent_runs':sum(k not in existing.get('agent_runs',{}) for k in agent_runs)}
 
 def unlink_workspace_record(c,ident):
     ensure_tables(c)

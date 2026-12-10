@@ -123,3 +123,31 @@ def test_agent_plan_rejects_stale_revision_and_cancel_blocks_unapproved_steps(ap
     with sp.db() as c:
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
 
+
+def test_agent_plan_and_approved_task_survive_encrypted_backup_restore(api, monkeypatch, tmp_path):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'A synthetic task for backup acceptance.',
+        'tasks': [{'title': 'Verify backup continuity', 'description': 'Restore the supervised plan and linked task.'}],
+    }])
+    chat = saved(api)
+    run = plan(api, chat).json()
+    approved = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': chat['revision']})
+    assert approved.status_code == 200, approved.text
+
+    password = 'synthetic-agent-backup-passphrase'
+    exported = api.post('/api/setup/backup/export', json={'password': password})
+    assert exported.status_code == 200, exported.text
+    envelope = exported.json()['envelope']
+    assert 'Verify backup continuity' not in envelope
+
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'restored-data')
+    payload = {'password': password, 'envelope': envelope, 'confirm': False}
+    preview = api.post('/api/setup/backup/restore', json=payload)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()['new_agent_runs'] == 1
+    assert api.post('/api/setup/backup/restore', json={**payload, 'confirm': True}).status_code == 200
+    restored = api.get(P + f"/agent-runs/{run['run_id']}")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()['status'] == 'completed'
+    assert restored.json()['steps'][0]['result']['task']['title'] == 'Verify backup continuity'
+
