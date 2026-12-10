@@ -148,7 +148,7 @@ def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
     monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
     recovered=api.get(P+f'/chats/{ident}');assert recovered.status_code==200
     assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
-    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==3
+    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==4
 
 def test_operational_v1_backup_restore_then_migration_retry_in_disposable_database(api,tmp_path,monkeypatch):
     ident=str(uuid.uuid4());messages=[{'role':'user','content':'pre-migration prompt'},{'role':'assistant','content':'pre-migration reply'}]
@@ -345,26 +345,47 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert task.json()['created'] and task.json()['task']['module']=='workspace' and task.json()['task']['kind']=='task'
     duplicate=api.post(action_path,json={'revision':chat['revision']});assert duplicate.status_code==201 and not duplicate.json()['created'] and duplicate.json()['task']['id']==task.json()['task']['id']
     listed=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
+    assert listed['summary_applied'] is False
     assert listed['task_actions']==[{'index':0,'record_id':task.json()['task']['id'],'title':'Measure 10k search latency.'}]
     decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False,'apply_folder':True})
     assert decision.status_code==200,decision.text
     saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags'] and saved['meta']['folder']==target_folder['id']
+    assert api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]['summary_applied'] is True
     retry=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision']})
     assert retry.status_code==200 and retry.json()['status']=='accepted'
     password='analysis-backup-review';backup=api.post('/api/setup/backup/export',json={'password':password})
     assert backup.status_code==200,backup.text
     snapshot=sp.decrypt(backup.json()['envelope'],password)
     assert snapshot['chat_workspace']['ai_suggestions'][suggestion['id']]['payload']['summary']==response_json['summary']
+    assert snapshot['chat_workspace']['ai_suggestions'][suggestion['id']]['summary_applied'] is True
     assert snapshot['chat_workspace']['ai_task_actions'][suggestion['id']+':0']['record_id']==task.json()['task']['id']
     monkeypatch.setattr(sp,'ROOT',tmp_path/'analysis-restore')
     restored=TestClient(main.app)
     payload={'password':password,'envelope':backup.json()['envelope'],'confirm':True}
     result=restored.post('/api/setup/backup/restore',json=payload);assert result.status_code==200,result.text
     suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
-    assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted'
+    assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted' and suggestions[0]['summary_applied'] is True
     assert suggestions[0]['task_actions'][0]['record_id']==task.json()['task']['id']
     restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
     assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'
+
+def test_schema_v3_suggestion_migration_preserves_summary_provenance(api):
+    chat=create(api,'Schema v3 AI summary')
+    analysis=chat_workspace.ChatAnalysis(title='Reviewed title',summary='A persisted generated summary.')
+    suggestion=chat_workspace.save_ai_suggestion(chat['id'],chat['revision'],'local:3b',0,1,analysis)
+    with sp.db() as c:
+        row=c.execute('SELECT * FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()
+        c.execute('DROP TABLE chat_ai_task_actions')
+        c.execute('DROP TABLE chat_ai_suggestions')
+        c.execute('UPDATE chat_schema SET version=3 WHERE id=1')
+        c.execute("CREATE TABLE chat_ai_suggestions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','accepted','dismissed')), created TEXT NOT NULL)")
+        c.execute('INSERT INTO chat_ai_suggestions VALUES (?,?,?,?,?,?,?,?,?)',tuple(row[key] for key in ('id','chat_id','revision','model','source_first','source_last','payload','status','created')))
+        chat_workspace.ensure_tables(c)
+        migrated=c.execute('SELECT summary_applied FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()
+        assert migrated['summary_applied']==0
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==4
+    listed=api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']
+    assert listed[0]['id']==suggestion['id'] and listed[0]['summary_applied'] is False
 
 def test_ai_task_suggestion_requires_current_reviewable_revision(api):
     chat=create(api,'Task suggestion revision guard')

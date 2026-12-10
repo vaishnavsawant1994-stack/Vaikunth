@@ -275,7 +275,9 @@ def ensure_tables(c):
     for name,declaration in (('user_message_id',"TEXT NOT NULL DEFAULT ''"),('request_input',"TEXT NOT NULL DEFAULT ''"),('base_revision',"TEXT NOT NULL DEFAULT ''")):
         if name not in request_columns:c.execute(f'ALTER TABLE chat_inference_requests ADD COLUMN {name} {declaration}')
     c.execute('CREATE INDEX IF NOT EXISTS chat_inference_chat_idx ON chat_inference_requests(chat_id,created)')
-    c.execute('CREATE TABLE IF NOT EXISTS chat_ai_suggestions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'pending\',\'accepted\',\'dismissed\')), created TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_ai_suggestions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'pending\',\'accepted\',\'dismissed\')), created TEXT NOT NULL, summary_applied INTEGER NOT NULL DEFAULT 0 CHECK(summary_applied IN (0,1)))')
+    suggestion_columns={r[1] for r in c.execute('PRAGMA table_info(chat_ai_suggestions)')}
+    if 'summary_applied' not in suggestion_columns:c.execute('ALTER TABLE chat_ai_suggestions ADD COLUMN summary_applied INTEGER NOT NULL DEFAULT 0 CHECK(summary_applied IN (0,1))')
     c.execute('CREATE INDEX IF NOT EXISTS chat_ai_suggestions_chat_idx ON chat_ai_suggestions(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_ai_task_actions(suggestion_id TEXT NOT NULL REFERENCES chat_ai_suggestions(id) ON DELETE CASCADE, task_index INTEGER NOT NULL, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, PRIMARY KEY(suggestion_id,task_index))')
     c.execute('CREATE TABLE IF NOT EXISTS chat_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, payload TEXT NOT NULL)')
@@ -321,6 +323,10 @@ def ensure_tables(c):
     if version<3:
         # v3 persists reviewable AI analysis suggestions and includes them in encrypted backup snapshots.
         c.execute('UPDATE chat_schema SET version=3 WHERE id=1')
+        version=3
+    if version<4:
+        # v4 records whether the reviewed generated summary was actually applied.
+        c.execute('UPDATE chat_schema SET version=4 WHERE id=1')
 
 @contextmanager
 def store(write=False):
@@ -351,8 +357,8 @@ def save_ai_suggestion(chat_id,revision,model,source_first,source_last,analysis)
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before analyzing it.')
         if item['revision']!=revision:raise HTTPException(409,'Conversation changed; reload before accepting AI analysis.')
         ident=str(uuid.uuid4());created=sp.now();payload=analysis.model_dump(mode='json')
-        c.execute('INSERT INTO chat_ai_suggestions VALUES (?,?,?,?,?,?,?,?,?)',(ident,chat_id,revision,model,source_first,source_last,json.dumps(payload,ensure_ascii=False),'pending',created))
-        return {'id':ident,'chat_id':chat_id,'revision':revision,'model':model,'source_first':source_first,'source_last':source_last,'analysis':payload,'status':'pending','created':created}
+        c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,0)',(ident,chat_id,revision,model,source_first,source_last,json.dumps(payload,ensure_ascii=False),'pending',created))
+        return {'id':ident,'chat_id':chat_id,'revision':revision,'model':model,'source_first':source_first,'source_last':source_last,'analysis':payload,'status':'pending','created':created,'summary_applied':False}
 
 @router.get('/chats/{ident}/analysis')
 def list_ai_suggestions(ident:str,request:Request):
@@ -365,7 +371,7 @@ def list_ai_suggestions(ident:str,request:Request):
             for action in c.execute('SELECT a.task_index,a.record_id FROM chat_ai_task_actions a WHERE a.suggestion_id=? ORDER BY a.task_index',(r['id'],)):
                 task_record=sp.unpack(c.execute('SELECT * FROM records WHERE id=?',(action['record_id'],)).fetchone())
                 actions.append({'index':action['task_index'],'record_id':action['record_id'],'title':task_record['title']})
-            suggestions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'analysis':json.loads(r['payload']),'status':r['status'],'created':r['created'],'task_actions':actions})
+            suggestions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'analysis':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied']),'task_actions':actions})
         return {'revision':item['revision'],'suggestions':suggestions}
 
 @router.post('/analysis/{suggestion_id}/tasks/{task_index}',status_code=201)
@@ -424,7 +430,7 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         validate_links(c,m)
         record=sp.Record(module='memory',kind='conversation',title=title,content='[]',tags=tags,status='archived' if m.archived else 'active')
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),now,row['chat_id']))
-        set_meta(c,row['chat_id'],m);c.execute("UPDATE chat_ai_suggestions SET status='accepted' WHERE id=?",(suggestion_id,));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
+        set_meta(c,row['chat_id'],m);c.execute("UPDATE chat_ai_suggestions SET status='accepted',summary_applied=? WHERE id=?",(int(p.apply_summary),suggestion_id));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
         return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json')}
 
 def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_message_id='',request_input=''):
@@ -1146,7 +1152,7 @@ def backup_snapshot(c):
         step_statuses=[step['status'] for step in agent_runs[run['run_id']]['steps']]
         if run['status']=='awaiting_approval' and 'failed' in step_statuses and 'awaiting_approval' not in step_statuses:
             agent_runs[run['run_id']]['status']='failed'
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'agent_runs':agent_runs}
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'agent_runs':agent_runs}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
@@ -1178,7 +1184,9 @@ def restore_snapshot(c,snapshot,validated,confirm):
         for k,v in snapshot.get('ai_suggestions',{}).items():
             ident=str(uuid.UUID(k));chat_id=str(uuid.UUID(v['chat_id']));status=v['status'];model=str(v['model']);revision=str(v['revision']);created=str(v['created']);first=v['source_first'];last=v['source_last']
             if chat_id not in rec or rec[chat_id].kind!='conversation' or status not in ('pending','accepted','dismissed') or len(model)>200 or len(revision)>64 or len(created)>64 or not isinstance(first,int) or not isinstance(last,int) or first<0 or last<first or last>10000:raise ValueError()
-            suggestions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'payload':ChatAnalysis.model_validate(v['payload']).model_dump(mode='json'),'status':status,'created':created}
+            summary_applied=v.get('summary_applied',False)
+            if not isinstance(summary_applied,bool) or summary_applied and (status!='accepted' or not ChatAnalysis.model_validate(v['payload']).summary):raise ValueError()
+            suggestions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'payload':ChatAnalysis.model_validate(v['payload']).model_dump(mode='json'),'status':status,'created':created,'summary_applied':summary_applied}
         task_actions={}
         # Action links are validated after combining snapshot and current records below.
         for key,v in snapshot.get('ai_task_actions',{}).items():
@@ -1262,7 +1270,7 @@ def restore_snapshot(c,snapshot,validated,confirm):
         for k,v in versions.items():
             if k not in existing['versions']:c.execute('INSERT INTO chat_versions VALUES (?,?,?,?)',(k,v['chat_id'],v['created'],json.dumps(v['payload'],ensure_ascii=False)))
         for k,v in suggestions.items():
-            if k not in existing['ai_suggestions']:c.execute('INSERT INTO chat_ai_suggestions VALUES (?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['payload'],ensure_ascii=False),v['status'],v['created']))
+            if k not in existing['ai_suggestions']:c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['payload'],ensure_ascii=False),v['status'],v['created'],int(v['summary_applied'])))
         for k,v in task_actions.items():
             if k not in existing['ai_task_actions']:c.execute('INSERT INTO chat_ai_task_actions VALUES (?,?,?,?)',(v['suggestion_id'],v['task_index'],v['record_id'],v['created']))
         for run_id,value in agent_runs.items():
