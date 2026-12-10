@@ -35,6 +35,7 @@ class Rect(BaseModel):
 class Options(BaseModel):
     prompt:str=Field(default='Describe what is visible.',min_length=1,max_length=6000)
     mode:Literal['analyze','ocr','preview']='analyze'
+    local_only_request:bool=False
     cloud_consent:bool=False
     expected_provider:str|None=None
     expected_model:str|None=None
@@ -227,6 +228,7 @@ def analyze(request:Request,file:UploadFile=File(...),options:str=Form('{}')):
         opt=Options.model_validate_json(options)
     except ValueError: raise HTTPException(422,'Invalid vision options.')
     p=preferences()
+    if opt.local_only_request and opt.mode=='analyze' and p.provider!='local': raise HTTPException(403,'Protected chat visual analysis requires the selected local vision model.')
     if opt.mode=='analyze' and p.provider!='local' and (p.local_only or not opt.cloud_consent): raise HTTPException(403,'Cloud image processing requires explicit consent for this request.')
     if opt.mode=='analyze' and (opt.expected_provider is not None or opt.expected_model is not None) and (opt.expected_provider!=p.provider or opt.expected_model!=p.model):raise HTTPException(409,'Vision model changed; refresh the configuration and consent again.')
     if opt.mode=='analyze' and p.provider!='local' and (opt.expected_provider!=p.provider or opt.expected_model!=p.model):raise HTTPException(403,'Cloud consent must identify the selected provider and model.')

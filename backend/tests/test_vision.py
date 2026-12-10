@@ -72,7 +72,13 @@ def test_local_model_request(client,monkeypatch):
         if r.url.path.endswith('/show'):return httpx.Response(200,json={'capabilities':['completion','vision']})
         assert body['messages'][1]['content']=='Read this';assert base64.b64decode(body['messages'][1]['images'][0]).startswith(b'\xff\xd8');assert 'untrusted' in body['messages'][0]['content']
         return httpx.Response(200,json={'message':{'content':'Mock model reply'}})
-    patch_http(monkeypatch,handler);r=call(client,'analyze',prompt='Read this');assert r.json()['reply']=='Mock model reply';assert seen==['/api/show','/api/chat']
+    patch_http(monkeypatch,handler);r=call(client,'analyze',prompt='Read this',local_only_request=True);assert r.json()['reply']=='Mock model reply';assert seen==['/api/show','/api/chat']
+
+def test_protected_visual_request_rejects_cloud_even_with_consent(client,monkeypatch):
+    assert client.put('/api/vision/preferences',json={'provider':'openai','model':'fixture-model','local_only':False}).status_code==200
+    seen=[];patch_http(monkeypatch,lambda request:seen.append(request.url.host) or httpx.Response(200,json={'choices':[]}))
+    result=call(client,'analyze',cloud_consent=True,expected_provider='openai',expected_model='fixture-model',local_only_request=True)
+    assert result.status_code==403 and not seen
 
 def test_local_capability_rejection(client,monkeypatch):
     patch_http(monkeypatch,lambda r:httpx.Response(200,json={'capabilities':['completion']}));assert call(client,'analyze').status_code==409
