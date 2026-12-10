@@ -24,6 +24,32 @@ def test_import_preview_validates_without_writing_and_warns_on_foreign_links(api
     assert preview.json()['warnings'] and api.get(P+'/library').json()['chats']==before
     duplicate={**payload,'messages':[payload['messages'][0],payload['messages'][0]]}
     assert api.post(P+'/import/preview',json=duplicate).status_code==422
+
+def test_multi_chat_exports_and_batch_import_preview_roundtrip(api):
+    a=create(api,'Batch export one');b=create(api,'Batch export two')
+    for fmt,expected in [('json','application/json'),('md','text/markdown'),('txt','text/plain')]:
+        response=api.post(P+'/export',json={'chat_ids':[a['id'],b['id']],'format':fmt})
+        assert response.status_code==200 and response.headers['content-type'].startswith(expected)
+        if fmt=='json':
+            bundle=response.json();assert bundle['version']==2 and [x['title'] for x in bundle['chats']]==[a['title'],b['title']]
+    bundle=api.post(P+'/export',json={'chat_ids':[a['id'],b['id']],'format':'json'}).json()
+    before=len(api.get(P+'/library').json()['chats']);preview=api.post(P+'/import/batch/preview',json=bundle)
+    assert preview.status_code==200 and preview.json()['chat_count']==2 and preview.json()['message_count']==4
+    assert len(api.get(P+'/library').json()['chats'])==before
+    imported=api.post(P+'/import/batch',json=bundle)
+    assert imported.status_code==201 and imported.json()['imported']==2
+    assert all(x['id'] not in (a['id'],b['id']) for x in imported.json()['chats'])
+    for result in imported.json()['chats']:
+        restored=api.get(P+'/chats/'+result['id']).json()
+        assert restored['meta']['local_only'] and restored['message_count']==2
+
+def test_batch_import_rejects_duplicate_ids_without_partial_write(api):
+    item={'title':'Bad duplicate','messages':[{'id':'same','role':'user','content':'one'},{'id':'same','role':'assistant','content':'two'}]}
+    payload={'version':2,'chats':[{'title':'Valid first','messages':[{'role':'user','content':'first'}]},item]}
+    before=len(api.get(P+'/library').json()['chats'])
+    assert api.post(P+'/import/batch/preview',json=payload).status_code==422
+    assert api.post(P+'/import/batch',json=payload).status_code==422
+    assert len(api.get(P+'/library').json()['chats'])==before
 def folder(api,name,parent=''):
     r=api.post(P+'/folders',json={'name':name,'parent':parent,'instructions':'Project '+name})
     assert r.status_code==201,r.text

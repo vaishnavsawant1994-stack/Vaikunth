@@ -9,6 +9,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend import setup_platform as sp, voice
 
@@ -124,6 +125,29 @@ class ImportChat(Strict):
     tags: str=Field('',max_length=200)
     messages: list[Message]=Field(min_length=1,max_length=10000)
     meta: Meta=Field(default_factory=Meta)
+    @field_validator('messages')
+    @classmethod
+    def bounded_import(cls,v):
+        if sum(len(m.content.encode('utf-8')) for m in v)>6_000_000:raise ValueError('Import exceeds the 6 MB message-content limit.')
+        return v
+
+class BatchImport(Strict):
+    version: Literal[2]=2
+    chats: list[ImportChat]=Field(min_length=1,max_length=50)
+    @field_validator('chats')
+    @classmethod
+    def bounded_batch(cls,v):
+        if sum(sum(len(m.content.encode('utf-8')) for m in chat.messages) for chat in v)>6_000_000:raise ValueError('Batch import exceeds the 6 MB message-content limit.')
+        return v
+
+class BatchExport(Strict):
+    chat_ids: list[str]=Field(min_length=1,max_length=50)
+    format: Literal['json','md','txt']='json'
+    @field_validator('chat_ids')
+    @classmethod
+    def unique_ids(cls,v):
+        if len(set(v))!=len(v):raise ValueError('Duplicate conversation ID')
+        return v
 
 class Merge(Strict):
     other: str=Field(max_length=64)
@@ -1137,15 +1161,8 @@ def restore_version(ident:str,version:str,p:VersionRestore,request:Request):
 @router.post('/import',status_code=201)
 def import_chat(p:ImportChat,request:Request):
     voice.guard(request)
-    # Explicit import creates an independent local-only copy. Never import implicit context grants or foreign IDs.
-    source_ids=[x.id for x in p.messages if x.id]
-    if len(set(source_ids))!=len(source_ids):raise HTTPException(422,'Duplicate source message ID.')
-    ids=[str(uuid.uuid4()) for _ in p.messages];mapping={x.id:ids[n] for n,x in enumerate(p.messages) if x.id}
-    messages=[Message(id=ids[n],role=x.role,content=x.content,parent_id=mapping.get(x.parent_id,'') if x.parent_id else '',provider=x.provider,model=x.model) for n,x in enumerate(p.messages)]
-    bookmark_ids=[mapping[x] for x in p.meta.bookmark_ids if x in mapping]
-    bookmark_ids.extend(ids[n] for n in p.meta.bookmarks if 0<=n<len(ids))
-    m=Meta(local_only=True,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids)))
-    with store(True) as c:return save(c,Save(title=p.title,tags=p.tags,messages=messages,meta=m))
+    # Imports are independent local-only copies; foreign IDs and context grants are never trusted.
+    with store(True) as c:return save(c,prepare_import(p))
 
 @router.post('/import/preview')
 def preview_import(p:ImportChat,request:Request):
@@ -1156,6 +1173,56 @@ def preview_import(p:ImportChat,request:Request):
     if p.meta.folder or p.meta.project or p.meta.task or p.meta.linked_files or p.meta.linked_memories:
         warnings.append('Folder, project, task and linked-record relationships are not imported; the new chat will be local-only.')
     return {'valid':True,'title':p.title,'tags':p.tags,'message_count':len(p.messages),'text_characters':sum(len(m.content) for m in p.messages),'warnings':warnings,'creates_new_local_copy':True,'message_ids_will_be_remapped':True}
+
+def prepare_import(p:ImportChat):
+    source_ids=[x.id for x in p.messages if x.id]
+    if len(set(source_ids))!=len(source_ids):raise HTTPException(422,'Duplicate source message ID.')
+    ids=[str(uuid.uuid4()) for _ in p.messages];mapping={x.id:ids[n] for n,x in enumerate(p.messages) if x.id}
+    messages=[Message(id=ids[n],role=x.role,content=x.content,parent_id=mapping.get(x.parent_id,'') if x.parent_id else '',provider=x.provider,model=x.model) for n,x in enumerate(p.messages)]
+    bookmark_ids=[mapping[x] for x in p.meta.bookmark_ids if x in mapping]
+    bookmark_ids.extend(ids[n] for n in p.meta.bookmarks if 0<=n<len(ids))
+    return Save(title=p.title,tags=p.tags,messages=messages,meta=Meta(local_only=True,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids))))
+
+@router.post('/import/batch/preview')
+def preview_batch_import(p:BatchImport,request:Request):
+    voice.guard(request);warnings=[]
+    for n,item in enumerate(p.chats,1):
+        source_ids=[x.id for x in item.messages if x.id]
+        if len(set(source_ids))!=len(source_ids):raise HTTPException(422,f'Chat {n} contains duplicate message IDs.')
+        if item.meta.folder or item.meta.project or item.meta.task or item.meta.linked_files or item.meta.linked_memories:
+            warnings.append(f'{item.title}: folder, project, task and linked-record relationships will not transfer; the imported chat will be local-only.')
+    return {'valid':True,'chat_count':len(p.chats),'message_count':sum(len(x.messages) for x in p.chats),'titles':[x.title for x in p.chats],'warnings':warnings,'creates_new_local_copies':True,'message_ids_will_be_remapped':True}
+
+@router.post('/import/batch',status_code=201)
+def import_batch(p:BatchImport,request:Request):
+    preview_batch_import(p,request)
+    results=[]
+    with store(True) as c:
+        for item in p.chats:
+            saved=save(c,prepare_import(item))
+            results.append({'id':saved['id'],'title':saved['title'],'message_count':len(saved['messages'])})
+    return {'imported':len(results),'chats':results}
+
+@router.post('/export')
+def export_chats(p:BatchExport,request:Request):
+    voice.guard(request)
+    try:
+        ids=[str(uuid.UUID(x)) for x in p.chat_ids]
+    except ValueError:raise HTTPException(422,'Invalid conversation ID.')
+    with store() as c:
+        chats=[conversation(c,ident) for ident in ids]
+    if p.format=='json':
+        value=json.dumps({'version':2,'chats':[{'title':x['title'],'tags':x['tags'],'messages':x['messages'],'meta':x['meta']} for x in chats]},ensure_ascii=False,indent=2)
+        media='application/json';ext='json'
+    else:
+        blocks=[]
+        for chat in chats:
+            body='\n\n'.join((('## ' if p.format=='md' else '')+('You' if m['role']=='user' else 'Vaikunth')+'\n'+m['content']) for m in chat['messages'])
+            blocks.append(('# ' if p.format=='md' else '')+chat['title']+'\n\n'+body)
+        value='\n\n---\n\n'.join(blocks);media='text/markdown' if p.format=='md' else 'text/plain;charset=utf-8';ext=p.format
+    raw=value.encode('utf-8')
+    if len(raw)>8_000_000:raise HTTPException(413,'Selected export exceeds the 8 MB limit.')
+    return Response(raw,media_type=media,headers={'Content-Disposition':f'attachment; filename="vaikunth-chats.{ext}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
 @router.post('/chats/{ident}/merge',status_code=201)
 def merge_chat(ident:str,p:Merge,request:Request):
