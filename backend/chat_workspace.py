@@ -171,6 +171,16 @@ class ScopeExport(Strict):
     scope_id: str = Field(min_length=1,max_length=64)
     format: Literal['json','md','txt','pdf']='json'
 
+class EncryptedScopeExport(Strict):
+    scope: Literal['folder','project','task']
+    scope_id: str=Field(min_length=1,max_length=64)
+    password: str=Field(min_length=12,max_length=256)
+
+class EncryptedChatImport(Strict):
+    envelope: str=Field(min_length=20,max_length=12_000_000)
+    password: str=Field(min_length=12,max_length=256)
+    confirm: bool=False
+
 class MessageExport(Strict):
     format: Literal['json','md','txt','pdf']='txt'
 
@@ -1605,6 +1615,56 @@ def export_chat_scope(p:ScopeExport,request:Request):
         if len(raw)>8_000_000:raise HTTPException(413,'Folder export exceeds the 8 MB limit.')
         return Response(raw,media_type='application/json',headers={'Content-Disposition':'attachment; filename="vaikunth-chats.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
     return response
+
+@router.post('/export/scope/encrypted')
+def export_encrypted_chat_scope(p:EncryptedScopeExport,request:Request):
+    """Create a password-encrypted JSON archive for one bounded local scope."""
+    voice.guard(request)
+    from backend import setup_platform as sp
+    exported=export_chat_scope(ScopeExport(scope=p.scope,scope_id=p.scope_id,format='json'),request)
+    if not isinstance(exported,Response) or len(exported.body)>sp.MAX_BACKUP:
+        raise HTTPException(413,'Encrypted Chat archive exceeds the 8 MB plaintext limit.')
+    envelope=sp.encrypt_chat_archive(exported.body,p.password)
+    try:
+        payload=json.loads(exported.body)
+        count=len(payload.get('chats',[]))
+    except (ValueError,TypeError,AttributeError):
+        raise HTTPException(500,'The scoped Chat archive could not be validated.')
+    return Response(json.dumps({'version':1,'envelope':envelope,'chat_count':count},separators=(',',':')),media_type='application/json',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+def parse_encrypted_chat_archive(p:EncryptedChatImport):
+    from backend import setup_platform as sp
+    payload=sp.decrypt_chat_archive(p.envelope,p.password)
+    if not isinstance(payload,dict):raise HTTPException(422,'Encrypted Chat archive has an unsupported format.')
+    try:
+        if payload.get('version')==3:
+            if not isinstance(payload.get('folders'),list):raise ValueError('Missing folder tree.')
+            return 'folder-tree',FolderTreeImport.model_validate(payload)
+        if payload.get('version')==2:
+            return 'batch',BatchImport.model_validate(payload)
+        if payload.get('version')==1:
+            return 'single',ImportChat.model_validate(payload)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(422,'Encrypted Chat archive failed schema validation.') from exc
+    raise HTTPException(422,'Encrypted Chat archive has an unsupported format.')
+
+@router.post('/import/encrypted/preview')
+def preview_encrypted_chat_import(p:EncryptedChatImport,request:Request):
+    voice.guard(request)
+    kind,archive=parse_encrypted_chat_archive(p)
+    if kind=='folder-tree':return {**preview_folder_tree_import(archive,request),'encrypted':True,'requires_confirmation':True}
+    if kind=='batch':return {**preview_batch_import(archive,request),'encrypted':True,'requires_confirmation':True}
+    result=preview_import(archive,request)
+    return {**result,'encrypted':True,'requires_confirmation':True}
+
+@router.post('/import/encrypted',status_code=201)
+def import_encrypted_chat_archive(p:EncryptedChatImport,request:Request):
+    voice.guard(request)
+    if not p.confirm:raise HTTPException(409,'Preview the encrypted archive and explicitly confirm the import.')
+    kind,archive=parse_encrypted_chat_archive(p)
+    if kind=='folder-tree':return import_folder_tree(archive,request)
+    if kind=='batch':return import_batch(archive,request)
+    return import_chat(archive,request)
 
 def render_message_pdf(title,message):
     from reportlab.lib.pagesizes import letter

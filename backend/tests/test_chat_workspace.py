@@ -109,6 +109,31 @@ def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(a
     invalid=api.post(P+'/export/scope',json={'scope':'folder','scope_id':str(uuid.uuid4()),'format':'json'})
     assert invalid.status_code==404
 
+def test_encrypted_scoped_archive_preview_and_confirmed_folder_restore(api):
+    root=folder(api,'Encrypted archive root');child=folder(api,'Encrypted archive child',root['id'])
+    create(api,'Encrypted scoped chat',{'folder':child['id']})
+    password='synthetic-encrypted-archive-passphrase'
+    exported=api.post(P+'/export/scope/encrypted',json={'scope':'folder','scope_id':root['id'],'password':password})
+    assert exported.status_code==200,exported.text
+    envelope=exported.json()['envelope']
+    raw=sp.decrypt_chat_archive(envelope,password)
+    assert raw['version']==3 and [chat['title'] for chat in raw['chats']]==['Encrypted scoped chat']
+    assert 'Encrypted scoped chat' not in envelope
+    before=len(api.get(P+'/library').json()['chats'])
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':envelope,'password':password})
+    assert preview.status_code==200,preview.text
+    assert preview.json()['encrypted'] and preview.json()['requires_confirmation']
+    assert preview.json()['folder_count']==2 and preview.json()['chat_count']==1
+    assert len(api.get(P+'/library').json()['chats'])==before
+    assert api.post(P+'/import/encrypted/preview',json={'envelope':envelope,'password':'incorrect-archive-passphrase'}).status_code==422
+    assert api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password}).status_code==409
+    assert len(api.get(P+'/library').json()['chats'])==before
+    restored=api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password,'confirm':True})
+    assert restored.status_code==201,restored.text
+    assert restored.json()['imported']==1 and restored.json()['folders_imported']==2
+    chats=api.get(P+'/library').json()['chats']
+    assert len(chats)==before+1 and any(chat['title']=='Encrypted scoped chat' for chat in chats)
+
 def test_scoped_export_selects_project_and_task_conversations(api):
     project=link(api,'project','Export project');task=link(api,'task','Export task')
     create(api,'Project-linked',{'project':project});create(api,'Task-linked',{'task':task});create(api,'Unlinked')

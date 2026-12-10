@@ -9,6 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 from backend import main, setup_platform as s, ai_setup
 
+def test_chat_archive_encryption_is_separate_from_setup_backup_format():
+    payload=b'{"version":2,"chats":[]}'
+    password='synthetic-archive-domain-separation'
+    archive=s.encrypt_chat_archive(payload,password)
+    assert s.decrypt_chat_archive(archive,password)=={'version':2,'chats':[]}
+    with pytest.raises(Exception):s.decrypt(archive,password)
+    backup=s.encrypt(payload,password)
+    with pytest.raises(Exception):s.decrypt_chat_archive(backup,password)
+
 @pytest.fixture
 def c(monkeypatch,tmp_path):
     monkeypatch.setattr(s,'ROOT',tmp_path/'setup')
