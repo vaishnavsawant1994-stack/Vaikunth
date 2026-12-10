@@ -503,12 +503,13 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert decision.status_code==200,decision.text
     assert decision.json()['summary_applied'] is True and decision.json()['summary_version_id']
     summary_version=decision.json()['summary_version_id'];summary_history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
-    assert len(summary_history)==1 and summary_history[0]['id']==summary_version and summary_history[0]['summary']==response_json['summary']
+    assert len(summary_history)==1 and summary_history[0]['id']==summary_version and summary_history[0]['summary']==response_json['summary'] and summary_history[0]['outdated'] is False
     saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags'] and saved['meta']['folder']==target_folder['id']
     applied=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
     assert applied['summary_applied'] is True and applied['summary_outdated'] is False
     changed=api.put(P+'/chats/'+chat['id'],json={'title':'Reviewed title updated','messages':saved['messages'],'revision':saved['revision'],'tags':saved['tags'],'meta':saved['meta']})
     assert changed.status_code==200,changed.text
+    assert api.get(P+f"/chats/{chat['id']}/summaries").json()['versions'][0]['outdated'] is False
     outdated=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
     assert outdated['summary_applied'] is True and outdated['summary_outdated'] is True
     retry=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision']})
@@ -520,6 +521,7 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert snapshot['chat_workspace']['ai_suggestions'][suggestion['id']]['summary_applied'] is True
     assert snapshot['chat_workspace']['summary_versions'][summary_version]['summary']==response_json['summary']
     assert snapshot['chat_workspace']['summary_versions'][summary_version]['source_message_ids']==[message['id'] for message in chat['messages']]
+    assert len(snapshot['chat_workspace']['summary_versions'][summary_version]['source_fingerprint'])==64
     assert snapshot['chat_workspace']['ai_task_actions'][suggestion['id']+':0']['record_id']==task.json()['task']['id']
     monkeypatch.setattr(sp,'ROOT',tmp_path/'analysis-restore')
     restored=TestClient(main.app)
@@ -528,11 +530,16 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
     assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted' and suggestions[0]['summary_applied'] is True and suggestions[0]['summary_outdated'] is True
     restored_history=restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
-    assert len(restored_history)==1 and restored_history[0]['id']==summary_version
+    assert len(restored_history)==1 and restored_history[0]['id']==summary_version and restored_history[0]['outdated'] is False
     current=restored.get(P+f"/chats/{chat['id']}").json()
     rollback=restored.post(P+f"/chats/{chat['id']}/summaries/{summary_version}/restore",json={'revision':current['revision']})
     assert rollback.status_code==200 and rollback.json()['summary']==response_json['summary']
     assert restored.get(P+f"/chats/{chat['id']}").json()['meta']['summary']==response_json['summary']
+    assert restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions'][0]['outdated'] is False
+    restored_chat=restored.get(P+f"/chats/{chat['id']}").json()
+    edited_source=restored.patch(P+f"/chats/{chat['id']}/messages/{chat['messages'][0]['id']}",json={'revision':restored_chat['revision'],'content':'edited source invalidates this summary','idempotency_key':str(uuid.uuid4())})
+    assert edited_source.status_code==200,edited_source.text
+    assert restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions'][0]['outdated'] is True
     assert suggestions[0]['task_actions'][0]['record_id']==task.json()['task']['id']
     restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
     assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'

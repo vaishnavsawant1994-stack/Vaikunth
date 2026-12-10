@@ -332,7 +332,9 @@ def ensure_tables(c):
     suggestion_columns={r[1] for r in c.execute('PRAGMA table_info(chat_ai_suggestions)')}
     if 'summary_applied' not in suggestion_columns:c.execute('ALTER TABLE chat_ai_suggestions ADD COLUMN summary_applied INTEGER NOT NULL DEFAULT 0 CHECK(summary_applied IN (0,1))')
     c.execute('CREATE INDEX IF NOT EXISTS chat_ai_suggestions_chat_idx ON chat_ai_suggestions(chat_id,created)')
-    c.execute('CREATE TABLE IF NOT EXISTS chat_summary_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, source_message_ids TEXT NOT NULL, summary TEXT NOT NULL, created TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_summary_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, source_message_ids TEXT NOT NULL, summary TEXT NOT NULL, created TEXT NOT NULL, source_fingerprint TEXT NOT NULL DEFAULT \'\')')
+    summary_columns={r[1] for r in c.execute('PRAGMA table_info(chat_summary_versions)')}
+    if 'source_fingerprint' not in summary_columns:c.execute("ALTER TABLE chat_summary_versions ADD COLUMN source_fingerprint TEXT NOT NULL DEFAULT ''")
     c.execute('CREATE INDEX IF NOT EXISTS chat_summary_versions_chat_idx ON chat_summary_versions(chat_id,created)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_ai_task_actions(suggestion_id TEXT NOT NULL REFERENCES chat_ai_suggestions(id) ON DELETE CASCADE, task_index INTEGER NOT NULL, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, PRIMARY KEY(suggestion_id,task_index))')
     c.execute('CREATE TABLE IF NOT EXISTS chat_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, created TEXT NOT NULL, payload TEXT NOT NULL)')
@@ -429,6 +431,15 @@ def save_ai_suggestion(chat_id,revision,model,source_first,source_last,analysis)
         c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,0)',(ident,chat_id,revision,model,source_first,source_last,json.dumps(payload,ensure_ascii=False),'pending',created))
         return {'id':ident,'chat_id':chat_id,'revision':revision,'model':model,'source_first':source_first,'source_last':source_last,'analysis':payload,'status':'pending','created':created,'summary_applied':False,'summary_outdated':False}
 
+def summary_source_fingerprint(c,chat_id,message_ids):
+    if not message_ids:return ''
+    values=[]
+    for message_id in message_ids:
+        row=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(chat_id,message_id)).fetchone()
+        if not row:return ''
+        values.append({'id':message_id,'role':row['role'],'content':row['content']})
+    return hashlib.sha256(json.dumps(values,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+
 @router.get('/chats/{ident}/analysis')
 def list_ai_suggestions(ident:str,request:Request):
     voice.guard(request)
@@ -448,7 +459,11 @@ def list_summary_versions(ident:str,request:Request):
     voice.guard(request)
     with store() as c:
         item=conversation(c,ident,include_messages=False)
-        versions=[{'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'summary':r['summary'],'created':r['created']} for r in c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? ORDER BY created DESC LIMIT 50',(ident,))]
+        versions=[]
+        for r in c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? ORDER BY created DESC LIMIT 50',(ident,)):
+            source_ids=json.loads(r['source_message_ids']);fingerprint=summary_source_fingerprint(c,ident,source_ids)
+            outdated=not fingerprint or bool(r['source_fingerprint'] and fingerprint!=r['source_fingerprint'])
+            versions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'summary':r['summary'],'created':r['created'],'outdated':outdated})
         return {'revision':item['revision'],'current_summary':item['meta']['summary'],'versions':versions}
 
 @router.post('/chats/{ident}/summaries/{version_id}/restore')
@@ -528,7 +543,8 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         set_meta(c,row['chat_id'],m)
         if summary_version_id:
             source_ids=[r['message_id'] for r in c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND ordinal BETWEEN ? AND ? ORDER BY ordinal',(row['chat_id'],row['source_first'],row['source_last']))]
-            c.execute('INSERT INTO chat_summary_versions VALUES (?,?,?,?,?,?,?,?,?)',(summary_version_id,row['chat_id'],now,row['model'],row['source_first'],row['source_last'],json.dumps(source_ids),m.summary,now))
+            fingerprint=summary_source_fingerprint(c,row['chat_id'],source_ids)
+            c.execute('INSERT INTO chat_summary_versions(id,chat_id,revision,model,source_first,source_last,source_message_ids,summary,created,source_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)',(summary_version_id,row['chat_id'],now,row['model'],row['source_first'],row['source_last'],json.dumps(source_ids),m.summary,now,fingerprint))
         c.execute("UPDATE chat_ai_suggestions SET status='accepted',summary_applied=?,revision=? WHERE id=?",(int(p.apply_summary),now,suggestion_id));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
         return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json'),'summary_applied':bool(p.apply_summary),'summary_version_id':summary_version_id}
 
@@ -1312,7 +1328,7 @@ def backup_snapshot(c):
         step_statuses=[step['status'] for step in agent_runs[run['run_id']]['steps']]
         if run['status']=='awaiting_approval' and 'failed' in step_statuses and 'awaiting_approval' not in step_statuses:
             agent_runs[run['run_id']]['status']='failed'
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'summary_versions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'source_message_ids':json.loads(r['source_message_ids']),'summary':r['summary'],'created':r['created']} for r in c.execute('SELECT * FROM chat_summary_versions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'agent_runs':agent_runs}
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'summary_versions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'source_message_ids':json.loads(r['source_message_ids']),'summary':r['summary'],'created':r['created'],'source_fingerprint':r['source_fingerprint']} for r in c.execute('SELECT * FROM chat_summary_versions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'agent_runs':agent_runs}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
@@ -1349,12 +1365,13 @@ def restore_snapshot(c,snapshot,validated,confirm):
             suggestions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'payload':ChatAnalysis.model_validate(v['payload']).model_dump(mode='json'),'status':status,'created':created,'summary_applied':summary_applied}
         summary_versions={}
         for k,v in snapshot.get('summary_versions',{}).items():
-            ident=str(uuid.UUID(k));chat_id=str(uuid.UUID(v['chat_id']));revision=str(v['revision']);model=str(v['model']);created=str(v['created']);first=v['source_first'];last=v['source_last'];summary=v['summary'];source_ids=v['source_message_ids']
+            ident=str(uuid.UUID(k));chat_id=str(uuid.UUID(v['chat_id']));revision=str(v['revision']);model=str(v['model']);created=str(v['created']);first=v['source_first'];last=v['source_last'];summary=v['summary'];source_ids=v['source_message_ids'];fingerprint=v.get('source_fingerprint','')
             if chat_id not in rec or rec[chat_id].kind!='conversation' or len(revision)>64 or len(model)>200 or len(created)>64 or not isinstance(first,int) or not isinstance(last,int) or first<0 or last<first or last>10000 or not isinstance(summary,str) or not summary.strip() or len(summary)>8000 or not isinstance(source_ids,list) or len(source_ids)>40 or any(not isinstance(x,str) or not x or len(x)>64 for x in source_ids) or len(set(source_ids))!=len(source_ids):raise ValueError()
             available={m.id for m in message_map.get(chat_id,[])}
             if not available:available={r['message_id'] for r in c.execute('SELECT message_id FROM chat_messages WHERE chat_id=?',(chat_id,))}
             if not set(source_ids)<=available:raise ValueError()
-            summary_versions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'source_message_ids':source_ids,'summary':summary,'created':created}
+            if not isinstance(fingerprint,str) or (fingerprint and (len(fingerprint)!=64 or any(ch not in '0123456789abcdef' for ch in fingerprint))):raise ValueError()
+            summary_versions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'source_message_ids':source_ids,'summary':summary,'created':created,'source_fingerprint':fingerprint}
         task_actions={}
         # Action links are validated after combining snapshot and current records below.
         for key,v in snapshot.get('ai_task_actions',{}).items():
@@ -1441,7 +1458,7 @@ def restore_snapshot(c,snapshot,validated,confirm):
         for k,v in suggestions.items():
             if k not in existing['ai_suggestions']:c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['payload'],ensure_ascii=False),v['status'],v['created'],int(v['summary_applied'])))
         for k,v in summary_versions.items():
-            if k not in existing['summary_versions']:c.execute('INSERT INTO chat_summary_versions VALUES (?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['source_message_ids']),v['summary'],v['created']))
+            if k not in existing['summary_versions']:c.execute('INSERT INTO chat_summary_versions(id,chat_id,revision,model,source_first,source_last,source_message_ids,summary,created,source_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['source_message_ids']),v['summary'],v['created'],v['source_fingerprint']))
         for k,v in task_actions.items():
             if k not in existing['ai_task_actions']:c.execute('INSERT INTO chat_ai_task_actions VALUES (?,?,?,?)',(v['suggestion_id'],v['task_index'],v['record_id'],v['created']))
         for run_id,value in agent_runs.items():
