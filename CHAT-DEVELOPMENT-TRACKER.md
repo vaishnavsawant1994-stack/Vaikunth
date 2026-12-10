@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: 8633b15d9d5c7abd0aea60896fea9c2c71fa81e on main. Windows CI run 48516311564 passed for feature commit c059b1680a2fa57944c996107a836f1def08eb27; run 48515337133 also passed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest reviewed implementation commit: dac294a645116fd60d6471d92cb9ac2f1dba02e8 on main; Windows CI run 48520270619 is in progress. The preceding individual-message export commit c059b1680a2fa57944c996107a836f1def08eb27 passed run 48516311564. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |

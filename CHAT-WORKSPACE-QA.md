@@ -1,6 +1,6 @@
 # Advanced Chat Workspace — integration and acceptance
 
-Release baseline: v0.7.0. Current target: v0.8.0 Advanced Chat Workspace. Last reviewed source: `8633b15` on `main`; Windows CI run 48516311564 passed for the individual-message export feature. Chat phases remain partial and this is not a qualified Windows release.
+Release baseline: v0.7.0. Current target: v0.8.0 Advanced Chat Workspace. Last reviewed implementation source: `dac294a` on `main`; Windows CI run 48520270619 is in progress for the protected local dictation slice. Chat phases remain partial and this is not a qualified Windows release.
 
 ## Implementation
 - Main navigation groups Chat, Second Brain, My Work and AI Capabilities; dedicated Chat sidebar with all/recent/pinned/favorite/unorganized/archived/deleted/bookmarked/project/task views, search, folder and filter controls.
