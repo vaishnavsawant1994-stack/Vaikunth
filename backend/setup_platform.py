@@ -49,14 +49,17 @@ MAX_ATTACHMENT_EXTRACTED = 50_000
 MAX_OFFICE_UNPACKED = 50_000_000
 MAX_ATTACHMENT_IMAGE_PIXELS = 20_000_000
 
-def extract_image_text(data):
-    """Use a local Tesseract install when available; never upload the image."""
+def validate_image_content(data):
     try:
         with Image.open(io.BytesIO(data)) as image:
             if image.width*image.height>MAX_ATTACHMENT_IMAGE_PIXELS:raise ValueError('Image exceeds the local OCR pixel limit.')
             image.verify()
     except (OSError,ValueError,Image.DecompressionBombError) as exc:
         raise ValueError('Invalid or oversized image attachment.') from exc
+
+def extract_image_text(data):
+    """Use a local Tesseract install when available; never upload the image."""
+    validate_image_content(data)
     executable=shutil.which('tesseract')
     if not executable and os.name=='nt':
         candidate=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Tesseract-OCR'/'tesseract.exe'
@@ -97,7 +100,7 @@ def valid_attachment_content(ext,data):
     if check:
         if not check(data):return False
         if ext in ('.png','.jpg','.jpeg','.webp','.gif'):
-            try:extract_image_text(data)
+            try:validate_image_content(data)
             except ValueError:return False
         if ext in ('.docx','.xlsx','.pptx'):
             try:extract_office_text(ext,data)
