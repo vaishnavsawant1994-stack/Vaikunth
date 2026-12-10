@@ -254,7 +254,7 @@ def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
     monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
     recovered=api.get(P+f'/chats/{ident}');assert recovered.status_code==200
     assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
-    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==4
+    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
 
 def test_operational_v1_backup_restore_then_migration_retry_in_disposable_database(api,tmp_path,monkeypatch):
     ident=str(uuid.uuid4());messages=[{'role':'user','content':'pre-migration prompt'},{'role':'assistant','content':'pre-migration reply'}]
@@ -558,9 +558,24 @@ def test_schema_v3_suggestion_migration_preserves_summary_provenance(api):
         chat_workspace.ensure_tables(c)
         migrated=c.execute('SELECT summary_applied FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()
         assert migrated['summary_applied']==0
-        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==4
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
     listed=api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']
     assert listed[0]['id']==suggestion['id'] and listed[0]['summary_applied'] is False
+
+def test_schema_v4_summary_history_migrates_source_fingerprint(api):
+    chat=create(api,'Schema v4 summary history')
+    ident=str(uuid.uuid4());source_ids=json.dumps([message['id'] for message in chat['messages']]);created=sp.now()
+    with sp.db() as c:
+        c.execute('DROP TABLE chat_summary_versions')
+        c.execute('CREATE TABLE chat_summary_versions(id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, revision TEXT NOT NULL, model TEXT NOT NULL, source_first INTEGER NOT NULL, source_last INTEGER NOT NULL, source_message_ids TEXT NOT NULL, summary TEXT NOT NULL, created TEXT NOT NULL)')
+        c.execute('INSERT INTO chat_summary_versions VALUES (?,?,?,?,?,?,?,?,?)',(ident,chat['id'],chat['revision'],'local:test',0,len(chat['messages'])-1,source_ids,'An existing v4 summary.',created))
+        c.execute('UPDATE chat_schema SET version=4 WHERE id=1')
+        chat_workspace.ensure_tables(c)
+        row=c.execute('SELECT source_fingerprint FROM chat_summary_versions WHERE id=?',(ident,)).fetchone()
+        assert row['source_fingerprint']==''
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
+    history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
+    assert history[0]['id']==ident and history[0]['outdated'] is False
 
 def test_ai_task_suggestion_requires_current_reviewable_revision(api):
     chat=create(api,'Task suggestion revision guard')

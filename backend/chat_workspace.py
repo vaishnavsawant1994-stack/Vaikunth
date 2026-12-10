@@ -398,6 +398,10 @@ def ensure_tables(c):
     if version<4:
         # v4 records whether the reviewed generated summary was actually applied.
         c.execute('UPDATE chat_schema SET version=4 WHERE id=1')
+        version=4
+    if version<5:
+        # v5 fingerprints the stable message sources used by generated summaries.
+        c.execute('UPDATE chat_schema SET version=5 WHERE id=1')
 
 @contextmanager
 def store(write=False):
