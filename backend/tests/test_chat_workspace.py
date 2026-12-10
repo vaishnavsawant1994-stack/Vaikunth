@@ -767,6 +767,25 @@ def test_folder_name_is_indexed_updated_and_removed_from_search(api):
     assert api.delete(P+f'/folders/{folder_id}').status_code==200
     assert not any(item.get('kind')=='folder' for item in api.get(P+'/search',params={'query':'amber'}).json()['results'])
 
+def test_search_index_rebuild_repairs_missing_fts_rows(api):
+    folder=api.post(P+'/folders',json={'name':'Synthetic folder recovery lexical'})
+    assert folder.status_code==201
+    chat=create(api,'Search rebuild fixture')
+    appended=api.post(P+f"/chats/{chat['id']}/messages/append",json={'revision':chat['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),'messages':[{'role':'user','content':'Synthetic message recovery unique 69172.'}]})
+    assert appended.status_code==200,appended.text
+    with chat_workspace.store(True) as c:
+        c.execute("INSERT INTO chat_messages_fts(chat_messages_fts) VALUES('delete-all')")
+        c.execute('DELETE FROM chat_info_fts')
+        c.execute('DELETE FROM chat_folder_fts')
+    assert api.get(P+'/search',params={'query':'message recovery unique 69172'}).json()['total']==0
+    rebuilt=api.post(P+'/search/rebuild')
+    assert rebuilt.status_code==200,rebuilt.text
+    assert rebuilt.json()=={'message_indexed':3,'conversation_indexed':1,'folder_indexed':1}
+    result=api.get(P+'/search',params={'query':'message recovery unique 69172'}).json()
+    assert result['total']==1 and result['results'][0]['kind']=='message'
+    folder_result=api.get(P+'/search',params={'query':'folder recovery lexical'}).json()
+    assert folder_result['total']==1 and folder_result['results'][0]['kind']=='folder'
+
 def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api):
     from backend import chat_workspace as cw
     saved=create(api,'Request lifecycle',meta={'auto_save':'always'})

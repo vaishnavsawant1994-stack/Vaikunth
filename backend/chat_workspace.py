@@ -750,6 +750,24 @@ def library(request:Request,query:str='',view:Literal['all','recent','pinned','f
         collections=[{'id':r['id'],**Collection.model_validate_json(r['payload']).model_dump()} for r in c.execute('SELECT * FROM chat_collections')]
         return {'chats':chats,'folders':folders,'links':links,'collections':collections}
 
+@router.post('/search/rebuild')
+def rebuild_search_indexes(request:Request):
+    """Rebuild local FTS indexes from canonical saved records."""
+    voice.guard(request)
+    with store(True) as c:
+        c.execute("INSERT INTO chat_messages_fts(chat_messages_fts) VALUES('rebuild')")
+        c.execute('DELETE FROM chat_info_fts')
+        c.execute("""INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary)
+            SELECT r.id,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),
+            COALESCE(json_extract(cm.payload,'$.notes'),''),COALESCE(json_extract(cm.payload,'$.summary'),'')
+            FROM records r LEFT JOIN chat_meta cm ON cm.id=r.id
+            WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'""")
+        c.execute('DELETE FROM chat_folder_fts')
+        c.execute("INSERT INTO chat_folder_fts(folder_id,name) SELECT id,json_extract(payload,'$.name') FROM chat_folders")
+        return {'message_indexed':c.execute('SELECT COUNT(*) FROM chat_messages').fetchone()[0],
+                'conversation_indexed':c.execute("SELECT COUNT(*) FROM records WHERE module='memory' AND json_extract(payload,'$.kind')='conversation'").fetchone()[0],
+                'folder_indexed':c.execute('SELECT COUNT(*) FROM chat_folders').fetchone()[0]}
+
 @router.get('/search')
 def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',project_id:str='',task_id:str='',tag:str='',mode:str='',model:str='',provider:str='',date_from:str='',date_to:str='',view:Literal['all','pinned','favorites','bookmarked','archived']='all'):
     voice.guard(request)
