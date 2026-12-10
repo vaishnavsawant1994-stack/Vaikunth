@@ -68,6 +68,20 @@ def test_managed_docx_extracts_bounded_text_for_local_search(c):
     record=c.get('/api/setup/records',params={'module':'knowledge','query':'searchable office'}).json()['records'][0]
     assert record['id']==uploaded.json()['record_id'] and record['content']=='Vaikunth searchable office phrase'
 
+@pytest.mark.parametrize('name,media,parts,query',[
+    ('slides.pptx','application/vnd.openxmlformats-officedocument.presentationml.presentation',{'ppt/presentation.xml':'<p:presentation xmlns:p="urn:p"/>','ppt/slides/slide1.xml':'<p:sld xmlns:p="urn:p"><p:t>Vaikunth slide phrase</p:t></p:sld>'},'slide phrase'),
+    ('sheet.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',{'xl/workbook.xml':'<workbook/>','xl/worksheets/sheet1.xml':'<worksheet><is><t>Vaikunth spreadsheet phrase</t></is></worksheet>'},'spreadsheet phrase'),
+])
+def test_managed_presentation_and_spreadsheet_extract_text(c,name,media,parts,query):
+    raw=io.BytesIO()
+    with zipfile.ZipFile(raw,'w',zipfile.ZIP_DEFLATED) as office:
+        office.writestr('[Content_Types].xml','<Types/>')
+        for path,xml in parts.items():office.writestr(path,xml)
+    uploaded=c.post('/api/setup/files',files={'file':(name,raw.getvalue(),media)})
+    assert uploaded.status_code==201,uploaded.text
+    records=c.get('/api/setup/records',params={'module':'knowledge','query':query}).json()['records']
+    assert records and records[0]['id']==uploaded.json()['record_id']
+
 def test_managed_office_attachment_rejects_invalid_package(c):
     rejected=c.post('/api/setup/files',files={'file':('invalid.docx',b'PK\\x03\\x04not-a-package','application/vnd.openxmlformats-officedocument.wordprocessingml.document')})
     assert rejected.status_code==415

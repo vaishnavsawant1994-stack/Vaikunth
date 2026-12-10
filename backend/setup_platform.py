@@ -55,11 +55,11 @@ def extract_office_text(ext, data):
             if len(infos)>2000 or sum(item.file_size for item in infos)>MAX_OFFICE_UNPACKED:
                 raise ValueError('Office document expands beyond the extraction limit.')
             names={item.filename for item in infos}
-            if required[ext] not in names or any(name.startswith('/') or '..' in Path(name).parts for name in names):
+            if required[ext] not in names or any(name.startswith('/') or '\\' in name or ':' in name or '..' in Path(name).parts for name in names):
                 raise ValueError('Invalid Office document structure.')
             if ext=='.docx': selected=[required[ext]]
-            elif ext=='.pptx': selected=sorted(name for name in names if name.startswith('ppt/slides/slide') and name.endswith('.xml'))
-            else: selected=[name for name in ('xl/sharedStrings.xml',) if name in names]
+            elif ext=='.pptx': selected=[required[ext],*sorted(name for name in names if name.startswith('ppt/slides/slide') and name.endswith('.xml'))]
+            else: selected=[required[ext],*sorted(name for name in names if name=='xl/sharedStrings.xml' or name.startswith('xl/worksheets/sheet') and name.endswith('.xml'))]
             output=[]
             for name in selected:
                 root=ET.fromstring(archive.read(name))
