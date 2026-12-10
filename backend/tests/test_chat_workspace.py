@@ -309,6 +309,12 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     generated=api.post(route,json={'revision':chat['revision']});assert generated.status_code==200,generated.text
     suggestion=generated.json();assert suggestion['status']=='pending' and suggestion['model']=='local:3b'
     assert len(calls)==2 and api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]['analysis']['decisions']==response_json['decisions']
+    action_path='/api/chat-workspace/analysis/'+suggestion['id']+'/tasks/0'
+    task=api.post(action_path,json={'revision':chat['revision']});assert task.status_code==201,task.text
+    assert task.json()['created'] and task.json()['task']['module']=='workspace' and task.json()['task']['kind']=='task'
+    duplicate=api.post(action_path,json={'revision':chat['revision']});assert duplicate.status_code==201 and not duplicate.json()['created'] and duplicate.json()['task']['id']==task.json()['task']['id']
+    listed=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
+    assert listed['task_actions']==[{'index':0,'record_id':task.json()['task']['id'],'title':'Measure 10k search latency.'}]
     decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False,'apply_folder':True})
     assert decision.status_code==200,decision.text
     saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags'] and saved['meta']['folder']==target_folder['id']
@@ -318,12 +324,31 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert backup.status_code==200,backup.text
     snapshot=sp.decrypt(backup.json()['envelope'],password)
     assert snapshot['chat_workspace']['ai_suggestions'][suggestion['id']]['payload']['summary']==response_json['summary']
+    assert snapshot['chat_workspace']['ai_task_actions'][suggestion['id']+':0']['record_id']==task.json()['task']['id']
     monkeypatch.setattr(sp,'ROOT',tmp_path/'analysis-restore')
     restored=TestClient(main.app)
     payload={'password':password,'envelope':backup.json()['envelope'],'confirm':True}
     result=restored.post('/api/setup/backup/restore',json=payload);assert result.status_code==200,result.text
     suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
     assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted'
+    assert suggestions[0]['task_actions'][0]['record_id']==task.json()['task']['id']
+    restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
+    assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'
+
+def test_ai_task_suggestion_requires_current_reviewable_revision(api):
+    chat=create(api,'Task suggestion revision guard')
+    analysis=chat_workspace.ChatAnalysis(title='Reviewed',summary='',task_suggestions=['Inspect the test fixture'])
+    old=chat_workspace.save_ai_suggestion(chat['id'],chat['revision'],'local:test',0,1,analysis)
+    renamed=api.put(P+f"/chats/{chat['id']}/organize",json={'title':'Changed after review','tags':chat['tags'],'revision':chat['revision'],'meta':chat['meta']})
+    assert renamed.status_code==200
+    path='/api/chat-workspace/analysis/'+old['id']+'/tasks/0'
+    stale=api.post(path,json={'revision':old['revision']});assert stale.status_code==409
+    assert api.get('/api/setup/records',params={'module':'workspace'}).json()['records']==[]
+    fresh=chat_workspace.save_ai_suggestion(chat['id'],renamed.json()['revision'],'local:test',0,1,analysis)
+    dismissed=api.post('/api/chat-workspace/analysis/'+fresh['id']+'/decision',json={'action':'dismiss','revision':renamed.json()['revision']})
+    assert dismissed.status_code==200
+    assert api.post('/api/chat-workspace/analysis/'+fresh['id']+'/tasks/0',json={'revision':renamed.json()['revision']}).status_code==409
+    assert api.post('/api/chat-workspace/analysis/'+fresh['id']+'/tasks/12',json={'revision':renamed.json()['revision']}).status_code==422
 
 def test_search_includes_only_metadata_for_files_linked_to_conversation(api):
     linked=create(api,'Linked file search')
