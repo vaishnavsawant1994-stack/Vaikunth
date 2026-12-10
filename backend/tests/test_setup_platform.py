@@ -119,6 +119,28 @@ def test_managed_pdf_rejects_malformed_document(c):
     rejected=c.post('/api/setup/files',files={'file':('invalid.pdf',b'%PDF-not-a-valid-pdf','application/pdf')})
     assert rejected.status_code==415
 
+def test_audio_attachment_transcription_uses_only_selected_local_model(c,monkeypatch):
+    audio=b'RIFF'+bytes([24,0,0,0])+b'WAVEfmt '
+    uploaded=c.post('/api/setup/files',files={'file':('clip.wav',audio,'audio/wav')});assert uploaded.status_code==201
+    class VoicePrefs:stt='whisper-tiny';language='en'
+    monkeypatch.setattr(s.voice,'prefs',lambda:VoicePrefs())
+    monkeypatch.setattr(s.voice,'installed',lambda model:model=='whisper-tiny')
+    calls=[]
+    monkeypatch.setattr(s.voice,'local_transcribe',lambda model,language,data,ext:(calls.append((model,language,data,ext)) or 'Vaikunth local audio transcript'))
+    response=c.post('/api/setup/files/'+uploaded.json()['id']+'/transcribe')
+    assert response.status_code==200 and response.json()['local_only'] is True
+    assert calls==[('whisper-tiny','en',audio,'.wav')]
+    record=c.get('/api/setup/records',params={'module':'knowledge','query':'local audio transcript'}).json()['records'][0]
+    assert record['id']==uploaded.json()['record_id'] and 'Vaikunth local audio transcript' in record['content']
+
+def test_audio_attachment_transcription_never_falls_back_to_cloud(c,monkeypatch):
+    uploaded=c.post('/api/setup/files',files={'file':('clip.wav',b'RIFF'+bytes([24,0,0,0])+b'WAVEfmt ','audio/wav')});assert uploaded.status_code==201
+    class VoicePrefs:stt='openai';language='en'
+    monkeypatch.setattr(s.voice,'prefs',lambda:VoicePrefs())
+    monkeypatch.setattr(s.voice,'local_transcribe',lambda *args:pytest.fail('Transcription must not switch providers.'))
+    response=c.post('/api/setup/files/'+uploaded.json()['id']+'/transcribe')
+    assert response.status_code==409 and 'local Whisper model' in response.json()['detail']
+
 def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('backup-note.txt',b'Attachment backup sample','text/plain')});assert uploaded.status_code==201
     password='attachment-backup-test-password';export=c.post('/api/setup/backup/export',json={'password':password});assert export.status_code==200,export.text

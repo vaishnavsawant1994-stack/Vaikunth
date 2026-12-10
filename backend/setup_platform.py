@@ -2,6 +2,7 @@
 import base64
 import binascii
 import hashlib
+import hmac
 import io
 import json
 import math
@@ -432,6 +433,42 @@ def preview_attachment(ident:str,request:Request):return attachment_file(ident,r
 
 @router.get('/files/{ident}/download')
 def download_attachment(ident:str,request:Request):return attachment_file(ident,request,True)
+
+@router.post('/files/{ident}/transcribe')
+def transcribe_attachment(ident:str,request:Request):
+    """Explicitly transcribe one managed audio/video file with the selected local Whisper model."""
+    voice.guard(request)
+    with db() as c:
+        row=c.execute('SELECT a.record_id,a.media_type,a.size,a.sha256,a.storage_name,r.payload FROM attachments a JOIN records r ON r.id=a.record_id WHERE a.id=?',(ident,)).fetchone()
+    if not row:raise HTTPException(404,'Attachment not found.')
+    if row['media_type'] not in ('audio/wav','audio/x-wav','audio/mpeg','video/mp4'):
+        raise HTTPException(415,'Only WAV, MP3 and MP4 attachments can be transcribed.')
+    path=ROOT/'attachments'/row['storage_name']
+    if not path.is_file():raise HTTPException(410,'Attachment data is missing.')
+    data=path.read_bytes()
+    if len(data)!=row['size'] or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),row['sha256']):
+        raise HTTPException(409,'Attachment integrity check failed.')
+    prefs=voice.prefs();model=prefs.stt
+    if model not in voice.CATALOG or voice.CATALOG[model]['kind']!='stt':
+        raise HTTPException(409,'Select a local Whisper model in Voice settings before transcription; cloud providers are not used here.')
+    if not voice.installed(model):raise HTTPException(409,'Download the selected local Whisper model before transcription.')
+    ext={'audio/wav':'.wav','audio/x-wav':'.wav','audio/mpeg':'.mp3','video/mp4':'.mp4'}[row['media_type']]
+    result=voice.local_transcribe(model,prefs.language,data,ext).strip()
+    if not result:raise HTTPException(422,'No speech was recognized.')
+    old=Record.model_validate_json(row['payload'])
+    marker='\n\nLocal transcript:\n'
+    base=old.content.split(marker,1)[0]
+    record=old.model_copy(update={'content':(base+marker+result)[:50_000]})
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        current=c.execute('SELECT payload FROM records WHERE id=?',(row['record_id'],)).fetchone()
+        if not current:raise HTTPException(409,'Linked Knowledge record was removed.')
+        latest=Record.model_validate_json(current['payload'])
+        latest_base=latest.content.split(marker,1)[0]
+        record=latest.model_copy(update={'content':(latest_base+marker+result)[:50_000]})
+        c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),now(),row['record_id']))
+        audit(c,'attachment_transcribed','knowledge',row['record_id'])
+    return {'transcript':result[:50_000],'model':model,'local_only':True,'record_id':row['record_id']}
 
 @router.get('/memory/graph')
 def memory_graph(request:Request):
