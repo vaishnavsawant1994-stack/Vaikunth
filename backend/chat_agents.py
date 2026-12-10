@@ -1,0 +1,225 @@
+"""Bounded, locally planned Chat agent runs with explicit per-action approval."""
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from backend import setup_platform as sp, voice
+from backend import chat_workspace as cw
+
+router = APIRouter(prefix='/api/chat-workspace')
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+
+class PlanRequest(Strict):
+    revision: str = Field(min_length=1, max_length=64)
+    request_id: str
+    model: str = Field('', max_length=200)
+
+    @field_validator('request_id')
+    @classmethod
+    def valid_request_id(cls, value):
+        try:
+            uuid.UUID(value)
+        except ValueError as exc:
+            raise ValueError('Agent request ID must be a UUID.') from exc
+        return value
+
+
+class ProposedTask(Strict):
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(min_length=1, max_length=4000)
+
+    @field_validator('title', 'description')
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError('Agent task fields cannot be blank.')
+        return value.strip()
+
+
+class AgentPlan(Strict):
+    summary: str = Field(min_length=1, max_length=2000)
+    tasks: list[ProposedTask] = Field(min_length=1, max_length=5)
+
+
+class RunDecision(Strict):
+    revision: str = Field(min_length=1, max_length=64)
+
+
+def ensure_tables(c):
+    c.execute('''CREATE TABLE IF NOT EXISTS chat_agent_runs(
+        run_id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+        request_id TEXT NOT NULL UNIQUE,
+        revision TEXT NOT NULL,
+        model TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('awaiting_approval','completed','cancelled')),
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    )''')
+    c.execute('CREATE INDEX IF NOT EXISTS chat_agent_run_chat_idx ON chat_agent_runs(chat_id,created)')
+    c.execute('''CREATE TABLE IF NOT EXISTS chat_agent_steps(
+        run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
+        step_index INTEGER NOT NULL,
+        tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task')),
+        arguments TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('awaiting_approval','completed','cancelled')),
+        record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        PRIMARY KEY(run_id,step_index)
+    )''')
+
+
+def _run(c, run_id):
+    row = c.execute('SELECT * FROM chat_agent_runs WHERE run_id=?', (run_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, 'Agent run not found.')
+    steps = []
+    for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index', (run_id,)):
+        record = sp.get_record(c, step['record_id']) if step['record_id'] else None
+        steps.append({
+            'index': step['step_index'], 'tool': step['tool'],
+            'arguments': json.loads(step['arguments']), 'status': step['status'],
+            'result': ({'task': record} if record else None),
+        })
+    return {
+        'run_id': row['run_id'], 'chat_id': row['chat_id'], 'request_id': row['request_id'],
+        'revision': row['revision'], 'model': row['model'], 'summary': row['summary'],
+        'status': row['status'], 'created': row['created'], 'updated': row['updated'],
+        'steps': steps, 'completed_steps': sum(s['status'] == 'completed' for s in steps),
+        'total_steps': len(steps),
+    }
+
+
+def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
+    with cw.store(True) as c:
+        ensure_tables(c)
+        old = c.execute('SELECT run_id,chat_id,revision FROM chat_agent_runs WHERE request_id=?', (request_id,)).fetchone()
+        if old:
+            if old['chat_id'] != chat_id or old['revision'] != revision:
+                raise HTTPException(409, 'Agent request ID is already used by another plan.')
+            return _run(c, old['run_id'])
+        item = cw.conversation(c, chat_id, include_messages=False)
+        if item['meta']['mode'] != 'agent' or not item['meta']['local_only']:
+            raise HTTPException(403, 'Supervised Agent Chat requires a saved, local-only conversation in Agent mode.')
+        if item['meta']['archived'] or item['meta']['deleted']:
+            raise HTTPException(409, 'Restore this conversation before starting an agent run.')
+        if item['revision'] != revision:
+            raise HTTPException(409, 'Conversation changed while the agent plan was generated.')
+        run_id = str(uuid.uuid4())
+        now = sp.now()
+        c.execute('INSERT INTO chat_agent_runs VALUES (?,?,?,?,?,?,?,?,?)', (
+            run_id, chat_id, request_id, revision, model, plan.summary, 'awaiting_approval', now, now,
+        ))
+        for index, task in enumerate(plan.tasks):
+            c.execute('INSERT INTO chat_agent_steps VALUES (?,?,?,?,?,?,?,?)', (
+                run_id, index, 'create_workspace_task', task.model_dump_json(),
+                'awaiting_approval', None, now, now,
+            ))
+        sp.audit(c, 'chat_agent_plan_created', 'workspace', run_id)
+        return _run(c, run_id)
+
+
+@router.get('/agents/tools')
+def tools(request: Request):
+    voice.guard(request)
+    return {'tools': [{'name': 'create_workspace_task', 'description': 'Create one local Workspace task after explicit approval.', 'approval_required': True, 'side_effects': 'Creates one local task record.'}]}
+
+
+@router.get('/chats/{chat_id}/agent-runs')
+def list_runs(chat_id: str, request: Request):
+    voice.guard(request)
+    with cw.store() as c:
+        ensure_tables(c)
+        item = cw.conversation(c, chat_id, include_messages=False)
+        if item['meta']['mode'] != 'agent' or not item['meta']['local_only']:
+            raise HTTPException(403, 'Agent run history is available only to local-only Agent chats.')
+        ids = [r['run_id'] for r in c.execute('SELECT run_id FROM chat_agent_runs WHERE chat_id=? ORDER BY created DESC LIMIT 20', (chat_id,))]
+        return {'runs': [_run(c, run_id) for run_id in ids]}
+
+
+@router.get('/agent-runs/{run_id}')
+def get_run(run_id: str, request: Request):
+    voice.guard(request)
+    with cw.store() as c:
+        ensure_tables(c)
+        result = _run(c, run_id)
+        item = cw.conversation(c, result['chat_id'], include_messages=False)
+        if item['meta']['mode'] != 'agent' or not item['meta']['local_only']:
+            raise HTTPException(403, 'Agent run is not available outside a local-only Agent chat.')
+        return result
+
+
+@router.post('/agent-runs/{run_id}/steps/{step_index}/approve')
+def approve_step(run_id: str, step_index: int, body: RunDecision, request: Request):
+    voice.guard(request)
+    if step_index < 0 or step_index > 4:
+        raise HTTPException(422, 'Agent step index is outside the bounded plan.')
+    with cw.store(True) as c:
+        ensure_tables(c)
+        run = c.execute('SELECT * FROM chat_agent_runs WHERE run_id=?', (run_id,)).fetchone()
+        if not run:
+            raise HTTPException(404, 'Agent run not found.')
+        item = cw.conversation(c, run['chat_id'], include_messages=False)
+        if item['meta']['mode'] != 'agent' or not item['meta']['local_only']:
+            raise HTTPException(403, 'Agent execution requires a local-only Agent chat.')
+        if item['meta']['archived'] or item['meta']['deleted']:
+            raise HTTPException(409, 'Restore this conversation before approving an agent action.')
+        if body.revision != run['revision'] or item['revision'] != run['revision']:
+            raise HTTPException(409, 'Conversation changed since this plan. Generate a fresh plan before approving actions.')
+        step = c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? AND step_index=?', (run_id, step_index)).fetchone()
+        if not step:
+            raise HTTPException(404, 'Agent step not found.')
+        if step['status'] == 'completed':
+            return _run(c, run_id)
+        if run['status'] != 'awaiting_approval' or step['status'] != 'awaiting_approval':
+            raise HTTPException(409, 'This agent step is no longer awaiting approval.')
+        if step['tool'] != 'create_workspace_task':
+            raise HTTPException(403, 'This tool is not in the restricted local registry.')
+        args = ProposedTask.model_validate_json(step['arguments'])
+        task = sp.validate_record(sp.Record(
+            module='workspace', kind='task', title=args.title,
+            content=args.description, tags='supervised-agent',
+        ))
+        record_id = str(uuid.uuid4())
+        now = sp.now()
+        c.execute('INSERT INTO records VALUES (?,?,?,?,?)', (record_id, task.module, task.model_dump_json(), now, now))
+        c.execute('UPDATE chat_agent_steps SET status=?,record_id=?,updated=? WHERE run_id=? AND step_index=?', ('completed', record_id, now, run_id, step_index))
+        remaining = c.execute("SELECT COUNT(*) FROM chat_agent_steps WHERE run_id=? AND status='awaiting_approval'", (run_id,)).fetchone()[0]
+        run_status = 'completed' if remaining == 0 else 'awaiting_approval'
+        c.execute('UPDATE chat_agent_runs SET status=?,updated=? WHERE run_id=?', (run_status, now, run_id))
+        sp.audit(c, 'chat_agent_task_created', 'workspace', record_id)
+        return _run(c, run_id)
+
+
+@router.post('/agent-runs/{run_id}/cancel')
+def cancel_run(run_id: str, body: RunDecision, request: Request):
+    voice.guard(request)
+    with cw.store(True) as c:
+        ensure_tables(c)
+        run = c.execute('SELECT * FROM chat_agent_runs WHERE run_id=?', (run_id,)).fetchone()
+        if not run:
+            raise HTTPException(404, 'Agent run not found.')
+        item = cw.conversation(c, run['chat_id'], include_messages=False)
+        if item['meta']['mode'] != 'agent' or not item['meta']['local_only']:
+            raise HTTPException(403, 'Agent execution requires a local-only Agent chat.')
+        if body.revision != run['revision']:
+            raise HTTPException(409, 'Agent run revision does not match.')
+        if run['status'] == 'cancelled':
+            return _run(c, run_id)
+        if run['status'] == 'completed':
+            raise HTTPException(409, 'Completed agent actions cannot be rolled back.')
+        now = sp.now()
+        c.execute("UPDATE chat_agent_steps SET status='cancelled',updated=? WHERE run_id=? AND status='awaiting_approval'", (now, run_id))
+        c.execute("UPDATE chat_agent_runs SET status='cancelled',updated=? WHERE run_id=?", (now, run_id))
+        sp.audit(c, 'chat_agent_run_cancelled', 'workspace', run_id)
+        return _run(c, run_id)
