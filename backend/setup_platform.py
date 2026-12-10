@@ -420,7 +420,15 @@ def export_backup(p:Password,request:Request):
         c.execute('BEGIN IMMEDIATE')
         from backend.chat_workspace import backup_snapshot
         snapshot=backup_snapshot(c) # also migrates legacy JSON chats before their metadata is serialized
-        payload={'version':3,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump(),'chat_workspace':snapshot}
+        attachment_rows=c.execute('SELECT a.*,r.payload FROM attachments a JOIN records r ON r.id=a.record_id ORDER BY a.id').fetchall()
+        attachments=[]
+        for row in attachment_rows:
+            file_path=ROOT/'attachments'/row['storage_name']
+            try:blob=file_path.read_bytes()
+            except OSError:raise HTTPException(409,'An attachment is missing; repair or remove it before backup.')
+            if len(blob)!=row['size'] or hashlib.sha256(blob).hexdigest()!=row['sha256']:raise HTTPException(409,'An attachment failed integrity validation; repair or remove it before backup.')
+            attachments.append({'id':row['id'],'record_id':row['record_id'],'filename':row['filename'],'media_type':row['media_type'],'size':row['size'],'sha256':row['sha256'],'content':base64.b64encode(blob).decode('ascii')})
+        payload={'version':3,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments}
         raw=json.dumps(payload,ensure_ascii=False).encode()
         if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
         envelope=encrypt(raw,p.password);audit(c,'exported','backup')
@@ -436,24 +444,51 @@ def restore_backup(p:Restore,request:Request):
             if ident in ids:raise ValueError()
             ids.add(ident);record=validate_record(Record.model_validate({k:v for k,v in raw.items() if k not in ('id','created','updated')}))
             validated.append((ident,record))
-    except (KeyError,TypeError,AttributeError,ValidationError,ValueError):raise HTTPException(422,'Backup contains invalid data.')
-    with db() as c:
-        c.execute('BEGIN IMMEDIATE')
-        existing={r['id']:unpack(r) for r in c.execute('SELECT * FROM records')}
-        conflicts=[ident for ident,r in validated if ident in existing and any(existing[ident][k]!=v for k,v in r.model_dump().items())]
-        additions=[(ident,r) for ident,r in validated if ident not in existing]
-        if conflicts:raise HTTPException(409,'Backup conflicts with existing records; no records changed.')
-        if len(existing)+len(additions)>MAX_RECORDS:raise HTTPException(409,'Restore exceeds record limit.')
-        from backend.chat_workspace import restore_snapshot
-        snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
-        if data['version'] in (2,3) and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
-        chat_counts=restore_snapshot(c,snapshot,validated,False) if snapshot is not None else {}
-        if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'preferences_will_change':pref!=preferences(c),**chat_counts}
-        # Restore preferences but never automatically opt in to memory context.
-        pref.context_enabled=False
-        for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
-        from backend.chat_workspace import ensure_tables,migrate_legacy_records
-        ensure_tables(c);migrate_legacy_records(c,[ident for ident,r in additions if r.module=='memory' and r.kind=='conversation'])
-        if snapshot is not None:restore_snapshot(c,snapshot,validated,True)
-        write_preferences(c,pref);audit(c,'restored','backup')
-        return {'restored':len(additions),'preferences_restored':True,**chat_counts}
+        incoming=[];attachment_ids=set();record_map=dict(validated)
+        for item in data.get('attachments',[]):
+            ident=str(uuid.UUID(item['id']));record_id=str(uuid.UUID(item['record_id']))
+            if ident in attachment_ids or record_id not in record_map or record_map[record_id].module!='knowledge' or record_map[record_id].kind!='document':raise ValueError()
+            attachment_ids.add(ident);filename=item['filename'];media=item['media_type'];ext=Path(filename).suffix.casefold()
+            if not filename or len(filename)>240 or '/' in filename or '\\' in filename or ext not in ATTACHMENT_TYPES or media not in ATTACHMENT_TYPES[ext]:raise ValueError()
+            blob=base64.b64decode(item['content'],validate=True);digest=hashlib.sha256(blob).hexdigest()
+            if not blob or len(blob)>MAX_ATTACHMENT or item['size']!=len(blob) or item['sha256']!=digest or not valid_attachment_content(ext,blob):raise ValueError()
+            incoming.append({'id':ident,'record_id':record_id,'filename':filename,'media_type':media,'size':len(blob),'sha256':digest,'blob':blob})
+    except (KeyError,TypeError,AttributeError,ValidationError,ValueError,binascii.Error):raise HTTPException(422,'Backup contains invalid data or attachments.')
+    written=[]
+    try:
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            existing={r['id']:unpack(r) for r in c.execute('SELECT * FROM records')}
+            conflicts=[ident for ident,r in validated if ident in existing and any(existing[ident][k]!=v for k,v in r.model_dump().items())]
+            additions=[(ident,r) for ident,r in validated if ident not in existing]
+            if conflicts:raise HTTPException(409,'Backup conflicts with existing records; no records changed.')
+            if len(existing)+len(additions)>MAX_RECORDS:raise HTTPException(409,'Restore exceeds record limit.')
+            current_attachments={row['id']:row for row in c.execute('SELECT * FROM attachments')}
+            for item in incoming:
+                old=current_attachments.get(item['id'])
+                if old and any(old[k]!=item[k] for k in ('record_id','filename','media_type','size','sha256')):raise HTTPException(409,'Backup attachment conflicts with existing data; no records changed.')
+            new_attachments=[item for item in incoming if item['id'] not in current_attachments]
+            from backend.chat_workspace import restore_snapshot
+            snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
+            if data['version'] in (2,3) and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
+            chat_counts=restore_snapshot(c,snapshot,validated,False) if snapshot is not None else {}
+            if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'new_attachments':len(new_attachments),'attachment_bytes':sum(x['size'] for x in new_attachments),'preferences_will_change':pref!=preferences(c),**chat_counts}
+            pref.context_enabled=False
+            for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
+            from backend.chat_workspace import ensure_tables,migrate_legacy_records
+            ensure_tables(c);migrate_legacy_records(c,[ident for ident,r in additions if r.module=='memory' and r.kind=='conversation'])
+            if snapshot is not None:restore_snapshot(c,snapshot,validated,True)
+            for item in new_attachments:
+                directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True);storage=str(uuid.uuid4())+Path(item['filename']).suffix.casefold();target=directory/storage
+                fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+                with os.fdopen(fd,'wb') as out:out.write(item['blob'])
+                written.append(target)
+                c.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)',(item['id'],item['record_id'],item['filename'],item['media_type'],item['size'],item['sha256'],storage,now()))
+            write_preferences(c,pref);audit(c,'restored','backup')
+            result={'restored':len(additions),'restored_attachments':len(new_attachments),'preferences_restored':True,**chat_counts}
+        return result
+    except BaseException:
+        for target in written:
+            try:target.unlink(missing_ok=True)
+            except OSError:pass
+        raise

@@ -49,6 +49,21 @@ def test_managed_attachment_rejects_unsafe_type_or_name(c,name,media):
 def test_managed_attachment_checks_content_signature_and_json(c,name,media,content):
     assert c.post('/api/setup/files',files={'file':(name,content,media)}).status_code==415
 
+def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
+    uploaded=c.post('/api/setup/files',files={'file':('backup-note.txt',b'Attachment backup sample','text/plain')});assert uploaded.status_code==201
+    password='attachment-backup-test-password';export=c.post('/api/setup/backup/export',json={'password':password});assert export.status_code==200,export.text
+    envelope=export.json()['envelope'];assert b'Attachment backup sample' not in envelope.encode()
+    monkeypatch.setattr(s,'ROOT',tmp_path/'restored')
+    payload={'password':password,'envelope':envelope,'confirm':False};preview=c.post('/api/setup/backup/restore',json=payload)
+    assert preview.status_code==200 and preview.json()['new_attachments']==1
+    tampered=s.decrypt(envelope,password);tampered['attachments'][0]['sha256']='0'*64
+    bad_envelope=s.encrypt(json.dumps(tampered).encode(),password)
+    assert c.post('/api/setup/backup/restore',json={**payload,'envelope':bad_envelope,'confirm':True}).status_code==422
+    restored=c.post('/api/setup/backup/restore',json={**payload,'confirm':True});assert restored.status_code==200 and restored.json()['restored_attachments']==1
+    item=c.get('/api/setup/files').json()['files'][0]
+    assert c.get('/api/setup/files/'+item['id']+'/content').content==b'Attachment backup sample'
+    repeated=c.post('/api/setup/backup/restore',json={**payload,'confirm':True});assert repeated.status_code==200 and repeated.json()['restored_attachments']==0
+
 @pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
 def test_records_all_modules(c,module,kind):
     extra={'content':'https://example.com'} if module=='browser' else {'due':'2025-01-01T10:00:00Z'} if module=='automation' else {}
