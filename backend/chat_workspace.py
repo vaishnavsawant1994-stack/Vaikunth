@@ -1147,6 +1147,16 @@ def import_chat(p:ImportChat,request:Request):
     m=Meta(local_only=True,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids)))
     with store(True) as c:return save(c,Save(title=p.title,tags=p.tags,messages=messages,meta=m))
 
+@router.post('/import/preview')
+def preview_import(p:ImportChat,request:Request):
+    voice.guard(request)
+    source_ids=[x.id for x in p.messages if x.id]
+    if len(set(source_ids))!=len(source_ids):raise HTTPException(422,'Duplicate source message ID.')
+    warnings=[]
+    if p.meta.folder or p.meta.project or p.meta.task or p.meta.linked_files or p.meta.linked_memories:
+        warnings.append('Folder, project, task and linked-record relationships are not imported; the new chat will be local-only.')
+    return {'valid':True,'title':p.title,'tags':p.tags,'message_count':len(p.messages),'text_characters':sum(len(m.content) for m in p.messages),'warnings':warnings,'creates_new_local_copy':True,'message_ids_will_be_remapped':True}
+
 @router.post('/chats/{ident}/merge',status_code=201)
 def merge_chat(ident:str,p:Merge,request:Request):
     voice.guard(request)

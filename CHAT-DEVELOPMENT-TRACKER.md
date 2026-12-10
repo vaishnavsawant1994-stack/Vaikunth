@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: b65b58c73569351f5f4bef800551467be4d58780 on main; Windows CI run 48503813022 is in progress. Duplicate export-control cleanup is local and not yet pushed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: be18f555be84be8871fc72237c21b5071f52ac71 on main; Windows CI run 48505028437 is in progress. Server-validated import preview integration is local and not yet pushed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed re
 
 ### CHAT-K single-conversation export and import confirmation (in progress)
 
-- The existing chat management form already exposes JSON, Markdown and TXT export actions from canonical server records; browser acceptance opened the Options menu and observed those three actions. This slice adds import-file preflight validation and a confirmation preview with title and message count before import. The server then performs authoritative validation and creates a local copy with remapped IDs.
-- Verification after removing the duplicate controls: Vite/TypeScript production build passed at 423.45 KB JS / 125.73 KB gzip; frontend tests passed 5/5. Backend suite remains 166 passing and desktop checks 2 Rust tests plus Cargo/runtime/security 3/3 from the attachment backup slice.
-- Browser acceptance on 2026-12-10 opened the real chat options menu and observed JSON, Markdown and TXT exports. Uploading a synthetic one-message Vaikunth JSON produced a confirmation dialog showing the import title, message count and ID-remapping notice; the prompt was dismissed, so no duplicate chat was created. Actual file download bytes remain unverified.
+- The existing chat management form already exposes JSON, Markdown and TXT export actions from canonical server records; browser acceptance opened the Options menu and observed those actions. This slice adds the authenticated `/import/preview` endpoint, which validates the full import schema and duplicate source IDs without writing, reports message count and foreign-link warnings, and is called before the UI confirmation. Import then creates a local-only copy with remapped IDs.
+- Verification after the preview API integration: full `scripts/test-all.ps1` passed (167 backend, 5 frontend; TypeScript and Vite passed; JS bundle 423.55 KB / 125.76 KB gzip). `scripts/test-desktop.ps1` passed Rust 2/2, Cargo check and runtime/security 3/3.
+- Browser acceptance on 2026-12-10 opened the real chat options menu and observed JSON, Markdown and TXT exports. Uploading a synthetic one-message Vaikunth JSON produced a server-validated confirmation showing the title, message count, ID-remapping notice and a warning that foreign folder/linked-file relationships will not transfer; the prompt was dismissed, so no duplicate chat was created. Actual downloaded file bytes remain unverified.
 - Still pending: multiple-chat/folder/project/task exports, PDF and encrypted archive formats, batch import preview/conflict UX, attachment inclusion in standalone exports, and native/package acceptance. CHAT-K remains Partial.

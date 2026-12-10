@@ -15,6 +15,15 @@ def create(api,title='Example',meta=None):
     r=api.post(P+'/chats',json={'title':title,'messages':[{'role':'user','content':'hello there'},{'role':'assistant','content':'hi'}],'meta':meta or {}})
     assert r.status_code==201,r.text
     return r.json()
+
+def test_import_preview_validates_without_writing_and_warns_on_foreign_links(api):
+    payload={'version':1,'title':'Preview only','tags':'synthetic','messages':[{'id':'source-1','role':'user','content':'A sample import.'}],'meta':{'folder':'foreign-folder','linked_files':['foreign-file']}}
+    before=api.get(P+'/library').json()['chats'];preview=api.post(P+'/import/preview',json=payload)
+    assert preview.status_code==200,preview.text
+    assert preview.json()['valid'] and preview.json()['message_count']==1 and preview.json()['message_ids_will_be_remapped']
+    assert preview.json()['warnings'] and api.get(P+'/library').json()['chats']==before
+    duplicate={**payload,'messages':[payload['messages'][0],payload['messages'][0]]}
+    assert api.post(P+'/import/preview',json=duplicate).status_code==422
 def folder(api,name,parent=''):
     r=api.post(P+'/folders',json={'name':name,'parent':parent,'instructions':'Project '+name})
     assert r.status_code==201,r.text
