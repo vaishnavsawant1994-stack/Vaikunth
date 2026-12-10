@@ -16,6 +16,7 @@ import {ChatSidebar,MainNavigation,ConversationDetails,detailTabs,chatApi,emptyM
 import type {ChatDocument,ChatInfo,Meta,DetailTab} from './chat-workspace';
 import {SplitChatPane} from './split-chat-pane';
 import {withInferenceSlot} from './inference-queue';
+import {hasConversationChanges} from './chat-state';
 
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
 let desktopShell=false;
@@ -144,8 +145,6 @@ function App() {
   const [error,setError] = useState('');
   const [health,setHealth] = useState<Health | null>(null);
   const [checking,setChecking] = useState(false);
-  const activeDirty=!!activeChat&&(JSON.stringify(messages)!==JSON.stringify(activeChat.messages)||JSON.stringify(currentMeta)!==JSON.stringify(activeChat.meta));
-  const unsaved=(!activeChat&&messages.length>0)||activeDirty||!!draft.trim();
   const busy = useRef(false);
   const saveInFlight=useRef(false);
   const createIdempotencyKey=useRef('');
@@ -153,6 +152,8 @@ function App() {
   const bottom = useRef<HTMLDivElement>(null);
   const historyRequest=useRef(0);
   const historySnapshot=useRef<Message[]>([]);
+  const activeDirty=!!activeChat&&hasConversationChanges(messages,historySnapshot.current,currentMeta,activeChat.meta);
+  const unsaved=(!activeChat&&messages.length>0)||activeDirty||!!draft.trim();
   const appendIdempotency=useRef('');
   const scrollBox=useRef<HTMLDivElement>(null);
   const preserveScroll=useRef<number|null>(null);
