@@ -17,6 +17,7 @@ import type {ChatDocument,ChatInfo,Meta,DetailTab} from './chat-workspace';
 import {SplitChatPane} from './split-chat-pane';
 import {withInferenceSlot} from './inference-queue';
 import {hasConversationChanges} from './chat-state';
+import {loadRecoveredDraft as loadDraftContent} from './chat-recovery';
 
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
 let desktopShell=false;
@@ -261,7 +262,7 @@ function App() {
   function changeDraftRecovery(value:boolean){setDraftRecovery(value);try{localStorage.setItem('vaikunth.chat.draft_recovery',String(value));}catch{}void chatApi('/preferences','PUT',{auto_save:autosave,draft_recovery:value,restore_tabs:restoreTabs}).then(()=>{if(!value)for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith('vaikunth.chat.draft.'))localStorage.removeItem(key);}}).catch(e=>{setDraftRecovery(!value);setSavedNotice('Draft recovery preference could not be saved: '+e.message);});}
   function changeRestoreTabs(value:boolean){setRestoreTabs(value);if(!value)try{localStorage.removeItem('vaikunth.chat.tabs.v1');}catch{}void chatApi('/preferences','PUT',{auto_save:autosave,draft_recovery:draftRecovery,restore_tabs:value}).catch(e=>{setRestoreTabs(!value);setSavedNotice('Tab restoration preference could not be saved: '+e.message);});}
   function recoveredDraft(id:string){if(!draftRecovery)return '';try{const raw=localStorage.getItem('vaikunth.chat.draft.'+id);if(!raw)return '';const value=JSON.parse(raw) as {text?:unknown};return typeof value.text==='string'?value.text.slice(0,12000):'';}catch{return '';}}
-  async function loadRecoveredDraft(id:string){if(!draftRecovery)return '';try{const value=await chatApi<{content:string;conflict:boolean}>('/drafts/'+encodeURIComponent(id));return typeof value.content==='string'?value.content.slice(0,12000):'';}catch{return recoveredDraft(id);}}
+  async function loadRecoveredDraft(id:string){if(!draftRecovery)return '';return loadDraftContent(()=>chatApi<{content:string;conflict:boolean}>('/drafts/'+encodeURIComponent(id)),()=>recoveredDraft(id));}
 
   useEffect(()=>{
     if(!restorePreferencesLoaded||!restoreTabs||restoreStarted.current)return;
