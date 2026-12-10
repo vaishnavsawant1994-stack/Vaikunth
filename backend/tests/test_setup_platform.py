@@ -1,6 +1,8 @@
 import json
 import io
 import zipfile
+from pathlib import Path
+from types import SimpleNamespace
 from PIL import Image
 from datetime import datetime, timedelta, timezone
 import pytest
@@ -115,9 +117,31 @@ def test_managed_pdf_extracts_embedded_text_for_local_search(c):
     record=c.get('/api/setup/records',params={'module':'knowledge','query':'searchable PDF'}).json()['records'][0]
     assert record['id']==uploaded.json()['record_id'] and 'Vaikunth searchable PDF phrase' in record['content']
 
+def test_scanned_pdf_uses_bounded_local_ocr_for_search(c,monkeypatch):
+    image=io.BytesIO();Image.new('RGB',(32,24),'white').save(image,format='PNG');png=image.getvalue();calls=[]
+    monkeypatch.setattr(s.shutil,'which',lambda name:{'pdftoppm':'pdftoppm.exe','tesseract':'tesseract.exe'}.get(name))
+    def run(args,**kwargs):
+        calls.append((args,kwargs))
+        if Path(args[0]).stem.casefold()=='pdftoppm':
+            Path(args[-1]).with_suffix('.png').write_bytes(png);return SimpleNamespace(returncode=0,stdout=b'')
+        return SimpleNamespace(returncode=0,stdout=b'Vaikunth scanned PDF OCR marker 9281\n')
+    monkeypatch.setattr(s.subprocess,'run',run)
+    uploaded=c.post('/api/setup/files',files={'file':('scanned.pdf',make_text_pdf(''),'application/pdf')})
+    assert uploaded.status_code==201,uploaded.text
+    assert len(calls)==2 and Path(calls[0][0][0]).stem.casefold()=='pdftoppm' and calls[0][1]['input'].startswith(b'%PDF-')
+    assert calls[0][1]['timeout']<=10 and calls[1][1]['timeout']<=10
+    record=c.get('/api/setup/records',params={'module':'knowledge','query':'scanned PDF OCR marker'}).json()['records'][0]
+    assert record['id']==uploaded.json()['record_id'] and record['content']=='Vaikunth scanned PDF OCR marker 9281'
+
 def test_managed_pdf_rejects_malformed_document(c):
     rejected=c.post('/api/setup/files',files={'file':('invalid.pdf',b'%PDF-not-a-valid-pdf','application/pdf')})
     assert rejected.status_code==415
+
+def test_poppler_winget_install_is_discovered_when_not_on_path(monkeypatch,tmp_path):
+    binary=tmp_path/'Microsoft'/'WinGet'/'Packages'/'oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe'/'poppler-26.09.0'/'Library'/'bin'/'pdftoppm.exe'
+    binary.parent.mkdir(parents=True);binary.write_bytes(b'fixture executable marker')
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path));monkeypatch.setattr(s.shutil,'which',lambda _:None)
+    assert s.pdf_renderer_executable()==str(binary)
 
 def test_audio_attachment_transcription_uses_only_selected_local_model(c,monkeypatch):
     audio=b'RIFF'+bytes([24,0,0,0])+b'WAVEfmt '

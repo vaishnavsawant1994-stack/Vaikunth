@@ -13,6 +13,8 @@ import secrets
 import shutil
 import sqlite3
 import subprocess
+import tempfile
+import time
 import uuid
 import zipfile
 import xml.etree.ElementTree as ET
@@ -51,6 +53,8 @@ MAX_OFFICE_UNPACKED = 50_000_000
 MAX_ATTACHMENT_IMAGE_PIXELS = 20_000_000
 MAX_PDF_PAGES = 200
 MAX_PDF_PAGE_STREAM = 2_000_000
+MAX_PDF_OCR_PAGES = 10
+MAX_PDF_OCR_SECONDS = 90
 
 def validate_image_content(data):
     try:
@@ -97,26 +101,81 @@ def extract_office_text(ext, data):
     except (zipfile.BadZipFile,KeyError,ET.ParseError,RuntimeError) as exc:
         raise ValueError('Invalid Office document structure.') from exc
 
+def pdf_renderer_executable():
+    executable=shutil.which('pdftoppm')
+    if executable or os.name!='nt':return executable
+    local=os.environ.get('LOCALAPPDATA')
+    if not local:return None
+    packages=Path(local)/'Microsoft'/'WinGet'/'Packages'
+    candidates=[]
+    try:
+        for package in packages.glob('oschwartz10612.Poppler_*'):
+            candidates.extend(package.glob('poppler-*/Library/bin/pdftoppm.exe'))
+    except OSError:
+        return None
+    return str(sorted(candidates,key=lambda path:path.parts[-4],reverse=True)[0]) if candidates else None
+
 def extract_pdf_text(data):
-    """Extract bounded embedded PDF text; scanned pages remain metadata-only."""
+    """Extract embedded PDF text and bounded local OCR from scanned pages."""
     from pypdf import PdfReader
     try:
         reader=PdfReader(io.BytesIO(data),strict=True,root_object_recovery_limit=1000,xref_stream_maximum_entries=100_000,xref_rebuild_maximum_entries=100_000)
         if reader.is_encrypted:return ''
         if len(reader.pages)>MAX_PDF_PAGES:raise ValueError('PDF exceeds the 200-page extraction limit.')
-        output=[];total=0
-        for page in reader.pages:
+        output=[];total=0;scanned=[]
+        for index,page in enumerate(reader.pages,1):
             stream=page.get_contents()
             if stream and len(stream.get_data())>MAX_PDF_PAGE_STREAM:raise ValueError('PDF page content exceeds the extraction limit.')
             text=page.extract_text() or ''
-            if text:
+            if text.strip():
                 piece=text[:MAX_ATTACHMENT_EXTRACTED-total]
                 output.append(piece);total+=len(piece)
+            elif index<=MAX_PDF_OCR_PAGES:
+                scanned.append(index)
             if total>=MAX_ATTACHMENT_EXTRACTED:break
+        pdftoppm=pdf_renderer_executable()
+        tesseract=shutil.which('tesseract')
+        if not tesseract and os.name=='nt':
+            candidate=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Tesseract-OCR'/'tesseract.exe'
+            if candidate.is_file():tesseract=str(candidate)
+        if scanned and pdftoppm and tesseract and total<MAX_ATTACHMENT_EXTRACTED:
+            deadline=time.monotonic()+MAX_PDF_OCR_SECONDS
+            for index in scanned:
+                if time.monotonic()>=deadline or total>=MAX_ATTACHMENT_EXTRACTED:break
+                try:
+                    with tempfile.TemporaryDirectory(prefix='vaikunth-pdf-ocr-') as temporary:
+                        prefix=Path(temporary)/'page'
+                        rendered=subprocess.run([pdftoppm,'-f',str(index),'-l',str(index),'-singlefile','-png','-r','120','-scale-to','2000','-',str(prefix)],input=data,capture_output=True,timeout=max(1,min(10,deadline-time.monotonic())),check=False)
+                        image_path=prefix.with_suffix('.png')
+                        if rendered.returncode!=0 or not image_path.is_file() or image_path.stat().st_size>15_000_000:continue
+                        image=image_path.read_bytes();validate_image_content(image)
+                        if time.monotonic()>=deadline:break
+                        result=subprocess.run([tesseract,str(image_path),'stdout','-l','eng','--psm','3'],capture_output=True,timeout=max(1,min(10,deadline-time.monotonic())),check=False)
+                        if result.returncode==0:
+                            text=result.stdout.decode('utf-8','replace').strip()
+                            if text:
+                                piece=text[:MAX_ATTACHMENT_EXTRACTED-total]
+                                output.append(piece);total+=len(piece)
+                except (OSError,ValueError,subprocess.TimeoutExpired):
+                    continue
         return '\n'.join(output)[:MAX_ATTACHMENT_EXTRACTED].strip()
     except ValueError:raise
     except Exception as exc:
         raise ValueError('Invalid or unsupported PDF structure.') from exc
+
+def validate_pdf_content(data):
+    """Validate a PDF without invoking optional rasterizers or OCR engines."""
+    from pypdf import PdfReader
+    try:
+        reader=PdfReader(io.BytesIO(data),strict=True,root_object_recovery_limit=1000,xref_stream_maximum_entries=100_000,xref_rebuild_maximum_entries=100_000)
+        if reader.is_encrypted:return True
+        if len(reader.pages)>MAX_PDF_PAGES:raise ValueError('PDF exceeds the 200-page extraction limit.')
+        for page in reader.pages:
+            stream=page.get_contents()
+            if stream and len(stream.get_data())>MAX_PDF_PAGE_STREAM:raise ValueError('PDF page content exceeds the extraction limit.')
+        return True
+    except ValueError:raise
+    except Exception as exc:raise ValueError('Invalid or unsupported PDF structure.') from exc
 
 def valid_attachment_content(ext,data):
     signatures={'.png':lambda b:b.startswith(b'\x89PNG\r\n\x1a\n'),'.jpg':lambda b:b.startswith(b'\xff\xd8\xff'),'.jpeg':lambda b:b.startswith(b'\xff\xd8\xff'),'.webp':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WEBP','.gif':lambda b:b.startswith((b'GIF87a',b'GIF89a')),'.pdf':lambda b:b.startswith(b'%PDF-'),'.wav':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WAVE','.mp3':lambda b:b.startswith(b'ID3') or len(b)>1 and b[0]==0xff and b[1]&0xe0==0xe0,'.mp4':lambda b:len(b)>=12 and b[4:8]==b'ftyp','.docx':lambda b:b.startswith(b'PK\x03\x04'),'.xlsx':lambda b:b.startswith(b'PK\x03\x04'),'.pptx':lambda b:b.startswith(b'PK\x03\x04')}
@@ -127,7 +186,7 @@ def valid_attachment_content(ext,data):
             try:validate_image_content(data)
             except ValueError:return False
         if ext=='.pdf':
-            try:extract_pdf_text(data)
+            try:validate_pdf_content(data)
             except ValueError:return False
         if ext in ('.docx','.xlsx','.pptx'):
             try:extract_office_text(ext,data)
