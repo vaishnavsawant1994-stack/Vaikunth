@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hasConversationChanges} from '../src/chat-state.ts';
+import {clearLastChatFolder,hasConversationChanges,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
 const meta = {folder:'',summary:'',favorite:false};
@@ -17,4 +17,23 @@ test('editing a loaded message remains dirty until it matches the saved page',()
 
 test('metadata edits remain dirty even when message pages are unchanged',()=>{
   assert.equal(hasConversationChanges(page,page,{...meta,summary:'new summary'},meta),true);
+});
+
+test('last folder is restored as an identifier and Temporary Chat cannot replace it',()=>{
+  const values=new Map();
+  const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
+  writeLastChatFolder(storage,'folder-1',false);
+  assert.equal(readLastChatFolder(storage),'folder-1');
+  writeLastChatFolder(storage,'temporary-folder',true);
+  assert.equal(readLastChatFolder(storage),'folder-1');
+  writeLastChatFolder(storage,'',false);
+  assert.equal(readLastChatFolder(storage),'folder-1');
+  clearLastChatFolder(storage);
+  assert.equal(readLastChatFolder(storage),'');
+});
+
+test('last folder preference safely tolerates unavailable browser storage',()=>{
+  const storage={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');},removeItem(){throw Error('blocked');}};
+  assert.equal(readLastChatFolder(storage),'');
+  assert.doesNotThrow(()=>writeLastChatFolder(storage,'folder-1',false));
 });
