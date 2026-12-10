@@ -1,4 +1,6 @@
 import json
+import io
+import zipfile
 from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
@@ -55,6 +57,20 @@ def test_managed_attachment_storage_quota(c,monkeypatch):
     rejected=c.post('/api/setup/files',files={'file':('quota.txt',b'eleven bytes','text/plain')})
     assert rejected.status_code==413 and c.get('/api/setup/files').json()['total_files']==0
     assert not list((s.ROOT/'attachments').glob('*'))
+
+def test_managed_docx_extracts_bounded_text_for_local_search(c):
+    raw=io.BytesIO()
+    with zipfile.ZipFile(raw,'w',zipfile.ZIP_DEFLATED) as office:
+        office.writestr('[Content_Types].xml','<Types/>')
+        office.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Vaikunth searchable office phrase</w:t></w:r></w:p></w:body></w:document>')
+    uploaded=c.post('/api/setup/files',files={'file':('notes.docx',raw.getvalue(),'application/vnd.openxmlformats-officedocument.wordprocessingml.document')})
+    assert uploaded.status_code==201,uploaded.text
+    record=c.get('/api/setup/records',params={'module':'knowledge','query':'searchable office'}).json()['records'][0]
+    assert record['id']==uploaded.json()['record_id'] and record['content']=='Vaikunth searchable office phrase'
+
+def test_managed_office_attachment_rejects_invalid_package(c):
+    rejected=c.post('/api/setup/files',files={'file':('invalid.docx',b'PK\\x03\\x04not-a-package','application/vnd.openxmlformats-officedocument.wordprocessingml.document')})
+    assert rejected.status_code==415
 
 def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('backup-note.txt',b'Attachment backup sample','text/plain')});assert uploaded.status_code==201

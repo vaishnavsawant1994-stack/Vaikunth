@@ -2,6 +2,7 @@
 import base64
 import binascii
 import hashlib
+import io
 import json
 import math
 import os
@@ -11,6 +12,8 @@ import secrets
 import shutil
 import sqlite3
 import uuid
+import zipfile
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -40,10 +43,41 @@ ATTACHMENT_TYPES = {
     '.xlsx': ('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',),
     '.pptx': ('application/vnd.openxmlformats-officedocument.presentationml.presentation',),
 }
+MAX_ATTACHMENT_EXTRACTED = 50_000
+MAX_OFFICE_UNPACKED = 50_000_000
+
+def extract_office_text(ext, data):
+    """Extract bounded plain text from inert OOXML parts; never execute macros."""
+    required={'.docx':'word/document.xml','.xlsx':'xl/workbook.xml','.pptx':'ppt/presentation.xml'}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            infos=archive.infolist()
+            if len(infos)>2000 or sum(item.file_size for item in infos)>MAX_OFFICE_UNPACKED:
+                raise ValueError('Office document expands beyond the extraction limit.')
+            names={item.filename for item in infos}
+            if required[ext] not in names or any(name.startswith('/') or '..' in Path(name).parts for name in names):
+                raise ValueError('Invalid Office document structure.')
+            if ext=='.docx': selected=[required[ext]]
+            elif ext=='.pptx': selected=sorted(name for name in names if name.startswith('ppt/slides/slide') and name.endswith('.xml'))
+            else: selected=[name for name in ('xl/sharedStrings.xml',) if name in names]
+            output=[]
+            for name in selected:
+                root=ET.fromstring(archive.read(name))
+                output.extend(node.text.strip() for node in root.iter() if node.tag.endswith('}t') and node.text and node.text.strip())
+                if sum(map(len,output))>=MAX_ATTACHMENT_EXTRACTED: break
+            return '\n'.join(output)[:MAX_ATTACHMENT_EXTRACTED]
+    except (zipfile.BadZipFile,KeyError,ET.ParseError,RuntimeError) as exc:
+        raise ValueError('Invalid Office document structure.') from exc
+
 def valid_attachment_content(ext,data):
     signatures={'.png':lambda b:b.startswith(b'\x89PNG\r\n\x1a\n'),'.jpg':lambda b:b.startswith(b'\xff\xd8\xff'),'.jpeg':lambda b:b.startswith(b'\xff\xd8\xff'),'.webp':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WEBP','.gif':lambda b:b.startswith((b'GIF87a',b'GIF89a')),'.pdf':lambda b:b.startswith(b'%PDF-'),'.wav':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WAVE','.mp3':lambda b:b.startswith(b'ID3') or len(b)>1 and b[0]==0xff and b[1]&0xe0==0xe0,'.mp4':lambda b:len(b)>=12 and b[4:8]==b'ftyp','.docx':lambda b:b.startswith(b'PK\x03\x04'),'.xlsx':lambda b:b.startswith(b'PK\x03\x04'),'.pptx':lambda b:b.startswith(b'PK\x03\x04')}
     check=signatures.get(ext)
-    if check:return check(data)
+    if check:
+        if not check(data):return False
+        if ext in ('.docx','.xlsx','.pptx'):
+            try:extract_office_text(ext,data)
+            except ValueError:return False
+        return True
     try:
         text=data.decode('utf-8')
         if any(ord(ch)<32 and ch not in '\r\n\t' for ch in text):return False
@@ -310,7 +344,7 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
         with os.fdopen(fd,'wb') as out:out.write(data)
         created=True
         text_exts={'.txt','.md','.json','.csv','.py','.ts','.tsx','.js','.jsx','.rs','.css','.xml'}
-        extracted=data.decode('utf-8-sig')[:50000] if ext in text_exts else ''
+        extracted=data.decode('utf-8-sig')[:MAX_ATTACHMENT_EXTRACTED] if ext in text_exts else extract_office_text(ext,data) if ext in ('.docx','.xlsx','.pptx') else ''
         record_content=extracted.strip() or f'Local attachment · {media} · {len(data)} bytes · SHA-256 {digest}'
         record=Record(module='knowledge',kind='document',title=filename,content=record_content)
         with db() as c:
