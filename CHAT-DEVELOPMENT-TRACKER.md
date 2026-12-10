@@ -280,4 +280,4 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 ### CHAT-K encrypted archive confirmation readability follow-up
 
 - Corrected the encrypted archive import confirmation so preview warnings render on separate lines instead of literal `\n` text.
-- Verification: `npm run build` passed TypeScript and Vite (439.01 KB JS / 129.42 KB gzip); `git diff --check` passed. The existing Windows CI run for archive commit `8bb2a9d` remains in progress and does not yet include this local follow-up.
+- Verification: `npm run build` passed TypeScript and Vite (439.01 KB JS / 129.42 KB gzip); `git diff --check` passed. Windows CI run **48636507074** for `8bb2a9d` remains in progress; CI run **48637804110** for this follow-up commit `a678367` is also in progress.
