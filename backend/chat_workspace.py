@@ -152,6 +152,9 @@ class BatchExport(Strict):
         if len(set(v))!=len(v):raise ValueError('Duplicate conversation ID')
         return v
 
+class MessageExport(Strict):
+    format: Literal['json','md','txt','pdf']='txt'
+
 class Merge(Strict):
     other: str=Field(max_length=64)
     title: str=Field(min_length=1,max_length=160)
@@ -1273,6 +1276,51 @@ def export_chats(p:BatchExport,request:Request):
     if p.format!='pdf':raw=value.encode('utf-8')
     if len(raw)>8_000_000:raise HTTPException(413,'Selected export exceeds the 8 MB limit.')
     return Response(raw,media_type=media,headers={'Content-Disposition':f'attachment; filename="vaikunth-chats.{ext}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+def render_message_pdf(title,message):
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle,getSampleStyleSheet
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import Paragraph,SimpleDocTemplate
+    font='Helvetica';windows=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts'
+    for index,path in enumerate((windows/'Nirmala.ttc',windows/'arial.ttf',Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'))):
+        if path.is_file():
+            try:font=f'VaikunthMessage{index}';pdfmetrics.registerFont(TTFont(font,str(path),subfontIndex=0 if path.suffix=='.ttc' else None));break
+            except Exception:font='Helvetica'
+    styles=getSampleStyleSheet();heading=ParagraphStyle('VaikunthMessageTitle',parent=styles['Title'],fontName=font);body=ParagraphStyle('VaikunthMessageBody',parent=styles['BodyText'],fontName=font,leading=14)
+    def para(value):
+        clean=''.join(ch for ch in str(value) if ord(ch)>=32 or ch in '\n\r\t')
+        return html.escape(clean,quote=False).replace('\r\n','\n').replace('\n','<br/>')
+    output=io.BytesIO();story=[Paragraph(para(title),heading),Paragraph('You' if message['role']=='user' else 'Vaikunth',styles['Heading3']),Paragraph(para(message['content']),body)]
+    try:SimpleDocTemplate(output,pagesize=letter,title='Vaikunth message export',author='Vaikunth').build(story)
+    except (UnicodeEncodeError,ValueError):
+        output.seek(0);output.truncate(0)
+        story=[Paragraph(para(title.encode('cp1252','replace').decode('cp1252')),styles['Title']),Paragraph('You' if message['role']=='user' else 'Vaikunth',styles['Heading3']),Paragraph(para(message['content'].encode('cp1252','replace').decode('cp1252')),styles['BodyText'])]
+        SimpleDocTemplate(output,pagesize=letter,title='Vaikunth message export',author='Vaikunth').build(story)
+    return output.getvalue()
+
+@router.post('/chats/{ident}/messages/{message_id}/export')
+def export_message(ident:str,message_id:str,p:MessageExport,request:Request):
+    voice.guard(request)
+    with store() as c:
+        record=sp.get_record(c,ident)
+        if record['module']!='memory' or record['kind']!='conversation':raise HTTPException(404,'Conversation not found.')
+        row=c.execute('SELECT message_id,created,role,content,parent_id,provider,model FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,message_id)).fetchone()
+        title=record['title']
+    if not row:raise HTTPException(404,'Message not found.')
+    message=dict(row);message['id']=message.pop('message_id')
+    if p.format=='json':
+        raw=json.dumps({'version':1,'conversation_title':title,'message':message},ensure_ascii=False,indent=2).encode('utf-8');media='application/json'
+    elif p.format=='pdf':raw=render_message_pdf(title,message);media='application/pdf'
+    else:
+        label='You' if message['role']=='user' else 'Vaikunth'
+        value=f'{title}\n\n{label}\n{message["content"]}'
+        if p.format=='md':value=f'# {title}\n\n## {label}\n\n{message["content"]}';media='text/markdown;charset=utf-8'
+        else:media='text/plain;charset=utf-8'
+        raw=value.encode('utf-8')
+    if len(raw)>2_000_000:raise HTTPException(413,'Single-message export exceeds the 2 MB limit.')
+    return Response(raw,media_type=media,headers={'Content-Disposition':f'attachment; filename="vaikunth-message.{p.format}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
 @router.post('/chats/{ident}/merge',status_code=201)
 def merge_chat(ident:str,p:Merge,request:Request):

@@ -30,6 +30,11 @@ export async function exportSavedChats(ids:string[],format:'json'|'md'|'txt'|'pd
  if(!response.ok){let message='Export failed.';try{const body=await response.json();if(typeof body.detail==='string')message=body.detail;}catch{}throw Error(message);}
  const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=`vaikunth-chat${ids.length===1?'':'s'}.${format}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
+export async function exportSavedMessage(chatId:string,messageId:string,format:'json'|'md'|'txt'|'pdf'){
+ const response=await fetch('/api/chat-workspace/chats/'+encodeURIComponent(chatId)+'/messages/'+encodeURIComponent(messageId)+'/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({format}),cache:'no-store'});
+ if(!response.ok){let message='Message export failed.';try{const body=await response.json();if(typeof body.detail==='string')message=body.detail;}catch{}throw Error(message);}
+ const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='vaikunth-message.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
 export function MainNavigation({page,disabled,dueCount,onNavigate,onChat}:{page:Page;disabled:boolean;dueCount:number;onNavigate:(p:Page)=>void;onChat:()=>void}){
  const groups:{label:string;icon:string;pages:Page[]}[]=[{label:'Second Brain',icon:'memory',pages:['memory','knowledge']},{label:'My Work',icon:'case',pages:['workspace','projects','tasks']},{label:'AI Capabilities',icon:'bot',pages:['agents','automation','skills']}];
  const [expanded,setExpanded]=useState<string[]>([]);

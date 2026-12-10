@@ -58,6 +58,22 @@ def test_pdf_chat_export_preserves_unicode_and_escapes_markup(api):
     text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
     assert 'नमस्ते' in text and '<script>literal</script>' in text
 
+def test_single_message_exports_use_stable_id_and_only_that_message(api):
+    saved=create(api,'Single message export')
+    selected=saved['messages'][0]
+    for fmt,expected in [('json','application/json'),('md','text/markdown'),('txt','text/plain'),('pdf','application/pdf')]:
+        response=api.post(P+f"/chats/{saved['id']}/messages/{selected['id']}/export",json={'format':fmt})
+        assert response.status_code==200 and response.headers['content-type'].startswith(expected)
+        if fmt=='json':
+            payload=response.json();assert payload['message']['id']==selected['id'] and payload['message']['content']=='hello there'
+        elif fmt=='pdf':
+            from pypdf import PdfReader
+            text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
+            assert 'hello there' in text and 'hi' not in text
+        else:assert 'hello there' in response.text and 'hi' not in response.text
+    missing=api.post(P+f"/chats/{saved['id']}/messages/{uuid.uuid4()}/export",json={'format':'txt'})
+    assert missing.status_code==404
+
 def test_batch_import_rejects_duplicate_ids_without_partial_write(api):
     item={'title':'Bad duplicate','messages':[{'id':'same','role':'user','content':'one'},{'id':'same','role':'assistant','content':'two'}]}
     payload={'version':2,'chats':[{'title':'Valid first','messages':[{'role':'user','content':'first'}]},item]}
