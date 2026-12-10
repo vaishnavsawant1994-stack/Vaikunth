@@ -85,6 +85,23 @@ def folder(api,name,parent=''):
     r=api.post(P+'/folders',json={'name':name,'parent':parent,'instructions':'Project '+name})
     assert r.status_code==201,r.text
     return r.json()
+
+def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(api):
+    root=folder(api,'Export root');child=folder(api,'Nested export',root['id']);other=folder(api,'Outside export')
+    create(api,'Root chat',{'folder':root['id']});create(api,'Nested chat',{'folder':child['id']});create(api,'Outside chat',{'folder':other['id']})
+    response=api.post(P+'/export/scope',json={'scope':'folder','scope_id':root['id'],'format':'json'})
+    assert response.status_code==200,response.text
+    assert {item['title'] for item in response.json()['chats']}=={'Root chat','Nested chat'}
+    invalid=api.post(P+'/export/scope',json={'scope':'folder','scope_id':str(uuid.uuid4()),'format':'json'})
+    assert invalid.status_code==404
+
+def test_scoped_export_selects_project_and_task_conversations(api):
+    project=link(api,'project','Export project');task=link(api,'task','Export task')
+    create(api,'Project-linked',{'project':project});create(api,'Task-linked',{'task':task});create(api,'Unlinked')
+    for scope,ident,title in [('project',project,'Project-linked'),('task',task,'Task-linked')]:
+        response=api.post(P+'/export/scope',json={'scope':scope,'scope_id':ident,'format':'json'})
+        assert response.status_code==200,response.text
+        assert [item['title'] for item in response.json()['chats']]==[title]
 def organize(api,c,**changes):
     return api.put(P+'/chats/'+c['id']+'/organize',json={'title':c['title'],'tags':c['tags'],'revision':c['revision'],'meta':{**c['meta'],**changes}})
 def link(api,kind,title):

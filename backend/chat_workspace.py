@@ -152,6 +152,11 @@ class BatchExport(Strict):
         if len(set(v))!=len(v):raise ValueError('Duplicate conversation ID')
         return v
 
+class ScopeExport(Strict):
+    scope: Literal['folder','project','task']
+    scope_id: str = Field(min_length=1,max_length=64)
+    format: Literal['json','md','txt','pdf']='json'
+
 class MessageExport(Strict):
     format: Literal['json','md','txt','pdf']='txt'
 
@@ -1404,6 +1409,42 @@ def export_chats(p:BatchExport,request:Request):
     if p.format!='pdf':raw=value.encode('utf-8')
     if len(raw)>8_000_000:raise HTTPException(413,'Selected export exceeds the 8 MB limit.')
     return Response(raw,media_type=media,headers={'Content-Disposition':f'attachment; filename="vaikunth-chats.{ext}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+@router.post('/export/scope')
+def export_chat_scope(p:ScopeExport,request:Request):
+    """Export a bounded folder tree or the chats linked to a project/task."""
+    voice.guard(request)
+    if p.scope=='folder':
+        try: root=str(uuid.UUID(p.scope_id))
+        except ValueError: raise HTTPException(422,'Invalid folder ID.')
+        with store() as c:
+            folder(c,root)
+            folders={row['id']:Folder.model_validate_json(row['payload']) for row in c.execute('SELECT id,payload FROM chat_folders')}
+            children_by_parent={}
+            for ident,item in folders.items():
+                children_by_parent.setdefault(item.parent,[]).append(ident)
+            included={root};pending=[root]
+            while pending:
+                parent=pending.pop()
+                children=[ident for ident in children_by_parent.get(parent,[]) if ident not in included]
+                included.update(children);pending.extend(children)
+            rows=c.execute("SELECT r.id,r.updated,cm.payload FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' ORDER BY r.updated DESC,r.id").fetchall()
+            ids=[row['id'] for row in rows if (Meta.model_validate_json(row['payload']).folder in included)]
+    else:
+        try: scope_id=str(uuid.UUID(p.scope_id))
+        except ValueError: raise HTTPException(422,'Invalid workspace record ID.')
+        expected='project' if p.scope=='project' else 'task'
+        with store() as c:
+            linked=sp.get_record(c,scope_id)
+            if linked['module']!='workspace' or linked['kind']!=expected:
+                raise HTTPException(404,f'{expected.title()} not found.')
+            rows=c.execute("SELECT r.id,cm.payload FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' ORDER BY r.updated DESC,r.id").fetchall()
+            ids=[row['id'] for row in rows if getattr(Meta.model_validate_json(row['payload']),p.scope)==scope_id]
+    if not ids:
+        raise HTTPException(404,'No conversations match this export scope.')
+    if len(ids)>50:
+        raise HTTPException(413,'Scoped export is limited to 50 conversations; select a smaller folder or scope.')
+    return export_chats(BatchExport(chat_ids=ids,format=p.format),request)
 
 def render_message_pdf(title,message):
     from reportlab.lib.pagesizes import letter
