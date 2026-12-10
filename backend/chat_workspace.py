@@ -1123,7 +1123,10 @@ def backup_snapshot(c):
     agent_runs={}
     for run in c.execute('SELECT * FROM chat_agent_runs'):
         agent_runs[run['run_id']]={k:run[k] for k in ('chat_id','request_id','revision','model','summary','status','created','updated')}
-        agent_runs[run['run_id']]['steps']=[{k:step[k] for k in ('step_index','tool','arguments','status','record_id','created','updated')} for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index',(run['run_id'],))]
+        agent_runs[run['run_id']]['steps']=[{k:step[k] for k in ('step_index','tool','arguments','status','record_id','created','updated','attempt_count','last_error')} for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index',(run['run_id'],))]
+        step_statuses=[step['status'] for step in agent_runs[run['run_id']]['steps']]
+        if run['status']=='awaiting_approval' and 'failed' in step_statuses and 'awaiting_approval' not in step_statuses:
+            agent_runs[run['run_id']]['status']='failed'
     return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':{r['id']:{'chat_id':r['chat_id'],'created':r['created'],'payload':json.loads(r['payload'])} for r in c.execute('SELECT * FROM chat_versions')},'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'agent_runs':agent_runs}
 
 def restore_snapshot(c,snapshot,validated,confirm):
@@ -1172,17 +1175,18 @@ def restore_snapshot(c,snapshot,validated,confirm):
         for key,value in raw_runs.items():
             run_id=str(uuid.UUID(key));chat_id=str(uuid.UUID(value['chat_id']));request_id=str(uuid.UUID(value['request_id']))
             revision=str(value['revision']);model=str(value['model']);summary=str(value['summary']);status=value['status'];created=str(value['created']);updated=str(value['updated']);raw_steps=value['steps']
-            if request_id in agent_request_ids or chat_id not in rec or rec[chat_id].kind!='conversation' or chat_id not in ms or ms[chat_id].mode!='agent' or not ms[chat_id].local_only or len(revision)>64 or len(model)>200 or not summary.strip() or len(summary)>2000 or len(created)>64 or len(updated)>64 or status not in ('awaiting_approval','completed','cancelled') or not isinstance(raw_steps,list) or not 1<=len(raw_steps)<=5:raise ValueError()
+            if request_id in agent_request_ids or chat_id not in rec or rec[chat_id].kind!='conversation' or chat_id not in ms or ms[chat_id].mode!='agent' or not ms[chat_id].local_only or len(revision)>64 or len(model)>200 or not summary.strip() or len(summary)>2000 or len(created)>64 or len(updated)>64 or status not in ('awaiting_approval','failed','completed','cancelled') or not isinstance(raw_steps,list) or not 1<=len(raw_steps)<=5:raise ValueError()
             agent_request_ids.add(request_id)
             steps=[]
             for index,step in enumerate(raw_steps):
-                if step['step_index']!=index or step['tool']!='create_workspace_task' or step['status'] not in ('awaiting_approval','completed','cancelled'):raise ValueError()
+                step_status=step['status'];attempt_count=step.get('attempt_count',0);last_error=step.get('last_error','')
+                if step['step_index']!=index or step['tool']!='create_workspace_task' or step_status not in ('awaiting_approval','failed','completed','cancelled') or type(attempt_count) is not int or not 0<=attempt_count<=10000 or not isinstance(last_error,str) or len(last_error)>500:raise ValueError()
                 args=chat_agents.ProposedTask.model_validate_json(step['arguments']);record_id=str(uuid.UUID(step['record_id'])) if step['record_id'] else None
-                if (step['status']=='completed')!=(record_id is not None) or len(str(step['created']))>64 or len(str(step['updated']))>64:raise ValueError()
+                if (step_status=='completed')!=(record_id is not None) or (step_status=='failed')!=(bool(last_error) and record_id is None) or len(str(step['created']))>64 or len(str(step['updated']))>64:raise ValueError()
                 if record_id and (record_id not in rec or rec[record_id].module!='workspace' or rec[record_id].kind!='task'):raise ValueError()
-                steps.append({'step_index':index,'tool':step['tool'],'arguments':args.model_dump_json(),'status':step['status'],'record_id':record_id,'created':str(step['created']),'updated':str(step['updated'])})
+                steps.append({'step_index':index,'tool':step['tool'],'arguments':args.model_dump_json(),'status':step_status,'record_id':record_id,'created':str(step['created']),'updated':str(step['updated']),'attempt_count':attempt_count,'last_error':last_error})
             statuses=[step['status'] for step in steps]
-            if (status=='completed' and any(x!='completed' for x in statuses)) or (status=='cancelled' and ('awaiting_approval' in statuses or 'cancelled' not in statuses)) or (status=='awaiting_approval' and 'awaiting_approval' not in statuses):raise ValueError()
+            if (status=='completed' and any(x!='completed' for x in statuses)) or (status=='cancelled' and ('awaiting_approval' in statuses or 'failed' in statuses or 'cancelled' not in statuses)) or (status=='awaiting_approval' and 'awaiting_approval' not in statuses) or (status=='failed' and ('failed' not in statuses or 'awaiting_approval' in statuses)):raise ValueError()
             agent_runs[run_id]={'chat_id':chat_id,'request_id':request_id,'revision':revision,'model':model,'summary':summary,'status':status,'created':created,'updated':updated,'steps':steps}
         from collections import Counter
         if any(n>20 for n in Counter(v['chat_id'] for v in versions.values()).values()):raise ValueError()
@@ -1244,8 +1248,12 @@ def restore_snapshot(c,snapshot,validated,confirm):
             if k not in existing['ai_task_actions']:c.execute('INSERT INTO chat_ai_task_actions VALUES (?,?,?,?)',(v['suggestion_id'],v['task_index'],v['record_id'],v['created']))
         for run_id,value in agent_runs.items():
             if run_id not in existing.get('agent_runs',{}):
-                c.execute('INSERT INTO chat_agent_runs VALUES (?,?,?,?,?,?,?,?,?)',(run_id,value['chat_id'],value['request_id'],value['revision'],value['model'],value['summary'],value['status'],value['created'],value['updated']))
-                c.executemany('INSERT INTO chat_agent_steps VALUES (?,?,?,?,?,?,?,?)',[(run_id,step['step_index'],step['tool'],step['arguments'],step['status'],step['record_id'],step['created'],step['updated']) for step in value['steps']])
+                db_status='awaiting_approval' if value['status']=='failed' else value['status']
+                # Importing a conversation assigns a fresh local record revision; bind
+                # pending approvals to that restored revision while preserving content.
+                restored_revision=c.execute('SELECT updated FROM records WHERE id=?',(value['chat_id'],)).fetchone()['updated']
+                c.execute('INSERT INTO chat_agent_runs VALUES (?,?,?,?,?,?,?,?,?)',(run_id,value['chat_id'],value['request_id'],restored_revision,value['model'],value['summary'],db_status,value['created'],value['updated']))
+                c.executemany('INSERT INTO chat_agent_steps(run_id,step_index,tool,arguments,status,record_id,created,updated,attempt_count,last_error) VALUES (?,?,?,?,?,?,?,?,?,?)',[(run_id,step['step_index'],step['tool'],step['arguments'],step['status'],step['record_id'],step['created'],step['updated'],step['attempt_count'],step['last_error']) for step in value['steps']])
         for chat_id,items in message_map.items():
             if chat_id not in existing['messages']:
                 c.executemany('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',[(chat_id,m.id,i,m.role,m.content,m.created,m.parent_id,m.provider,m.model) for i,m in enumerate(items)])

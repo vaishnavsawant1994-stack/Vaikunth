@@ -1,6 +1,7 @@
 """Bounded, locally planned Chat agent runs with explicit per-action approval."""
 import json
 import re
+import sqlite3
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
@@ -72,7 +73,7 @@ def ensure_tables(c):
         revision TEXT NOT NULL,
         model TEXT NOT NULL,
         summary TEXT NOT NULL,
-        status TEXT NOT NULL CHECK(status IN ('awaiting_approval','completed','cancelled')),
+        status TEXT NOT NULL CHECK(status IN ('awaiting_approval','failed','completed','cancelled')),
         created TEXT NOT NULL,
         updated TEXT NOT NULL
     )''')
@@ -86,8 +87,36 @@ def ensure_tables(c):
         record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
         created TEXT NOT NULL,
         updated TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count>=0),
+        last_error TEXT NOT NULL DEFAULT '',
         PRIMARY KEY(run_id,step_index)
     )''')
+    # Migrate the v1 step status constraint and add durable retry diagnostics.
+    definition = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_agent_steps'").fetchone()[0]
+    columns = {row['name'] for row in c.execute('PRAGMA table_info(chat_agent_steps)')}
+    if "'failed'" not in definition:
+        c.execute('ALTER TABLE chat_agent_steps RENAME TO chat_agent_steps_v1')
+        c.execute('''CREATE TABLE chat_agent_steps(
+            run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task')),
+            arguments TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('awaiting_approval','failed','completed','cancelled')),
+            record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count>=0),
+            last_error TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(run_id,step_index)
+        )''')
+        c.execute('''INSERT INTO chat_agent_steps(run_id,step_index,tool,arguments,status,record_id,created,updated)
+            SELECT run_id,step_index,tool,arguments,status,record_id,created,updated FROM chat_agent_steps_v1''')
+        c.execute('DROP TABLE chat_agent_steps_v1')
+        columns = {row['name'] for row in c.execute('PRAGMA table_info(chat_agent_steps)')}
+    if 'attempt_count' not in columns:
+        c.execute('ALTER TABLE chat_agent_steps ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0')
+    if 'last_error' not in columns:
+        c.execute("ALTER TABLE chat_agent_steps ADD COLUMN last_error TEXT NOT NULL DEFAULT ''")
 
 
 def _run(c, run_id):
@@ -100,12 +129,17 @@ def _run(c, run_id):
         steps.append({
             'index': step['step_index'], 'tool': step['tool'],
             'arguments': json.loads(step['arguments']), 'status': step['status'],
+            'attempt_count': step['attempt_count'], 'last_error': step['last_error'],
             'result': ({'task': record} if record else None),
         })
+    run_status = row['status']
+    statuses = [step['status'] for step in steps]
+    if run_status == 'awaiting_approval' and 'failed' in statuses and 'awaiting_approval' not in statuses:
+        run_status = 'failed'
     return {
         'run_id': row['run_id'], 'chat_id': row['chat_id'], 'request_id': row['request_id'],
         'revision': row['revision'], 'model': row['model'], 'summary': row['summary'],
-        'status': row['status'], 'created': row['created'], 'updated': row['updated'],
+        'status': run_status, 'created': row['created'], 'updated': row['updated'],
         'steps': steps, 'completed_steps': sum(s['status'] == 'completed' for s in steps),
         'total_steps': len(steps),
     }
@@ -132,7 +166,7 @@ def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
             run_id, chat_id, request_id, revision, model, plan.summary, 'awaiting_approval', now, now,
         ))
         for index, task in enumerate(plan.tasks):
-            c.execute('INSERT INTO chat_agent_steps VALUES (?,?,?,?,?,?,?,?)', (
+            c.execute('INSERT INTO chat_agent_steps(run_id,step_index,tool,arguments,status,record_id,created,updated) VALUES (?,?,?,?,?,?,?,?)', (
                 run_id, index, 'create_workspace_task', task.model_dump_json(),
                 'awaiting_approval', None, now, now,
             ))
@@ -192,23 +226,33 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             raise HTTPException(404, 'Agent step not found.')
         if step['status'] == 'completed':
             return _run(c, run_id)
-        if run['status'] != 'awaiting_approval' or step['status'] != 'awaiting_approval':
+        if run['status'] not in ('awaiting_approval', 'failed') or step['status'] not in ('awaiting_approval', 'failed'):
             raise HTTPException(409, 'This agent step is no longer awaiting approval.')
         if step['tool'] != 'create_workspace_task':
             raise HTTPException(403, 'This tool is not in the restricted local registry.')
         args = ProposedTask.model_validate_json(step['arguments'])
         if not safe_task(args):
             raise HTTPException(409, 'This saved plan contains a task requiring external access or execution. Generate a fresh plan before approving actions.')
-        task = sp.validate_record(sp.Record(
-            module='workspace', kind='task', title=args.title,
-            content=args.description, tags='supervised-agent',
-        ))
-        record_id = str(uuid.uuid4())
         now = sp.now()
-        c.execute('INSERT INTO records VALUES (?,?,?,?,?)', (record_id, task.module, task.model_dump_json(), now, now))
-        c.execute('UPDATE chat_agent_steps SET status=?,record_id=?,updated=? WHERE run_id=? AND step_index=?', ('completed', record_id, now, run_id, step_index))
+        attempts = step['attempt_count'] + 1
+        try:
+            task = sp.validate_record(sp.Record(
+                module='workspace', kind='task', title=args.title,
+                content=args.description, tags='supervised-agent',
+            ))
+            record_id = str(uuid.uuid4())
+            c.execute('INSERT INTO records VALUES (?,?,?,?,?)', (record_id, task.module, task.model_dump_json(), now, now))
+        except (HTTPException, sqlite3.Error) as exc:
+            message = str(exc.detail) if isinstance(exc, HTTPException) else 'Local task storage failed; review storage and retry.'
+            message = message[:500] or 'Local task creation failed.'
+            c.execute("UPDATE chat_agent_steps SET status='failed',record_id=NULL,attempt_count=?,last_error=?,updated=? WHERE run_id=? AND step_index=?", (attempts, message, now, run_id, step_index))
+            c.execute("UPDATE chat_agent_runs SET status='awaiting_approval',updated=? WHERE run_id=?", (now, run_id))
+            sp.audit(c, 'chat_agent_task_failed', 'workspace', run_id)
+            return _run(c, run_id)
+        c.execute("UPDATE chat_agent_steps SET status='completed',record_id=?,attempt_count=?,last_error='',updated=? WHERE run_id=? AND step_index=?", (record_id, attempts, now, run_id, step_index))
         remaining = c.execute("SELECT COUNT(*) FROM chat_agent_steps WHERE run_id=? AND status='awaiting_approval'", (run_id,)).fetchone()[0]
-        run_status = 'completed' if remaining == 0 else 'awaiting_approval'
+        failed = c.execute("SELECT COUNT(*) FROM chat_agent_steps WHERE run_id=? AND status='failed'", (run_id,)).fetchone()[0]
+        run_status = 'completed' if remaining == 0 and failed == 0 else 'awaiting_approval'
         c.execute('UPDATE chat_agent_runs SET status=?,updated=? WHERE run_id=?', (run_status, now, run_id))
         sp.audit(c, 'chat_agent_task_created', 'workspace', record_id)
         return _run(c, run_id)
@@ -232,7 +276,7 @@ def cancel_run(run_id: str, body: RunDecision, request: Request):
         if run['status'] == 'completed':
             raise HTTPException(409, 'Completed agent actions cannot be rolled back.')
         now = sp.now()
-        c.execute("UPDATE chat_agent_steps SET status='cancelled',updated=? WHERE run_id=? AND status='awaiting_approval'", (now, run_id))
+        c.execute("UPDATE chat_agent_steps SET status='cancelled',updated=? WHERE run_id=? AND status IN ('awaiting_approval','failed')", (now, run_id))
         c.execute("UPDATE chat_agent_runs SET status='cancelled',updated=? WHERE run_id=?", (now, run_id))
         sp.audit(c, 'chat_agent_run_cancelled', 'workspace', run_id)
         return _run(c, run_id)

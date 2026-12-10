@@ -2,6 +2,7 @@ import json
 import uuid
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend import chat_workspace as cw, main, setup_platform as sp
@@ -163,4 +164,87 @@ def test_agent_plan_and_approved_task_survive_encrypted_backup_restore(api, monk
     assert restored.status_code == 200, restored.text
     assert restored.json()['status'] == 'completed'
     assert restored.json()['steps'][0]['result']['task']['title'] == 'Verify backup continuity'
+
+
+def test_agent_failed_step_is_durable_retryable_and_survives_backup(api, monkeypatch, tmp_path):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'A retryable synthetic task.',
+        'tasks': [{'title': 'Retry local task validation', 'description': 'Retry the isolated task after validation is restored.'}],
+    }])
+    chat = saved(api)
+    run = plan(api, chat).json()
+    validate = sp.validate_record
+
+    def fail_validation(record):
+        raise HTTPException(422, 'Synthetic local storage validation error.')
+
+    monkeypatch.setattr(sp, 'validate_record', fail_validation)
+    failed = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': chat['revision']})
+    assert failed.status_code == 200, failed.text
+    failed_run = failed.json()
+    assert failed_run['status'] == 'failed'
+    assert failed_run['steps'][0]['status'] == 'failed'
+    assert failed_run['steps'][0]['attempt_count'] == 1
+    assert failed_run['steps'][0]['last_error'] == 'Synthetic local storage validation error.'
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
+
+    password = 'synthetic-agent-failed-backup-passphrase'
+    exported = api.post('/api/setup/backup/export', json={'password': password})
+    assert exported.status_code == 200, exported.text
+    envelope = exported.json()['envelope']
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'restored-failed-data')
+    monkeypatch.setattr(sp, 'validate_record', validate)
+    payload = {'password': password, 'envelope': envelope, 'confirm': False}
+    preview = api.post('/api/setup/backup/restore', json=payload)
+    assert preview.status_code == 200, preview.text
+    assert api.post('/api/setup/backup/restore', json={**payload, 'confirm': True}).status_code == 200
+    restored = api.get(P + f"/agent-runs/{run['run_id']}").json()
+    assert restored['status'] == 'failed'
+    assert restored['steps'][0]['attempt_count'] == 1
+    assert restored['steps'][0]['last_error'] == 'Synthetic local storage validation error.'
+
+    restored_chat = api.get(P + '/chats/' + chat['id']).json()
+    retried = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': restored_chat['revision']})
+    assert retried.status_code == 200, retried.text
+    completed = retried.json()
+    assert completed['status'] == 'completed'
+    assert completed['steps'][0]['attempt_count'] == 2
+    assert completed['steps'][0]['last_error'] == ''
+    task_id = completed['steps'][0]['result']['task']['id']
+    again = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': restored_chat['revision']})
+    assert again.status_code == 200 and again.json()['steps'][0]['result']['task']['id'] == task_id
+
+
+def test_agent_step_schema_migrates_existing_run_without_losing_state(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'A migration continuity plan.',
+        'tasks': [{'title': 'Preserve migration plan', 'description': 'Keep the approved plan available after schema migration.'}],
+    }])
+    chat = saved(api)
+    run = plan(api, chat).json()
+    with sp.db() as c:
+        c.execute('ALTER TABLE chat_agent_steps RENAME TO chat_agent_steps_new')
+        c.execute('''CREATE TABLE chat_agent_steps(
+            run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task')),
+            arguments TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('awaiting_approval','completed','cancelled')),
+            record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            PRIMARY KEY(run_id,step_index)
+        )''')
+        c.execute('''INSERT INTO chat_agent_steps(run_id,step_index,tool,arguments,status,record_id,created,updated)
+            SELECT run_id,step_index,tool,arguments,status,record_id,created,updated FROM chat_agent_steps_new''')
+        c.execute('DROP TABLE chat_agent_steps_new')
+        from backend import chat_agents
+        chat_agents.ensure_tables(c)
+        migrated = c.execute('SELECT status,attempt_count,last_error FROM chat_agent_steps WHERE run_id=?', (run['run_id'],)).fetchone()
+        assert tuple(migrated) == ('awaiting_approval', 0, '')
+        assert not c.execute('PRAGMA foreign_key_check').fetchall()
+    fetched = api.get(P + f"/agent-runs/{run['run_id']}")
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()['steps'][0]['status'] == 'awaiting_approval'
 
