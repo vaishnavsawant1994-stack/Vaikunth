@@ -24,6 +24,29 @@ def test_defaults(c):
     r=c.get('/api/setup/preferences');assert r.status_code==200 and r.json()['context_enabled'] is False
     assert c.get('/api/setup/status').json()['integrity']=='ok'
 
+def test_managed_attachment_upload_preview_link_and_delete(c):
+    uploaded=c.post('/api/setup/files',files={'file':('notes.txt',b'local attachment text','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json();assert item['size']==21 and len(item['sha256'])==64
+    listed=c.get('/api/setup/files').json()['files'];assert listed[0]['id']==item['id']
+    assert c.get('/api/setup/files/'+item['id']+'/content').content==b'local attachment text'
+    assert c.get('/api/setup/files/'+item['id']+'/download').headers['content-disposition'].startswith('attachment;')
+    linked=c.get('/api/setup/records',params={'module':'knowledge','record_id':item['record_id']}).json()['records'][0]
+    assert linked['kind']=='document' and linked['title']=='notes.txt'
+    with s.db() as db:
+        stored=db.execute('SELECT storage_name FROM attachments WHERE id=?',(item['id'],)).fetchone()['storage_name']
+    path=s.ROOT/'attachments'/stored;assert path.exists()
+    assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
+    assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
+
+@pytest.mark.parametrize('name,media', [('payload.html','text/html'),('payload.exe','application/octet-stream'),('../notes.txt','text/plain')])
+def test_managed_attachment_rejects_unsafe_type_or_name(c,name,media):
+    assert c.post('/api/setup/files',files={'file':(name,b'x',media)}).status_code==415
+
+@pytest.mark.parametrize('name,media,content', [('fake.png','image/png',b'not an image'),('bad.json','application/json',b'{broken}')])
+def test_managed_attachment_checks_content_signature_and_json(c,name,media,content):
+    assert c.post('/api/setup/files',files={'file':(name,content,media)}).status_code==415
+
 @pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
 def test_records_all_modules(c,module,kind):
     extra={'content':'https://example.com'} if module=='browser' else {'due':'2025-01-01T10:00:00Z'} if module=='automation' else {}

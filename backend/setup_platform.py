@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, UploadFile, File
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from backend import voice
 
@@ -25,6 +26,29 @@ router = APIRouter(prefix='/api/setup')
 ROOT = Path(os.getenv('VAIKUNTH_SETUP_DIR', str(Path.home()/'.vaikunth'/'setup')))
 MAX_RECORDS = 3000
 MAX_BACKUP = 8_000_000
+MAX_ATTACHMENT = 25_000_000
+ATTACHMENT_TYPES = {
+    '.txt': ('text/plain',), '.md': ('text/markdown','text/plain'), '.json': ('application/json','text/plain'),
+    '.csv': ('text/csv','text/plain','application/vnd.ms-excel'), '.pdf': ('application/pdf',),
+    '.png': ('image/png',), '.jpg': ('image/jpeg',), '.jpeg': ('image/jpeg',), '.webp': ('image/webp',),
+    '.gif': ('image/gif',), '.wav': ('audio/wav','audio/x-wav'), '.mp3': ('audio/mpeg',), '.mp4': ('video/mp4',),
+    '.py': ('text/plain',), '.ts': ('text/plain',), '.tsx': ('text/plain',),
+    '.js': ('text/plain',), '.jsx': ('text/plain',), '.rs': ('text/plain',),
+    '.css': ('text/plain',), '.xml': ('text/plain',),
+    '.docx': ('application/vnd.openxmlformats-officedocument.wordprocessingml.document',),
+    '.xlsx': ('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',),
+    '.pptx': ('application/vnd.openxmlformats-officedocument.presentationml.presentation',),
+}
+def valid_attachment_content(ext,data):
+    signatures={'.png':lambda b:b.startswith(b'\x89PNG\r\n\x1a\n'),'.jpg':lambda b:b.startswith(b'\xff\xd8\xff'),'.jpeg':lambda b:b.startswith(b'\xff\xd8\xff'),'.webp':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WEBP','.gif':lambda b:b.startswith((b'GIF87a',b'GIF89a')),'.pdf':lambda b:b.startswith(b'%PDF-'),'.wav':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WAVE','.mp3':lambda b:b.startswith(b'ID3') or len(b)>1 and b[0]==0xff and b[1]&0xe0==0xe0,'.mp4':lambda b:len(b)>=12 and b[4:8]==b'ftyp','.docx':lambda b:b.startswith(b'PK\x03\x04'),'.xlsx':lambda b:b.startswith(b'PK\x03\x04'),'.pptx':lambda b:b.startswith(b'PK\x03\x04')}
+    check=signatures.get(ext)
+    if check:return check(data)
+    try:
+        text=data.decode('utf-8')
+        if any(ord(ch)<32 and ch not in '\r\n\t' for ch in text):return False
+        if ext=='.json':json.loads(text)
+        return True
+    except (UnicodeDecodeError,ValueError):return False
 # Records are inert user-owned data, never executable instructions.
 KINDS = {
     'memory': ('fact','experience','preference','procedure','conversation'),
@@ -123,6 +147,8 @@ def db():
         c.execute('CREATE INDEX IF NOT EXISTS module_index ON records(module,updated)')
         c.execute('CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, action TEXT NOT NULL, module TEXT NOT NULL, record_id TEXT NOT NULL, at TEXT NOT NULL)')
+        c.execute('CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, filename TEXT NOT NULL, media_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_name TEXT NOT NULL UNIQUE, created TEXT NOT NULL)')
+        c.execute('CREATE INDEX IF NOT EXISTS attachment_record_index ON attachments(record_id)')
         yield c;c.commit()
     except BaseException:
         c.rollback();raise
@@ -240,8 +266,78 @@ def delete_record(ident:str,request:Request):
         if r['module'] in ('workspace','knowledge','memory'):
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
+        attachment=c.execute('SELECT storage_name FROM attachments WHERE record_id=?',(ident,)).fetchone()
         c.execute('DELETE FROM records WHERE id=?',(ident,));audit(c,'deleted',r['module'],ident)
+    if attachment:
+        try:(ROOT/'attachments'/attachment['storage_name']).unlink(missing_ok=True)
+        except OSError: pass
     return {'deleted':True}
+
+@router.get('/files')
+def list_attachments(request:Request,query:str=''):
+    voice.guard(request)
+    if len(query)>500:raise HTTPException(422,'Search query is too long.')
+    with db() as c:
+        summary=c.execute('SELECT COUNT(*),COALESCE(SUM(size),0) FROM attachments').fetchone()
+        rows=c.execute('SELECT a.id,a.record_id,a.filename,a.media_type,a.size,a.sha256,a.created,r.payload FROM attachments a JOIN records r ON r.id=a.record_id ORDER BY a.created DESC LIMIT ?', (MAX_RECORDS,)).fetchall()
+        items=[]
+        for row in rows:
+            payload=json.loads(row['payload'])
+            if query.casefold() not in (row['filename']+' '+payload.get('title','')+' '+payload.get('tags','')).casefold():continue
+            items.append({k:row[k] for k in ('id','record_id','filename','media_type','size','sha256','created')}|{'title':payload.get('title','')})
+        return {'files':items,'total_files':summary[0],'total_bytes':summary[1]}
+
+@router.post('/files',status_code=201)
+def upload_attachment(request:Request,file:UploadFile=File(...)):
+    voice.guard(request)
+    raw_filename=file.filename or ''
+    if '/' in raw_filename or '\\' in raw_filename:raise HTTPException(415,'Path components are not valid filenames.')
+    filename=Path(raw_filename).name
+    ext=Path(filename).suffix.casefold()
+    media=(file.content_type or '').split(';',1)[0].strip().casefold()
+    if not filename or len(filename)>240 or ext not in ATTACHMENT_TYPES or media not in ATTACHMENT_TYPES[ext]:
+        raise HTTPException(415,'Unsupported filename or media type.')
+    data=file.file.read(MAX_ATTACHMENT+1)
+    if not data:raise HTTPException(422,'Empty files are not accepted.')
+    if len(data)>MAX_ATTACHMENT:raise HTTPException(413,'File exceeds the 25 MB limit.')
+    if not valid_attachment_content(ext,data):raise HTTPException(415,'File contents do not match the selected file type.')
+    ident=str(uuid.uuid4());storage=str(uuid.uuid4())+ext;record_id=str(uuid.uuid4());digest=hashlib.sha256(data).hexdigest();at=now()
+    directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+    target=directory/storage;created=False
+    try:
+        fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        with os.fdopen(fd,'wb') as out:out.write(data)
+        created=True
+        record=Record(module='knowledge',kind='document',title=filename,content=f'Local attachment · {media} · {len(data)} bytes · SHA-256 {digest}')
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
+            c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,'knowledge',record.model_dump_json(),at,at))
+            c.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)',(ident,record_id,filename,media,len(data),digest,storage,at))
+            audit(c,'attachment_uploaded','knowledge',record_id)
+        return {'id':ident,'record_id':record_id,'filename':filename,'media_type':media,'size':len(data),'sha256':digest,'created':at,'title':filename}
+    except BaseException:
+        if created:
+            try:target.unlink(missing_ok=True)
+            except OSError:pass
+        raise
+    finally:file.file.close()
+
+def attachment_file(ident:str,request:Request,download:bool):
+    voice.guard(request)
+    if len(ident)>64:raise HTTPException(404,'Attachment not found.')
+    with db() as c:
+        row=c.execute('SELECT id,filename,media_type,storage_name FROM attachments WHERE id=?',(ident,)).fetchone()
+        if not row:raise HTTPException(404,'Attachment not found.')
+        path=ROOT/'attachments'/row['storage_name']
+        if not path.is_file():raise HTTPException(410,'Attachment data is missing.')
+        return FileResponse(path,media_type=row['media_type'],filename=row['filename'],content_disposition_type='attachment' if download else 'inline',headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+
+@router.get('/files/{ident}/content')
+def preview_attachment(ident:str,request:Request):return attachment_file(ident,request,False)
+
+@router.get('/files/{ident}/download')
+def download_attachment(ident:str,request:Request):return attachment_file(ident,request,True)
 
 @router.get('/memory/graph')
 def memory_graph(request:Request):
