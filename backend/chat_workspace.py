@@ -725,6 +725,30 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             if not allowed(meta,raw):continue
             excerpt=next((row[k] for k in ('title_excerpt','tag_excerpt','notes_excerpt','summary_excerpt') if '[' in (row[k] or '')),(row['title_excerpt'] or raw.get('title','')))
             add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
+        # Managed files are searchable only from conversations that explicitly link
+        # their knowledge record. Do not expose unrelated attachment metadata.
+        has_attachments=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachments'").fetchone()
+        if has_attachments:
+            clauses=[];params=[]
+            for term in terms:
+                escaped=term.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+                clauses.append("(lower(a.filename || ' ' || json_extract(ar.payload,'$.title') || ' ' || json_extract(ar.payload,'$.tags')) LIKE ? ESCAPE '\\')")
+                params.append('%'+escaped.casefold()+'%')
+            sql='''SELECT DISTINCT cm.id AS chat_id,r.payload AS record,cm.payload AS metadata,
+                    a.filename,json_extract(ar.payload,'$.title') AS file_title,a.media_type,a.created
+                    FROM attachments a JOIN records ar ON ar.id=a.record_id
+                    JOIN chat_meta cm ON EXISTS(SELECT 1 FROM json_each(cm.payload,'$.linked_files') lf WHERE lf.value=a.record_id)
+                    JOIN records r ON r.id=cm.id
+                    WHERE '''+' AND '.join(clauses)
+            for row in c.execute(sql,params):
+                raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata'])
+                if not allowed(meta,raw):continue
+                label=row['filename']+' · '+(row['file_title'] or '')+' · '+row['media_type']
+                excerpt=label
+                for term in terms:
+                    at=excerpt.casefold().find(term.casefold())
+                    if at>=0:excerpt=excerpt[:at]+'['+excerpt[at:at+len(term)]+']'+excerpt[at+len(term):]
+                add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'attachment','created':row['created'],'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'attachment','rank':-0.25})
         page=[entry[3] for entry in ordered[offset:page_end]]
         return {'query':query,'offset':offset,'limit':limit,'total':total,'results':[{k:v for k,v in item.items() if k!='rank'} for item in page]}
 

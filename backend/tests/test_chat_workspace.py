@@ -325,6 +325,22 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
     assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted'
 
+def test_search_includes_only_metadata_for_files_linked_to_conversation(api):
+    linked=create(api,'Linked file search')
+    unrelated=create(api,'Unrelated file search')
+    upload=api.post('/api/setup/files',files={'file':('vaikunth_attachment_marker_7314.txt',b'private synthetic file','text/plain')})
+    assert upload.status_code==201,upload.text
+    file=upload.json()
+    detail=api.get(P+f"/chats/{linked['id']}").json()
+    meta={**detail['meta'],'linked_files':[file['record_id']]}
+    saved=api.put(P+f"/chats/{linked['id']}/organize",json={'title':detail['title'],'tags':detail['tags'],'revision':detail['revision'],'meta':meta})
+    assert saved.status_code==200,saved.text
+    result=api.get(P+'/search',params={'query':'vaikunth_attachment_marker_7314'}).json()
+    matches=[item for item in result['results'] if item['kind']=='attachment']
+    assert len(matches)==1 and matches[0]['chat_id']==linked['id']
+    assert '[vaikunth_attachment_marker_7314]' in matches[0]['excerpt']
+    assert unrelated['id'] not in [item['chat_id'] for item in matches]
+
 def test_ai_analysis_rejects_stale_revisions_and_does_not_fallback_to_cloud(api,monkeypatch):
     from backend.ai_setup import Selection
     chat=create(api,'Stale analysis')
