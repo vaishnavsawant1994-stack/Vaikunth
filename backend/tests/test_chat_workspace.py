@@ -340,6 +340,8 @@ def test_search_includes_only_metadata_for_files_linked_to_conversation(api):
     assert len(matches)==1 and matches[0]['chat_id']==linked['id']
     assert '[vaikunth_attachment_marker_7314]' in matches[0]['excerpt']
     assert unrelated['id'] not in [item['chat_id'] for item in matches]
+    outside_date=api.get(P+'/search',params={'query':'vaikunth_attachment_marker_7314','date_from':'2100-01-01'}).json()
+    assert not [item for item in outside_date['results'] if item['kind']=='attachment']
 
 def test_ai_analysis_rejects_stale_revisions_and_does_not_fallback_to_cloud(api,monkeypatch):
     from backend.ai_setup import Selection

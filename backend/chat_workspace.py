@@ -742,7 +742,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
                     WHERE '''+' AND '.join(clauses)
             for row in c.execute(sql,params):
                 raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata'])
-                if not allowed(meta,raw):continue
+                if not allowed(meta,raw,row['created']):continue
                 label=row['filename']+' · '+(row['file_title'] or '')+' · '+row['media_type']
                 excerpt=label
                 for term in terms:

@@ -115,8 +115,8 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest reviewed imp
 
 ### CHAT-G linked attachment metadata search (working slice)
 
-- Chat search now includes a managed attachment's filename, linked record title and tags only for a conversation whose `linked_files` explicitly contains that record ID. Existing conversation eligibility filters still apply, and results are paginated with a highlighted attachment excerpt.
-- Regression: `.venv/Scripts/python.exe -m pytest backend/tests/test_chat_workspace.py -k search_includes_only_metadata_for_files_linked_to_conversation -q` — **1 passed**. The test creates an isolated synthetic attachment, links it to one chat and verifies another chat cannot see the result.
+- Chat search now includes a managed attachment's filename, linked record title and tags only for a conversation whose `linked_files` explicitly contains that record ID. Existing conversation eligibility and date filters still apply using the attachment timestamp; results are paginated with a highlighted attachment excerpt.
+- Regression: `.venv/Scripts/python.exe -m pytest backend/tests/test_chat_workspace.py -k search_includes_only_metadata_for_files_linked_to_conversation -q` — **1 passed**. The test creates an isolated synthetic attachment, links it to one chat, verifies another chat cannot see the result, and checks the date filter.
 - Browser/native search-result presentation for the new `attachment` result kind and large-history timing remain unverified. This slice does not complete CHAT-G.
 - Verification after the code change: `scripts/test-all.ps1` **148 passed**, TypeScript/Vite passed (401.29 KB JS, 119.41 KB gzip); `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. `git diff --check` passed. GitHub Windows Desktop CI run `48048901806` passed on `f412868` and produced the normal unsigned Windows installer artifact.
 - Remaining CHAT-G scope stays open: exact memory instrumentation, native/browser search acceptance, attachment metadata, broader live filter coverage, and index restore/rebuild acceptance.
