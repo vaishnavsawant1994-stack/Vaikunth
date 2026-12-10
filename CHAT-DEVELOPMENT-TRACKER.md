@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest source commit before this native acceptance slice: `4897f0f02fe3cda86fd5b547b42573f731014cd9` on main; Windows CI run 48536242179 was in progress at the start of this slice. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging acceptance source commit `03e46193fffcde2715394273993f6112313ccdfe` is on main and passed Windows CI run 48537785043, including installer and checksum steps; latest pushed tracker note is `89f5737a671fd2186109b78eaa993e742d8ec2b9`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -176,6 +176,8 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest source commi
 - The actual Tauri development window opened the conversation showing **50 of 10,000 messages loaded**. Clicking the visible **Load older messages** control loaded the next page; the accessibility tree then showed **100 of 10,000 messages loaded**. No native memory, timing or scroll-anchor measurement was taken.
 - This verifies native 10k opening at a bounded page and one older-page interaction. Native scroll anchoring, 5k live interaction, packaged runtime, crash recovery and remaining CHAT-C/CHAT-D/CHAT-E acceptance gates remain open.
 
-### CHAT-C native page anchoring spot check (2026-12-10)`r`n`r`n- GitHub Windows CI for preceding acceptance commit `03e46193fffcde2715394273993f6112313ccdfe` started as run 48537785043 and was still in progress at this tracker update. Prior source commit `4897f0f02fe3cda86fd5b547b42573f731014cd9` passed run 48536242179.
+### CHAT-C native page anchoring spot check (2026-12-10)
+
+- GitHub Windows CI run 48536242179 passed for source commit `4897f0f02fe3cda86fd5b547b42573f731014cd9`. CI run 48537785043 for acceptance commit `03e46193fffcde2715394273993f6112313ccdfe` completed successfully in 7m42s, including installer generation and checksums. GitHub emitted a Node.js 20 deprecation annotation for workflow actions; no CI step failed.
 
 - Reopened the same isolated 10,000-message synthetic chat in Tauri, loaded one older page (50 to 100), and visually compared the latest visible message before/after. It appeared to remain at essentially the same position. This is a qualitative check; no pixel measurement, scroll-wheel traversal or native resource measurement was performed, so those acceptance gates remain open.
