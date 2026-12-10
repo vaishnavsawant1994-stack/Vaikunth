@@ -34,6 +34,7 @@ router = APIRouter(prefix='/api/setup')
 ROOT = Path(os.getenv('VAIKUNTH_SETUP_DIR', str(Path.home()/'.vaikunth'/'setup')))
 MAX_RECORDS = 3000
 MAX_BACKUP = 8_000_000
+MAX_CHAT_ARCHIVE = 48_000_000
 MAX_ATTACHMENT = 25_000_000
 MAX_ATTACHMENT_STORAGE = 250_000_000
 ATTACHMENT_TYPES = {
@@ -595,7 +596,7 @@ def encrypt(payload,password):
 def encrypt_chat_archive(payload,password):
     """Encrypt a portable Chat export with a Chat-specific format and AAD."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    if not isinstance(payload,bytes) or len(payload)>MAX_BACKUP:raise HTTPException(413,'Encrypted Chat archive exceeds the 8 MB plaintext limit.')
+    if not isinstance(payload,bytes) or len(payload)>MAX_CHAT_ARCHIVE:raise HTTPException(413,'Encrypted Chat archive exceeds the 48 MB plaintext limit.')
     salt=secrets.token_bytes(16);nonce=secrets.token_bytes(12)
     cipher=AESGCM(derive(password,salt)).encrypt(nonce,payload,b'Vaikunth Chat archive v1')
     return base64.urlsafe_b64encode(b'VKC1'+salt+nonce+cipher).decode()
@@ -605,9 +606,9 @@ def decrypt_chat_archive(envelope,password):
     from cryptography.exceptions import InvalidTag
     try:
         raw=base64.b64decode(envelope,altchars=b'-_',validate=True)
-        if not raw.startswith(b'VKC1') or len(raw)>MAX_BACKUP+64 or len(raw)<48:raise ValueError()
+        if not raw.startswith(b'VKC1') or len(raw)>MAX_CHAT_ARCHIVE+64 or len(raw)<48:raise ValueError()
         data=AESGCM(derive(password,raw[4:20])).decrypt(raw[20:32],raw[32:],b'Vaikunth Chat archive v1')
-        if len(data)>MAX_BACKUP:raise ValueError()
+        if len(data)>MAX_CHAT_ARCHIVE:raise ValueError()
         return json.loads(data)
     except (ValueError,TypeError,binascii.Error,InvalidTag,UnicodeDecodeError):raise HTTPException(422,'Invalid encrypted Chat archive or incorrect password.')
 

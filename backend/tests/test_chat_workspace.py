@@ -1,4 +1,5 @@
 import json
+import base64
 import io
 import uuid
 import pytest
@@ -133,6 +134,41 @@ def test_encrypted_scoped_archive_preview_and_confirmed_folder_restore(api):
     assert restored.json()['imported']==1 and restored.json()['folders_imported']==2
     chats=api.get(P+'/library').json()['chats']
     assert len(chats)==before+1 and any(chat['title']=='Encrypted scoped chat' for chat in chats)
+
+def test_encrypted_scoped_archive_transfers_linked_attachment_bytes(api):
+    root=folder(api,'Attachment archive root')
+    uploaded=api.post('/api/setup/files',files={'file':('archive-note.txt',b'private synthetic attachment bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment=uploaded.json()
+    chat=create(api,'Attachment archive chat',{'folder':root['id'],'linked_files':[attachment['record_id']]})
+    password='synthetic linked attachment archive password'
+    exported=api.post(P+'/export/scope/encrypted',json={'scope':'folder','scope_id':root['id'],'password':password})
+    assert exported.status_code==200,exported.text
+    envelope=exported.json()['envelope']
+    assert 'private synthetic attachment bytes' not in envelope and 'archive-note.txt' not in envelope
+    archive=sp.decrypt_chat_archive(envelope,password)
+    assert len(archive['attachments'])==1
+    assert archive['attachments'][0]['record_id']==attachment['record_id']
+    assert base64.b64decode(archive['attachments'][0]['content'])==b'private synthetic attachment bytes'
+    tampered=json.loads(json.dumps(archive));tampered['attachments'][0]['content']=base64.b64encode(b'tampered bytes').decode()
+    invalid_envelope=sp.encrypt_chat_archive(json.dumps(tampered,separators=(',',':')).encode(),password)
+    assert api.post(P+'/import/encrypted/preview',json={'envelope':invalid_envelope,'password':password}).status_code==422
+    files_before=api.get('/api/setup/files').json()['total_files']
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':envelope,'password':password})
+    assert preview.status_code==200,preview.text
+    assert preview.json()['attachment_count']==1 and preview.json()['attachment_bytes']==len(b'private synthetic attachment bytes')
+    assert api.get('/api/setup/files').json()['total_files']==files_before
+    assert api.post(P+'/import/folder-tree/preview',json=archive).status_code==403
+    restored=api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password,'confirm':True})
+    assert restored.status_code==201,restored.text
+    assert restored.json()['attachments_imported']==1
+    imported=api.get(P+'/chats/'+restored.json()['chats'][0]['id']).json()
+    restored_record_id=imported['meta']['linked_files'][0]
+    assert restored_record_id!=attachment['record_id']
+    files=api.get('/api/setup/files').json()['files']
+    restored_file=next(item for item in files if item['record_id']==restored_record_id)
+    assert restored_file['id']!=attachment['id']
+    assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'private synthetic attachment bytes'
 
 def test_scoped_export_selects_project_and_task_conversations(api):
     project=link(api,'project','Export project');task=link(api,'task','Export task')

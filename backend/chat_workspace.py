@@ -1,5 +1,7 @@
 """Local chat organization. Legacy conversation records remain the canonical message store."""
 import json
+import base64
+import binascii
 import bisect
 import hashlib
 import html
@@ -134,13 +136,30 @@ class ImportChat(Strict):
         if sum(len(m.content.encode('utf-8')) for m in v)>6_000_000:raise ValueError('Import exceeds the 6 MB message-content limit.')
         return v
 
+class ChatArchiveAttachment(Strict):
+    id: str=Field(min_length=1,max_length=64)
+    record_id: str=Field(min_length=1,max_length=64)
+    record: sp.Record
+    filename: str=Field(min_length=1,max_length=240)
+    media_type: str=Field(min_length=1,max_length=128)
+    size: int=Field(gt=0,le=sp.MAX_ATTACHMENT)
+    sha256: str=Field(pattern='^[a-f0-9]{64}$')
+    content: str=Field(min_length=4,max_length=34_000_000)
+
 class BatchImport(Strict):
     version: Literal[2]=2
     chats: list[ImportChat]=Field(min_length=1,max_length=50)
+    attachments: list[ChatArchiveAttachment]=Field(default_factory=list,max_length=25)
     @field_validator('chats')
     @classmethod
     def bounded_batch(cls,v):
         if sum(sum(len(m.content.encode('utf-8')) for m in chat.messages) for chat in v)>6_000_000:raise ValueError('Batch import exceeds the 6 MB message-content limit.')
+        return v
+
+    @field_validator('attachments')
+    @classmethod
+    def bounded_attachments(cls,v):
+        if sum(item.size for item in v)>30_000_000:raise ValueError('Encrypted Chat archive attachment data exceeds the 30 MB limit.')
         return v
 
 class FolderBundleItem(Strict):
@@ -151,10 +170,17 @@ class FolderTreeImport(Strict):
     version: Literal[3]=3
     folders: list[FolderBundleItem]=Field(min_length=1,max_length=1000)
     chats: list[ImportChat]=Field(min_length=1,max_length=50)
+    attachments: list[ChatArchiveAttachment]=Field(default_factory=list,max_length=25)
     @field_validator('chats')
     @classmethod
     def bounded_folder_bundle(cls,v):
         if sum(sum(len(m.content.encode('utf-8')) for m in chat.messages) for chat in v)>6_000_000:raise ValueError('Folder export exceeds the 6 MB message-content limit.')
+        return v
+
+    @field_validator('attachments')
+    @classmethod
+    def bounded_attachments(cls,v):
+        if sum(item.size for item in v)>30_000_000:raise ValueError('Encrypted Chat archive attachment data exceeds the 30 MB limit.')
         return v
 
 class BatchExport(Strict):
@@ -177,7 +203,7 @@ class EncryptedScopeExport(Strict):
     password: str=Field(min_length=12,max_length=256)
 
 class EncryptedChatImport(Strict):
-    envelope: str=Field(min_length=20,max_length=12_000_000)
+    envelope: str=Field(min_length=20,max_length=66_000_000)
     password: str=Field(min_length=12,max_length=256)
     confirm: bool=False
 
@@ -1420,7 +1446,7 @@ def preview_import(p:ImportChat,request:Request):
         warnings.append('Folder, project, task and linked-record relationships are not imported; the new chat will be local-only.')
     return {'valid':True,'title':p.title,'tags':p.tags,'message_count':len(p.messages),'text_characters':sum(len(m.content) for m in p.messages),'warnings':warnings,'creates_new_local_copy':True,'message_ids_will_be_remapped':True}
 
-def prepare_import(p:ImportChat,folder_map:dict[str,str]|None=None):
+def prepare_import(p:ImportChat,folder_map:dict[str,str]|None=None,file_map:dict[str,str]|None=None):
     source_ids=[x.id for x in p.messages if x.id]
     if len(set(source_ids))!=len(source_ids):raise HTTPException(422,'Duplicate source message ID.')
     ids=[str(uuid.uuid4()) for _ in p.messages];mapping={x.id:ids[n] for n,x in enumerate(p.messages) if x.id}
@@ -1428,7 +1454,8 @@ def prepare_import(p:ImportChat,folder_map:dict[str,str]|None=None):
     bookmark_ids=[mapping[x] for x in p.meta.bookmark_ids if x in mapping]
     bookmark_ids.extend(ids[n] for n in p.meta.bookmarks if 0<=n<len(ids))
     mapped_folder=(folder_map or {}).get(p.meta.folder,'')
-    return Save(title=p.title,tags=p.tags,messages=messages,meta=Meta(local_only=True,folder=mapped_folder,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids))))
+    mapped_files=list(dict.fromkeys((file_map or {})[ident] for ident in p.meta.linked_files if ident in (file_map or {})))
+    return Save(title=p.title,tags=p.tags,messages=messages,meta=Meta(local_only=True,folder=mapped_folder,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids)),linked_files=mapped_files))
 
 def validate_folder_tree_import(p:FolderTreeImport):
     folders={}
@@ -1458,9 +1485,15 @@ def validate_folder_tree_import(p:FolderTreeImport):
     return folders,depths,warnings
 
 @router.post('/import/folder-tree/preview')
-def preview_folder_tree_import(p:FolderTreeImport,request:Request):
+def preview_folder_tree_import(p:FolderTreeImport,request:Request,allow_attachments=False):
     voice.guard(request)
+    if p.attachments and not allow_attachments:raise HTTPException(403,'Managed attachment bytes can only be restored from a password-encrypted Chat archive.')
     folders,_,warnings=validate_folder_tree_import(p)
+    if p.attachments:
+        attached={item.record_id for item in p.attachments}
+        warnings=[warning for warning in warnings if 'linked-record relationships' not in warning]
+        for chat in p.chats:
+            if chat.meta.project or chat.meta.task or chat.meta.linked_memories or any(ident not in attached for ident in chat.meta.linked_files):warnings.append(f'{chat.title}: project, task, memory, and non-attachment linked records are omitted; included managed attachments will be restored locally.')
     return {'valid':True,'folder_count':len(folders),'chat_count':len(p.chats),'message_count':sum(len(chat.messages) for chat in p.chats),'titles':[chat.title for chat in p.chats],'folder_names':[folders[item.id].name for item in p.folders],'warnings':warnings,'creates_new_folder_tree_and_local_copies':True,'message_ids_will_be_remapped':True}
 
 @router.post('/import/folder-tree',status_code=201)
@@ -1479,12 +1512,14 @@ def import_folder_tree(p:FolderTreeImport,request:Request):
     return {'imported':len(results),'folders_imported':len(mapping),'chats':results}
 
 @router.post('/import/batch/preview')
-def preview_batch_import(p:BatchImport,request:Request):
+def preview_batch_import(p:BatchImport,request:Request,allow_attachments=False):
     voice.guard(request);warnings=[]
+    if p.attachments and not allow_attachments:raise HTTPException(403,'Managed attachment bytes can only be restored from a password-encrypted Chat archive.')
     for n,item in enumerate(p.chats,1):
         source_ids=[x.id for x in item.messages if x.id]
         if len(set(source_ids))!=len(source_ids):raise HTTPException(422,f'Chat {n} contains duplicate message IDs.')
-        if item.meta.folder or item.meta.project or item.meta.task or item.meta.linked_files or item.meta.linked_memories:
+        attached={attachment.record_id for attachment in p.attachments}
+        if item.meta.folder or item.meta.project or item.meta.task or item.meta.linked_memories or any(ident not in attached for ident in item.meta.linked_files):
             warnings.append(f'{item.title}: folder, project, task and linked-record relationships will not transfer; the imported chat will be local-only.')
     return {'valid':True,'chat_count':len(p.chats),'message_count':sum(len(x.messages) for x in p.chats),'titles':[x.title for x in p.chats],'warnings':warnings,'creates_new_local_copies':True,'message_ids_will_be_remapped':True}
 
@@ -1624,12 +1659,39 @@ def export_encrypted_chat_scope(p:EncryptedScopeExport,request:Request):
     exported=export_chat_scope(ScopeExport(scope=p.scope,scope_id=p.scope_id,format='json'),request)
     if not isinstance(exported,Response) or len(exported.body)>sp.MAX_BACKUP:
         raise HTTPException(413,'Encrypted Chat archive exceeds the 8 MB plaintext limit.')
-    envelope=sp.encrypt_chat_archive(exported.body,p.password)
     try:
         payload=json.loads(exported.body)
         count=len(payload.get('chats',[]))
     except (ValueError,TypeError,AttributeError):
         raise HTTPException(500,'The scoped Chat archive could not be validated.')
+    linked_ids=list(dict.fromkeys(ident for chat in payload.get('chats',[]) for ident in chat.get('meta',{}).get('linked_files',[])))
+    attachments=[]
+    if linked_ids:
+        with store() as c:
+            rows=[]
+            for offset in range(0,len(linked_ids),500):
+                chunk=linked_ids[offset:offset+500];marks=','.join('?' for _ in chunk)
+                rows.extend(c.execute(f'''SELECT a.*,r.payload AS record_payload FROM attachments a
+                    JOIN records r ON r.id=a.record_id WHERE a.record_id IN ({marks}) ORDER BY a.id''',chunk).fetchall())
+            rows.sort(key=lambda row:row['id'])
+            total_bytes=0
+            for row in rows:
+                path=sp.ROOT/'attachments'/row['storage_name']
+                try:blob=path.read_bytes()
+                except OSError:raise HTTPException(409,'A linked attachment is missing; repair or unlink it before exporting.')
+                if len(blob)!=row['size'] or hashlib.sha256(blob).hexdigest()!=row['sha256']:
+                    raise HTTPException(409,'A linked attachment failed integrity validation; repair or unlink it before exporting.')
+                total_bytes+=len(blob)
+                if total_bytes>30_000_000 or len(attachments)>=25:
+                    raise HTTPException(413,'Encrypted scoped export is limited to 25 attachments and 30 MB of attachment data.')
+                record=sp.validate_record(sp.Record.model_validate_json(row['record_payload']))
+                attachments.append({'id':row['id'],'record_id':row['record_id'],'record':record.model_dump(mode='json'),
+                    'filename':row['filename'],'media_type':row['media_type'],'size':row['size'],'sha256':row['sha256'],
+                    'content':base64.b64encode(blob).decode('ascii')})
+    if attachments:payload['attachments']=attachments
+    raw=json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+    if len(raw)>sp.MAX_CHAT_ARCHIVE:raise HTTPException(413,'Encrypted Chat archive exceeds the 48 MB plaintext limit.')
+    envelope=sp.encrypt_chat_archive(raw,p.password)
     return Response(json.dumps({'version':1,'envelope':envelope,'chat_count':count},separators=(',',':')),media_type='application/json',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
 def parse_encrypted_chat_archive(p:EncryptedChatImport):
@@ -1648,23 +1710,95 @@ def parse_encrypted_chat_archive(p:EncryptedChatImport):
         raise HTTPException(422,'Encrypted Chat archive failed schema validation.') from exc
     raise HTTPException(422,'Encrypted Chat archive has an unsupported format.')
 
+def validate_archive_attachments(archive):
+    attachments=getattr(archive,'attachments',[])
+    if len({item.id for item in attachments})!=len(attachments) or len({item.record_id for item in attachments})!=len(attachments):
+        raise HTTPException(422,'Encrypted Chat archive contains duplicate attachment IDs.')
+    linked={ident for chat in getattr(archive,'chats',[archive]) for ident in chat.meta.linked_files}
+    decoded=[];total=0
+    for item in attachments:
+        try:
+            ident=str(uuid.UUID(item.id));record_id=str(uuid.UUID(item.record_id))
+            record=sp.validate_record(item.record)
+            ext=Path(item.filename).suffix.casefold()
+            if '/' in item.filename or '\\' in item.filename or Path(item.filename).name!=item.filename or record.module!='knowledge' or record.kind!='document' or record.title!=item.filename or ext not in sp.ATTACHMENT_TYPES or item.media_type not in sp.ATTACHMENT_TYPES[ext]:raise ValueError()
+            blob=base64.b64decode(item.content,validate=True)
+            total+=len(blob)
+            if len(blob)!=item.size or len(blob)>sp.MAX_ATTACHMENT or hashlib.sha256(blob).hexdigest()!=item.sha256 or not sp.valid_attachment_content(ext,blob):raise ValueError()
+            decoded.append({'id':ident,'record_id':record_id,'record':record,'filename':item.filename,'media_type':item.media_type,'size':len(blob),'sha256':item.sha256,'blob':blob})
+        except (ValueError,TypeError,binascii.Error,HTTPException) as exc:
+            raise HTTPException(422,'Encrypted Chat archive contains invalid attachment data.') from exc
+    if total>30_000_000 or total+sum(len(m.content.encode('utf-8')) for chat in getattr(archive,'chats',[archive]) for m in chat.messages)>sp.MAX_CHAT_ARCHIVE:
+        raise HTTPException(413,'Encrypted Chat archive content exceeds its size limit.')
+    if any(item['record_id'] not in linked for item in decoded):
+        raise HTTPException(422,'Encrypted Chat archive contains an attachment that is not linked to an included conversation.')
+    return decoded
+
 @router.post('/import/encrypted/preview')
 def preview_encrypted_chat_import(p:EncryptedChatImport,request:Request):
     voice.guard(request)
     kind,archive=parse_encrypted_chat_archive(p)
-    if kind=='folder-tree':return {**preview_folder_tree_import(archive,request),'encrypted':True,'requires_confirmation':True}
-    if kind=='batch':return {**preview_batch_import(archive,request),'encrypted':True,'requires_confirmation':True}
-    result=preview_import(archive,request)
-    return {**result,'encrypted':True,'requires_confirmation':True}
+    files=validate_archive_attachments(archive)
+    if kind=='folder-tree':preview=preview_folder_tree_import(archive,request,allow_attachments=True)
+    elif kind=='batch':preview=preview_batch_import(archive,request,allow_attachments=True)
+    else:preview=preview_import(archive,request)
+    return {**preview,'attachment_count':len(files),'attachment_bytes':sum(len(item['blob']) for item in files),'encrypted':True,'requires_confirmation':True}
 
 @router.post('/import/encrypted',status_code=201)
 def import_encrypted_chat_archive(p:EncryptedChatImport,request:Request):
     voice.guard(request)
     if not p.confirm:raise HTTPException(409,'Preview the encrypted archive and explicitly confirm the import.')
     kind,archive=parse_encrypted_chat_archive(p)
-    if kind=='folder-tree':return import_folder_tree(archive,request)
-    if kind=='batch':return import_batch(archive,request)
-    return import_chat(archive,request)
+    return restore_encrypted_archive(kind,archive,request)
+
+def restore_encrypted_archive(kind,archive,request):
+    attachments=validate_archive_attachments(archive)
+    if kind=='folder-tree':
+        preview_folder_tree_import(archive,request,allow_attachments=True)
+        folders,depths,_=validate_folder_tree_import(archive)
+    elif kind=='batch':
+        preview_batch_import(archive,request,allow_attachments=True)
+        folders={};depths={}
+    else:
+        preview_import(archive,request)
+        folders={};depths={}
+    source_folder_map={ident:str(uuid.uuid4()) for ident in folders}
+    source_file_map={item['record_id']:str(uuid.uuid4()) for item in attachments}
+    new_attachment_ids={item['id']:str(uuid.uuid4()) for item in attachments}
+    written=[];results=[]
+    try:
+        with store(True) as c:
+            chats=archive.chats if kind in ('folder-tree','batch') else [archive]
+            if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]+len(attachments)+len(chats)>sp.MAX_RECORDS:
+                raise HTTPException(409,'Encrypted archive restore exceeds the local record limit.')
+            if attachments:
+                current=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
+                if current+sum(item['size'] for item in attachments)>sp.MAX_ATTACHMENT_STORAGE:
+                    raise HTTPException(409,'Encrypted archive restore exceeds the managed attachment storage quota.')
+            for source_id in sorted(folders,key=lambda ident:(depths[ident],ident)):
+                item=folders[source_id]
+                imported=item.model_copy(update={'parent':source_folder_map[item.parent] if item.parent else ''})
+                c.execute('INSERT INTO chat_folders VALUES (?,?)',(source_folder_map[source_id],imported.model_dump_json()))
+            for item in attachments:
+                record_id=source_file_map[item['record_id']]
+                record=item['record'];created=sp.now()
+                c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,record.module,record.model_dump_json(),created,created))
+                suffix=Path(item['filename']).suffix.casefold();storage_name=str(uuid.uuid4())+suffix
+                directory=sp.ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+                target=directory/storage_name
+                fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+                with os.fdopen(fd,'wb') as output:output.write(item['blob'])
+                written.append(target)
+                c.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)',(new_attachment_ids[item['id']],record_id,item['filename'],item['media_type'],item['size'],item['sha256'],storage_name,created))
+            for item in chats:
+                saved=save(c,prepare_import(item,source_folder_map,source_file_map))
+                results.append({'id':saved['id'],'title':saved['title'],'message_count':saved['message_count'],'folder':saved['meta']['folder']})
+        return {'imported':len(results),'folders_imported':len(source_folder_map),'attachments_imported':len(attachments),'attachment_bytes':sum(item['size'] for item in attachments),'chats':results}
+    except BaseException:
+        for target in written:
+            try:target.unlink(missing_ok=True)
+            except OSError:pass
+        raise
 
 def render_message_pdf(title,message):
     from reportlab.lib.pagesizes import letter
