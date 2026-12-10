@@ -763,6 +763,26 @@ def test_autosave_completed_request_recovers_exchange_exactly_once(api):
     assert len(messages_after)==4
     with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
 
+def test_per_chat_autosave_changes_persist_and_control_recovery_input(api):
+    saved=create(api,'Per-chat save preference',meta={'auto_save':'inherit'})
+    assert api.get(P+'/preferences').json()['auto_save'] is False
+    always_response=organize(api,saved,auto_save='always')
+    assert always_response.status_code==200,always_response.text
+    always=always_response.json()
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,always['id'],'runtime-a','llama3.2:latest','local',user_id,'opted in prompt')
+    with chat_workspace.store() as c:
+        assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]=='opted in prompt'
+    manual_response=organize(api,always,auto_save='manual')
+    assert manual_response.status_code==200,manual_response.text
+    manual=manual_response.json()
+    request_id=str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,manual['id'],'runtime-a','llama3.2:latest','local',str(uuid.uuid4()),'manual prompt')
+    with chat_workspace.store() as c:
+        assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
+    assert api.get(P+f"/chats/{manual['id']}").json()['meta']['auto_save']=='manual'
+
+
 def test_manual_save_request_does_not_retain_recovery_input(api):
     saved=create(api,'Manual save request',meta={'auto_save':'manual'})
     request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
