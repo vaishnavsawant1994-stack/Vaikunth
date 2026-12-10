@@ -2,12 +2,15 @@
 import json
 import bisect
 import hashlib
+import html
+import io
 import math
 import os
 import re
 import uuid
 from contextlib import contextmanager
 from typing import Literal
+from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -142,7 +145,7 @@ class BatchImport(Strict):
 
 class BatchExport(Strict):
     chat_ids: list[str]=Field(min_length=1,max_length=50)
-    format: Literal['json','md','txt']='json'
+    format: Literal['json','md','txt','pdf']='json'
     @field_validator('chat_ids')
     @classmethod
     def unique_ids(cls,v):
@@ -1211,7 +1214,54 @@ def export_chats(p:BatchExport,request:Request):
     except ValueError:raise HTTPException(422,'Invalid conversation ID.')
     with store() as c:
         chats=[conversation(c,ident) for ident in ids]
-    if p.format=='json':
+    if p.format=='pdf':
+        from reportlab.lib import colors
+        from reportlab.lib.enums import TA_LEFT
+        from reportlab.lib.pagesizes import letter
+        from reportlab.lib.styles import ParagraphStyle,getSampleStyleSheet
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        from reportlab.platypus import Paragraph,SimpleDocTemplate,Spacer
+        if sum(len(x['title'])+sum(len(m['content']) for m in x['messages']) for x in chats)>6_000_000:
+            raise HTTPException(413,'PDF export exceeds the 6 MB text limit.')
+        font='Helvetica'
+        windows=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts'
+        candidates=[(windows/'Nirmala.ttc',0),(windows/'arial.ttf',None),(Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'),None),(Path('/System/Library/Fonts/Supplemental/Arial.ttf'),None)]
+        for index,(path,subfont) in enumerate(candidates):
+            if path.is_file():
+                try:
+                    font=f'VaikunthExport{index}';pdfmetrics.registerFont(TTFont(font,str(path),subfontIndex=subfont))
+                    break
+                except Exception:font='Helvetica'
+        styles=getSampleStyleSheet()
+        title_style=ParagraphStyle('VaikunthTitle',parent=styles['Title'],fontName=font,textColor=colors.HexColor('#163b5c'),spaceAfter=12)
+        heading=ParagraphStyle('VaikunthMessage',parent=styles['Heading4'],fontName=font,textColor=colors.HexColor('#087f9c'),spaceBefore=8,spaceAfter=3)
+        body=ParagraphStyle('VaikunthBody',parent=styles['BodyText'],fontName=font,fontSize=9,leading=13,alignment=TA_LEFT,spaceAfter=8,splitLongWords=True)
+        def paragraph_text(value):
+            clean=''.join(ch for ch in str(value) if ord(ch)>=32 or ch in '\n\r\t')
+            return html.escape(clean,quote=False).replace('\r\n','\n').replace('\n','<br/>')
+        story=[Paragraph('Vaikunth conversation export',title_style)]
+        for index,chat in enumerate(chats):
+            if index:story.append(Spacer(1,14))
+            story.append(Paragraph(paragraph_text(chat['title']),styles['Heading2']))
+            for message in chat['messages']:
+                speaker='You' if message['role']=='user' else 'Vaikunth'
+                story.append(Paragraph(speaker,heading))
+                story.append(Paragraph(paragraph_text(message['content']),body))
+        output=io.BytesIO()
+        try:SimpleDocTemplate(output,pagesize=letter,title='Vaikunth conversation export',author='Vaikunth',pageCompression=1).build(story)
+        except (UnicodeEncodeError,ValueError):
+            output.seek(0);output.truncate(0)
+            def fallback_text(value):return paragraph_text(value.encode('cp1252','replace').decode('cp1252'))
+            story=[]
+            for chat in chats:
+                story.append(Paragraph(fallback_text(chat['title']),styles['Heading2']))
+                for message in chat['messages']:
+                    story.append(Paragraph('You' if message['role']=='user' else 'Vaikunth',styles['Heading4']))
+                    story.append(Paragraph(fallback_text(message['content']),styles['BodyText']))
+            SimpleDocTemplate(output,pagesize=letter,title='Vaikunth conversation export',author='Vaikunth',pageCompression=1).build(story)
+        raw=output.getvalue();media='application/pdf';ext='pdf'
+    elif p.format=='json':
         value=json.dumps({'version':2,'chats':[{'title':x['title'],'tags':x['tags'],'messages':x['messages'],'meta':x['meta']} for x in chats]},ensure_ascii=False,indent=2)
         media='application/json';ext='json'
     else:
@@ -1220,7 +1270,7 @@ def export_chats(p:BatchExport,request:Request):
             body='\n\n'.join((('## ' if p.format=='md' else '')+('You' if m['role']=='user' else 'Vaikunth')+'\n'+m['content']) for m in chat['messages'])
             blocks.append(('# ' if p.format=='md' else '')+chat['title']+'\n\n'+body)
         value='\n\n---\n\n'.join(blocks);media='text/markdown' if p.format=='md' else 'text/plain;charset=utf-8';ext=p.format
-    raw=value.encode('utf-8')
+    if p.format!='pdf':raw=value.encode('utf-8')
     if len(raw)>8_000_000:raise HTTPException(413,'Selected export exceeds the 8 MB limit.')
     return Response(raw,media_type=media,headers={'Content-Disposition':f'attachment; filename="vaikunth-chats.{ext}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 

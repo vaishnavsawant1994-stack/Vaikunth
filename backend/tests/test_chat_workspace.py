@@ -1,4 +1,5 @@
 import json
+import io
 import uuid
 import pytest
 from fastapi.testclient import TestClient
@@ -27,11 +28,16 @@ def test_import_preview_validates_without_writing_and_warns_on_foreign_links(api
 
 def test_multi_chat_exports_and_batch_import_preview_roundtrip(api):
     a=create(api,'Batch export one');b=create(api,'Batch export two')
-    for fmt,expected in [('json','application/json'),('md','text/markdown'),('txt','text/plain')]:
+    for fmt,expected in [('json','application/json'),('md','text/markdown'),('txt','text/plain'),('pdf','application/pdf')]:
         response=api.post(P+'/export',json={'chat_ids':[a['id'],b['id']],'format':fmt})
         assert response.status_code==200 and response.headers['content-type'].startswith(expected)
         if fmt=='json':
             bundle=response.json();assert bundle['version']==2 and [x['title'] for x in bundle['chats']]==[a['title'],b['title']]
+        if fmt=='pdf':
+            from pypdf import PdfReader
+            pages=PdfReader(io.BytesIO(response.content)).pages
+            text='\n'.join(page.extract_text() or '' for page in pages)
+            assert response.content.startswith(b'%PDF-') and 'Batch export one' in text and 'Batch export two' in text and 'hello there' in text
     bundle=api.post(P+'/export',json={'chat_ids':[a['id'],b['id']],'format':'json'}).json()
     before=len(api.get(P+'/library').json()['chats']);preview=api.post(P+'/import/batch/preview',json=bundle)
     assert preview.status_code==200 and preview.json()['chat_count']==2 and preview.json()['message_count']==4
@@ -42,6 +48,15 @@ def test_multi_chat_exports_and_batch_import_preview_roundtrip(api):
     for result in imported.json()['chats']:
         restored=api.get(P+'/chats/'+result['id']).json()
         assert restored['meta']['local_only'] and restored['message_count']==2
+
+def test_pdf_chat_export_preserves_unicode_and_escapes_markup(api):
+    saved=api.post(P+'/chats',json={'title':'मराठी chat','messages':[{'role':'user','content':'नमस्ते & <script>literal</script>'}],'meta':{}})
+    assert saved.status_code==201,saved.text
+    response=api.post(P+'/export',json={'chat_ids':[saved.json()['id']],'format':'pdf'})
+    assert response.status_code==200,response.text
+    from pypdf import PdfReader
+    text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
+    assert 'नमस्ते' in text and '<script>literal</script>' in text
 
 def test_batch_import_rejects_duplicate_ids_without_partial_write(api):
     item={'title':'Bad duplicate','messages':[{'id':'same','role':'user','content':'one'},{'id':'same','role':'assistant','content':'two'}]}

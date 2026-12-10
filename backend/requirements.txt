@@ -10,3 +10,4 @@ Pillow>=11,<13
 
 cryptography>=43,<47
 pypdf>=7.3,<8
+reportlab>=4.4.10,<5
