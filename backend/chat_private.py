@@ -25,6 +25,7 @@ KEY_BYTES = 32
 NONCE_BYTES = 12
 SALT_BYTES = 16
 MAX_PASSPHRASE_BYTES = 1024
+MAX_PRIVATE_VALUE_BYTES = 16 * 1024 * 1024
 KEY_CACHE_TTL_SECONDS = 15 * 60
 MAX_UNLOCKED_FOLDERS = 64
 _CACHE_LOCK = threading.RLock()
@@ -156,8 +157,11 @@ def unlock_folder_key(folder_id: str, envelope: dict[str, Any], *, method: str, 
 
 def seal(folder_id: str, record_id: str, plaintext: bytes, key: bytes) -> str:
     """Encrypt a field with folder and record binding to prevent row swapping."""
-    if len(key) != KEY_BYTES or not isinstance(plaintext, bytes):
+    if not isinstance(key, bytes) or len(key) != KEY_BYTES or not isinstance(plaintext, bytes):
         raise ValueError('Invalid private-folder plaintext or key.')
+    # Keep the ciphertext accepted by unseal within its encoded input bound.
+    if len(plaintext) > MAX_PRIVATE_VALUE_BYTES - NONCE_BYTES - 16:
+        raise ValueError('Private-folder value exceeds the 16 MiB limit.')
     entropy = _folder_entropy(folder_id)
     if not isinstance(record_id, str) or not record_id or len(record_id) > 128:
         raise ValueError('Invalid private record ID.')
@@ -168,13 +172,13 @@ def seal(folder_id: str, record_id: str, plaintext: bytes, key: bytes) -> str:
 
 
 def unseal(folder_id: str, record_id: str, ciphertext: str, key: bytes) -> bytes:
-    if len(key) != KEY_BYTES or not isinstance(ciphertext, str) or not ciphertext.startswith('v1.'):
+    if not isinstance(key, bytes) or len(key) != KEY_BYTES or not isinstance(ciphertext, str) or not ciphertext.startswith('v1.'):
         raise ValueError('Invalid encrypted private-folder value.')
     entropy = _folder_entropy(folder_id)
     if not isinstance(record_id, str) or not record_id or len(record_id) > 128:
         raise ValueError('Invalid private record ID.')
     raw = _unb64(ciphertext[3:], max_bytes=16 * 1024 * 1024)
-    if len(raw) < NONCE_BYTES + 16:
+    if len(raw) < NONCE_BYTES + 16 or len(raw) > MAX_PRIVATE_VALUE_BYTES:
         raise ValueError('Invalid encrypted private-folder value.')
     try:
         return AESGCM(key).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], entropy + b':' + record_id.encode('utf-8'))

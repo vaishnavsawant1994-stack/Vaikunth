@@ -48,6 +48,23 @@ def test_sealed_values_bind_ciphertext_to_folder_and_record_and_detect_tampering
         private.unseal(folder, record, tampered, key)
 
 
+def test_private_value_limit_is_symmetric_for_seal_and_unseal():
+    key = b'K' * private.KEY_BYTES
+    maximum = private.MAX_PRIVATE_VALUE_BYTES - private.NONCE_BYTES - 16
+    payload = b'x' * maximum
+    sealed = private.seal('synthetic-folder', 'synthetic-message', payload, key)
+    assert private.unseal('synthetic-folder', 'synthetic-message', sealed, key) == payload
+    with pytest.raises(ValueError, match='16 MiB limit'):
+        private.seal('synthetic-folder', 'synthetic-message', payload + b'x', key)
+
+
+def test_private_values_reject_malformed_key_types():
+    with pytest.raises(ValueError, match='Invalid private-folder plaintext or key'):
+        private.seal('synthetic-folder', 'synthetic-message', b'x', 'not-a-key')
+    with pytest.raises(ValueError, match='Invalid encrypted private-folder value'):
+        private.unseal('synthetic-folder', 'synthetic-message', 'v1.AA==', 'not-a-key')
+
+
 def test_private_folder_envelope_requires_a_protection_method():
     with pytest.raises(ValueError, match='Choose Windows'):
         private.create_key_envelope('synthetic-folder')
