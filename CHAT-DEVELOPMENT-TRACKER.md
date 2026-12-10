@@ -238,3 +238,4 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 
 - Added regression coverage for the FTS index across edit, branch, import, and permanent deletion. It proves old edited terms disappear, new terms are searchable, branch/import copies are indexed, and deletion removes a result after the supported Recently Deleted confirmation flow.
 - Full verification: **209 backend tests and 10 frontend tests**; TypeScript/Vite passed (435.93 KB JS / 128.78 KB gzip). `scripts/test-desktop.ps1`: Rust **2/2**, Cargo check and desktop runtime/security **3/3** passed. This test-only follow-up does not close the remaining search filter matrix, 10k search performance, or private-folder exclusion gates; CHAT-G remains partial.
+- GitHub Windows CI run **48617501420** passed for `de96868`, including backend/frontend checks, Rust and runtime checks, unsigned Windows installer generation, checksums and artifact upload.
