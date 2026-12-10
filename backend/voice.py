@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 from importlib.util import find_spec
 import httpx
-from fastapi import APIRouter, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, SecretStr
 from backend import voice_providers as vp, wake_engine
@@ -255,11 +255,13 @@ def local_transcribe(model_id,language,data,ext):
     except Exception: raise HTTPException(422,'Local transcription failed. Verify the model and recording.')
 
 @router.post('/transcribe')
-def transcribe(request:Request,audio:UploadFile=File(...)):
+def transcribe(request:Request,audio:UploadFile=File(...),local_only:bool=Form(False)):
     guard(request); p=prefs(); data=audio.file.read(MAX_BYTES+1)
     if not data or len(data)>MAX_BYTES: raise HTTPException(413,'Recording must be nonempty and no more than 25 MB.')
     mime=(audio.content_type or '').split(';')[0]; ext={'audio/webm':'.webm','audio/ogg':'.ogg','audio/mp4':'.m4a','audio/wav':'.wav','audio/x-wav':'.wav','audio/mpeg':'.mp3'}.get(mime)
     if not ext: raise HTTPException(415,'Unsupported recording format.')
+    if local_only and (p.stt in vp.PROVIDERS or p.stt=='openai'):
+        raise HTTPException(403,'Protected chat dictation requires an installed local listening model.')
     if p.stt in vp.PROVIDERS:
         text=vp.transcribe(p.stt,p,data,mime,ext)
     elif p.stt=='openai':

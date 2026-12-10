@@ -113,7 +113,13 @@ def test_local_stt_adapter_with_fixture_engine(client,monkeypatch):
     monkeypatch.setitem(sys.modules,'faster_whisper',types.SimpleNamespace(WhisperModel=Whisper))
     monkeypatch.setattr(voice,'installed',lambda _:True)
     client.put('/api/voice/preferences',json={'language':'mr'})
-    assert client.post('/api/voice/transcribe',files={'audio':('a.wav',wav(),'audio/wav')}).json()=={'text':'नमस्कार'}
+    assert client.post('/api/voice/transcribe',files={'audio':('a.wav',wav(),'audio/wav')},data={'local_only':'true'}).json()=={'text':'नमस्कार'}
+
+def test_protected_dictation_rejects_cloud_transcription(client,monkeypatch):
+    monkeypatch.setattr(voice,'cloud_key',lambda:'test-only-key')
+    assert client.put('/api/voice/preferences',json={'stt':'openai','cloud_allowed':True}).status_code==200
+    response=client.post('/api/voice/transcribe',files={'audio':('a.wav',wav(),'audio/wav')},data={'local_only':'true'})
+    assert response.status_code==403 and 'local listening model' in response.json()['detail']
 
 def test_local_tts_adapter_with_fixture_engine(client,monkeypatch):
     import sys,types
