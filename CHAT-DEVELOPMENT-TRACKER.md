@@ -367,3 +367,12 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 ### CHAT-O Windows CI follow-up (2026-12-11)
 
 - Windows CI passed for `ecc4231` (run **48671628517**) and its tracker update `45e2016` (run **48672388949**), including backend/frontend checks, Rust build, runtime/security checks, installer generation and artifact/checksum steps. These runs precede the CHAT-I collaboration implementation in `3185d99`; its own run **48674087481** is in progress.
+
+### CHAT-I packaged Windows collaboration acceptance (2026-12-11)
+
+- Built and launched the new packaged Tauri executable against a fresh isolated `APPDATA`/log profile. The actual native comparison UI ran `llama3.2:latest` (**10,334.9 ms**) and `qwen2.5vl:3b` (**20,763.7 ms**) sequentially, then a bounded `llama3.2:latest` synthesis (**12,472.8 ms**). The app displayed both candidates, a separate selected synthesis, and the accept control. The test chat remained unsaved; read-only SQLite checks found **0 records, 0 chat messages, 0 drafts and 0 request-recovery rows**. This verifies packaged native display and transient behavior, not native acceptance-click, repeatable quality or installer upgrade.
+
+### CHAT-O packaged collaboration build artifact (2026-12-11)
+
+- `npm run desktop:build` completed from source containing `3185d99` (the source is in tracker commit `e4d8b2c`) and produced the unsigned v0.7.0 executable `web/src-tauri/target/release/vaikunth-desktop.exe` (**12,704,256 bytes**, SHA-256 `2A86E8FFAC07909A3A4DB15C84C8CF858D7E1B860A9B2482E9FB5F3B0853C6E4`) and unsigned NSIS installer `web/src-tauri/target/release/bundle/nsis/Vaikunth Desktop_0.7.0_x64-setup.exe` (**123,814,884 bytes / 118.08 MiB**, SHA-256 `F5FF666D9A71E366F630BB8D4B815279D93DEDA50505DDF93F5C9A71148AED7D`). Optional PyInstaller hidden-import warnings for `pycparser` tables and missing `tzdata` appeared; packaging completed. The installer was not run and the existing installation/profile was not changed.
+- Windows CI runs **48674087481** (collaboration source) and **48674269629** (tracker commit) passed, including the installer/checksum/artifact workflow. Fresh-install/upgrade/data-preservation acceptance, signed distribution and uninstall behavior remain open. CHAT-O and CHAT-P remain partial/unqualified.
