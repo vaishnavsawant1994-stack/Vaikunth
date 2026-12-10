@@ -501,7 +501,9 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert listed['task_actions']==[{'index':0,'record_id':task.json()['task']['id'],'title':'Measure 10k search latency.'}]
     decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False,'apply_folder':True})
     assert decision.status_code==200,decision.text
-    assert decision.json()['summary_applied'] is True
+    assert decision.json()['summary_applied'] is True and decision.json()['summary_version_id']
+    summary_version=decision.json()['summary_version_id'];summary_history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
+    assert len(summary_history)==1 and summary_history[0]['id']==summary_version and summary_history[0]['summary']==response_json['summary']
     saved=api.get(P+'/chats/'+chat['id']).json();assert saved['title']=='Reviewed title' and saved['meta']['summary']==response_json['summary'] and saved['tags']==chat['tags'] and saved['meta']['folder']==target_folder['id']
     applied=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
     assert applied['summary_applied'] is True and applied['summary_outdated'] is False
@@ -516,6 +518,8 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     snapshot=sp.decrypt(backup.json()['envelope'],password)
     assert snapshot['chat_workspace']['ai_suggestions'][suggestion['id']]['payload']['summary']==response_json['summary']
     assert snapshot['chat_workspace']['ai_suggestions'][suggestion['id']]['summary_applied'] is True
+    assert snapshot['chat_workspace']['summary_versions'][summary_version]['summary']==response_json['summary']
+    assert snapshot['chat_workspace']['summary_versions'][summary_version]['source_message_ids']==[message['id'] for message in chat['messages']]
     assert snapshot['chat_workspace']['ai_task_actions'][suggestion['id']+':0']['record_id']==task.json()['task']['id']
     monkeypatch.setattr(sp,'ROOT',tmp_path/'analysis-restore')
     restored=TestClient(main.app)
@@ -523,6 +527,12 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     result=restored.post('/api/setup/backup/restore',json=payload);assert result.status_code==200,result.text
     suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
     assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted' and suggestions[0]['summary_applied'] is True and suggestions[0]['summary_outdated'] is True
+    restored_history=restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
+    assert len(restored_history)==1 and restored_history[0]['id']==summary_version
+    current=restored.get(P+f"/chats/{chat['id']}").json()
+    rollback=restored.post(P+f"/chats/{chat['id']}/summaries/{summary_version}/restore",json={'revision':current['revision']})
+    assert rollback.status_code==200 and rollback.json()['summary']==response_json['summary']
+    assert restored.get(P+f"/chats/{chat['id']}").json()['meta']['summary']==response_json['summary']
     assert suggestions[0]['task_actions'][0]['record_id']==task.json()['task']['id']
     restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
     assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'
