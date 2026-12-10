@@ -1060,8 +1060,12 @@ def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str
             references=references[:10]
         return {'local_only':m.local_only or scope,'scoped':scope,'references':references,'retrieval':'lexical' if any(r['kind']=='related_conversation' for r in references) else 'none'}
 
-def related_context_candidates(ident: str, unsaved_folder: str=''):
-    """Read up to 60 recent candidate messages from exactly one explicit scope."""
+def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''):
+    """Read bounded, query-relevant candidates from exactly one explicit scope.
+
+    FTS matches are considered before the recent-message fallback so older but
+    relevant messages are not hidden by a long, newer tail.
+    """
     with store() as c:
         if ident and unsaved_folder:raise HTTPException(422,'Choose a saved chat or an unsaved folder.')
         if ident:
@@ -1074,7 +1078,26 @@ def related_context_candidates(ident: str, unsaved_folder: str=''):
         scope_key,scope_id=next(((key,value) for key,value in (('task',m.task),('project',m.project),('folder',m.folder)) if value),('', ''))
         if not scope_key:return []
         if scope_key=='folder':folder(c,scope_id)
-        rows=c.execute(f'''WITH eligible AS (
+        rows=[]
+        terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)[:12]
+        if terms:
+            match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
+            rows=c.execute(f'''SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,
+                    substr(m.content,1,900) AS content,r.payload AS record
+                FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
+                JOIN records r ON r.id=m.chat_id JOIN chat_meta cm ON cm.id=m.chat_id
+                WHERE chat_messages_fts MATCH ? AND m.chat_id<>?
+                    AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'
+                    AND json_extract(r.payload,'$.status')='active'
+                    AND COALESCE(json_extract(cm.payload,'$.archived'),0)=0
+                    AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0
+                    AND json_extract(cm.payload,'$.{scope_key}')=?
+                ORDER BY bm25(chat_messages_fts),m.created DESC LIMIT 60''',
+                (match,ident,scope_id)).fetchall()
+        # Fill any remaining candidate slots with the most recent messages in
+        # the same authorized scope; never exceed the embedding request bound.
+        seen={r['chat_id']+':'+r['message_id'] for r in rows}
+        recent=c.execute(f'''WITH eligible AS (
             SELECT r.id AS chat_id,r.payload AS record FROM records r JOIN chat_meta cm ON cm.id=r.id
             WHERE r.id<>? AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'
                 AND json_extract(r.payload,'$.status')='active'
@@ -1086,13 +1109,19 @@ def related_context_candidates(ident: str, unsaved_folder: str=''):
             FROM eligible e JOIN chat_messages m ON m.chat_id=e.chat_id
                 AND m.ordinal>=COALESCE((SELECT MAX(last.ordinal)-1 FROM chat_messages last WHERE last.chat_id=e.chat_id),0)
             ORDER BY m.created DESC LIMIT 60''',(ident,scope_id)).fetchall()
+        selected=list(rows)
+        for row in recent:
+            key=row['chat_id']+':'+row['message_id']
+            if key not in seen:
+                selected.append(row);seen.add(key)
+                if len(selected)>=60:break
         return [{'id':r['chat_id']+':'+r['message_id'],'chat_id':r['chat_id'],'title':sp.Record.model_validate_json(r['record']).title,
-            'ordinal':r['ordinal'],'role':r['role'],'content':r['content'],'created':r['created']} for r in rows]
+            'ordinal':r['ordinal'],'role':r['role'],'content':r['content'],'created':r['created']} for r in selected[:60]]
 
 async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
     """Rank at most 60 authorized messages with local-only transient embeddings."""
     if not scope or not scope.get('scoped') or not query.strip():return scope
-    candidates=related_context_candidates(ident,unsaved_folder)
+    candidates=related_context_candidates(ident,unsaved_folder,query)
     if not candidates:return scope
     try:
         from backend.ai_setup import valid_model

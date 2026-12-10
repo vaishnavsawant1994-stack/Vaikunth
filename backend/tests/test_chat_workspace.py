@@ -523,6 +523,25 @@ def test_cross_chat_context_is_opt_in_bounded_and_scope_isolated(api,monkeypatch
     assert fallback.status_code==200 and fallback.json()['context_retrieval']=='lexical_fallback'
     assert calls==['/api/embed','/api/chat','/api/embed','/api/chat']
 
+def test_semantic_candidates_include_older_lexical_matches_before_recent_tail(api):
+    from backend.chat_workspace import related_context_candidates
+    scope=folder(api,'Historical recall')
+    current=create(api,meta={'folder':scope['id']})
+    older_response=api.post(P+'/chats',json={'title':'Older design decision','meta':{'folder':scope['id']},'messages':[
+        {'role':'user','content':'The selenium migration was approved after review.'},
+        {'role':'assistant','content':'The old decision remains authoritative.'},
+    ]})
+    assert older_response.status_code==201,older_response.text
+    older=older_response.json()
+    for index in range(35):
+        recent=api.post(P+'/chats',json={'title':f'Recent unrelated note {index}','meta':{'folder':scope['id']},'messages':[
+            {'role':'user','content':f'Unrelated recent topic number {index}.'},
+        ]})
+        assert recent.status_code==201,recent.text
+    candidates=related_context_candidates(current['id'],query='selenium migration')
+    assert len(candidates)<=60
+    assert any(candidate['chat_id']==older['id'] and 'selenium migration' in candidate['content'] for candidate in candidates)
+
 def test_branch_and_duplicate(api):
     c=create(api);r=api.post(P+'/chats/'+c['id']+'/fork',json={'title':'Branch','through':1});assert r.status_code==201,r.text
     assert r.json()['id']!=c['id'] and len(r.json()['messages'])==1

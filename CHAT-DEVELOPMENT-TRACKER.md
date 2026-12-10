@@ -212,3 +212,9 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 - Actual browser acceptance used two synthetic saved conversations in an isolated SQLite profile. At a 700×900 viewport, the split workspace presented one conversation at a time with working “Show split pane” and “Show primary” controls; at 1280×900, both panes and the resizable divider were present.
 - Browser document width matched the viewport at both sizes (700 px and 1280 px), so no horizontal overflow was observed. Playwright reported **0 console errors and 0 warnings**. Screenshot: `output/playwright/chat-narrow-split-fallback.png` (synthetic-only, local QA artifact).
 - This verifies browser responsive fallback, not native narrow-window behavior or keyboard accessibility. CHAT-E remains partial.
+
+### CHAT-H older relevant-message candidate selection (2026-12-10)
+
+- Semantic retrieval now builds its bounded 60-message candidate set from FTS-ranked matches in the exact authorized task/project/folder scope first, then fills remaining slots with recent messages in that same scope. This lets older relevant messages reach the transient local embedding ranker even when a long newer tail exists. The current chat, archived/deleted chats and other scope IDs remain excluded.
+- Regression creates one older matching conversation and 35 newer unrelated chats in an isolated database; the older message remains among at most 60 candidates. Focused Chat suite: **55 passed**. Full regression on the working source: **205 backend tests and 10 frontend tests**; TypeScript/Vite passed (435.81 KB JS / 128.75 KB gzip); Rust **2/2**, Cargo check and desktop runtime/security **3/3** passed.
+- This improves candidate recall but does not validate embedding quality across broader workloads, native retrieval, persistent indexing of vectors, or all privacy boundaries. CHAT-H remains partial; v0.8 remains unqualified.
