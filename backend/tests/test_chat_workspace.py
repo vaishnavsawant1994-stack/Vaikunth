@@ -751,6 +751,22 @@ def test_durable_draft_recovery_is_opt_in_revision_checked_and_cleared(api):
     assert api.get(P+f"/drafts/{chat['id']}").json()['content']==''
     assert api.put(P+'/drafts/not-a-chat-id',json={'content':'no','revision':''}).status_code==422
 
+def test_folder_name_is_indexed_updated_and_removed_from_search(api):
+    created=api.post(P+'/folders',json={'name':'Synthetic cobalt observatory','color':'blue'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    result=api.get(P+'/search',params={'query':'cobalt observatory'}).json()
+    folder_hits=[item for item in result['results'] if item.get('kind')=='folder']
+    assert len(folder_hits)==1 and folder_hits[0]['folder_id']==folder_id
+    assert '[cobalt]' in folder_hits[0]['excerpt']
+    updated=api.put(P+f'/folders/{folder_id}',json={'name':'Synthetic amber archive','color':'amber'})
+    assert updated.status_code==200,updated.text
+    assert not any(item.get('kind')=='folder' for item in api.get(P+'/search',params={'query':'cobalt'}).json()['results'])
+    renamed=api.get(P+'/search',params={'query':'amber archive'}).json()['results']
+    assert any(item.get('kind')=='folder' and item['folder_id']==folder_id for item in renamed)
+    assert api.delete(P+f'/folders/{folder_id}').status_code==200
+    assert not any(item.get('kind')=='folder' for item in api.get(P+'/search',params={'query':'amber'}).json()['results'])
+
 def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api):
     from backend import chat_workspace as cw
     saved=create(api,'Request lifecycle',meta={'auto_save':'always'})

@@ -293,6 +293,20 @@ def ensure_tables(c):
     c.execute('CREATE INDEX IF NOT EXISTS chat_message_parent_idx ON chat_messages(chat_id,parent_id)')
     c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chat_messages_fts USING fts5(content,content='chat_messages',content_rowid='rowid',tokenize='unicode61')")
     c.execute('CREATE VIRTUAL TABLE IF NOT EXISTS chat_info_fts USING fts5(chat_id UNINDEXED,title,tags,notes,summary,tokenize=\'unicode61\')')
+    c.execute('CREATE VIRTUAL TABLE IF NOT EXISTS chat_folder_fts USING fts5(folder_id UNINDEXED,name,tokenize=\'unicode61\')')
+    c.execute('''CREATE TRIGGER IF NOT EXISTS chat_folder_fts_insert AFTER INSERT ON chat_folders BEGIN
+        INSERT INTO chat_folder_fts(folder_id,name) VALUES(new.id,json_extract(new.payload,'$.name'));
+    END''')
+    c.execute('''CREATE TRIGGER IF NOT EXISTS chat_folder_fts_update AFTER UPDATE OF payload ON chat_folders BEGIN
+        DELETE FROM chat_folder_fts WHERE folder_id=old.id;
+        INSERT INTO chat_folder_fts(folder_id,name) VALUES(new.id,json_extract(new.payload,'$.name'));
+    END''')
+    c.execute('''CREATE TRIGGER IF NOT EXISTS chat_folder_fts_delete AFTER DELETE ON chat_folders BEGIN
+        DELETE FROM chat_folder_fts WHERE folder_id=old.id;
+    END''')
+    if c.execute('SELECT COUNT(*) FROM chat_folder_fts').fetchone()[0] != c.execute('SELECT COUNT(*) FROM chat_folders').fetchone()[0]:
+        c.execute('DELETE FROM chat_folder_fts')
+        c.execute("INSERT INTO chat_folder_fts(folder_id,name) SELECT id,json_extract(payload,'$.name') FROM chat_folders")
     triggers=(
         "CREATE TRIGGER IF NOT EXISTS chat_messages_fts_insert AFTER INSERT ON chat_messages BEGIN INSERT INTO chat_messages_fts(rowid,content) VALUES(new.rowid,new.content); END",
         "CREATE TRIGGER IF NOT EXISTS chat_messages_fts_delete AFTER DELETE ON chat_messages BEGIN INSERT INTO chat_messages_fts(chat_messages_fts,rowid,content) VALUES('delete',old.rowid,old.content); END",
@@ -816,6 +830,12 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
                     at=excerpt.casefold().find(term.casefold())
                     if at>=0:excerpt=excerpt[:at]+'['+excerpt[at:at+len(term)]+']'+excerpt[at+len(term):]
                 add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'attachment','created':row['created'],'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'attachment','rank':-0.25})
+        if not any((folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)) and view=='all':
+            for row in c.execute("SELECT folder_id,snippet(chat_folder_fts,1,'[',']','…',18) AS excerpt,bm25(chat_folder_fts) AS rank FROM chat_folder_fts WHERE chat_folder_fts MATCH ? ORDER BY rank LIMIT 500",(match,)):
+                folder_record=c.execute('SELECT payload FROM chat_folders WHERE id=?',(row['folder_id'],)).fetchone()
+                if not folder_record:continue
+                folder_data=Folder.model_validate_json(folder_record['payload'])
+                add_result({'chat_id':'','folder_id':row['folder_id'],'title':folder_data.name,'tags':'','updated':'','meta':Meta().model_dump(),'message_id':'','ordinal':-1,'role':'folder','created':'','model':'','provider':'','excerpt':row['excerpt'] or folder_data.name,'kind':'folder','rank':row['rank']-0.5})
         page=[entry[3] for entry in ordered[offset:page_end]]
         return {'query':query,'offset':offset,'limit':limit,'total':total,'results':[{k:v for k,v in item.items() if k!='rank'} for item in page]}
 
