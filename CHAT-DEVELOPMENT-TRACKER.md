@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: 4cd96fa83f063390a76a3b8af7e99ef170046140 on main; Windows CI run 48509458134 was in progress at last check. Prior completed run 48507828308 passed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: 147b9c6cef30ff9f197be877891dbef9be6016a6 on main; Windows CI run 48509871168 was in progress at last check. Most recent completed run 48507828308 passed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
