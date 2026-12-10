@@ -205,3 +205,9 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 - The Summary view displays an outdated marker for applied summaries after conversation changes; the existing generate action remains available for regeneration. New analysis responses initialize `summary_outdated` to false.
 - Regression extends the local AI analysis lifecycle test: the accepted summary is initially current, then a saved conversation edit makes it stale. Focused backend test: **1 passed**. TypeScript check and Vite production build passed (435.81 KB JS / 128.75 KB gzip). Broader regression is being run on this source.
 - This does not provide a full summary-version history, regeneration acceptance in browser/native, or automatic title lifecycle; CHAT-F remains partial.
+
+### CHAT-E responsive split-screen fallback acceptance (2026-12-10)
+
+- Actual browser acceptance used two synthetic saved conversations in an isolated SQLite profile. At a 700×900 viewport, the split workspace presented one conversation at a time with working “Show split pane” and “Show primary” controls; at 1280×900, both panes and the resizable divider were present.
+- Browser document width matched the viewport at both sizes (700 px and 1280 px), so no horizontal overflow was observed. Playwright reported **0 console errors and 0 warnings**. Screenshot: `output/playwright/chat-narrow-split-fallback.png` (synthetic-only, local QA artifact).
+- This verifies browser responsive fallback, not native narrow-window behavior or keyboard accessibility. CHAT-E remains partial.
