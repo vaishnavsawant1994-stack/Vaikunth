@@ -786,6 +786,28 @@ def test_search_index_rebuild_repairs_missing_fts_rows(api):
     folder_result=api.get(P+'/search',params={'query':'folder recovery lexical'}).json()
     assert folder_result['total']==1 and folder_result['results'][0]['kind']=='folder'
 
+def test_search_index_tracks_edit_branch_import_and_delete(api):
+    chat=create(api,'Search lifecycle fixture')
+    first=chat['messages'][0]
+    edited=api.patch(P+f"/chats/{chat['id']}/messages/{first['id']}",json={'revision':chat['revision'],'content':'Original search lifecycle phrase 4182.','idempotency_key':str(uuid.uuid4())})
+    assert edited.status_code==200,edited.text
+    def hits(query):return api.get(P+'/search',params={'query':query}).json()['total']
+    assert hits('original lifecycle phrase 4182')==1
+    revised=api.patch(P+f"/chats/{chat['id']}/messages/{first['id']}",json={'revision':edited.json()['revision'],'content':'Revised search lifecycle phrase 9275.','idempotency_key':str(uuid.uuid4())})
+    assert revised.status_code==200,revised.text
+    assert hits('original lifecycle phrase 4182')==0 and hits('revised lifecycle phrase 9275')==1
+    branch=api.post(P+f"/chats/{chat['id']}/fork",json={'title':'Search lifecycle branch','through':1})
+    assert branch.status_code==201,branch.text
+    assert hits('revised lifecycle phrase 9275')==2
+    imported=api.post(P+'/import',json={'version':1,'title':'Search lifecycle import','messages':branch.json()['messages'],'meta':{}})
+    assert imported.status_code==201,imported.text
+    assert hits('revised lifecycle phrase 9275')==3
+    branch_chat=branch.json()
+    deleted=api.put(P+f"/chats/{branch_chat['id']}/organize?include_messages=false",json={'title':branch_chat['title'],'tags':branch_chat['tags'],'revision':branch_chat['revision'],'meta':{**branch_chat['meta'],'deleted':True}})
+    assert deleted.status_code==200,deleted.text
+    assert api.delete(P+f"/chats/{branch.json()['id']}?confirm=true").status_code==200
+    assert hits('revised lifecycle phrase 9275')==2
+
 def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api):
     from backend import chat_workspace as cw
     saved=create(api,'Request lifecycle',meta={'auto_save':'always'})
