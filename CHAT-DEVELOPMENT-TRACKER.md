@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: bf8e9cd20e99a185abbf2829ac14f8e4f88f6729 on main; Windows CI run 48501627830 is in progress. Attachment backup integration is locally modified and not yet pushed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: c7c578e9d4c31440044aff7804108192ccbc4be5 on main; Windows CI run 48502955136 is in progress. Attachment backup integration is pushed in c7c578e; CI is pending. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
