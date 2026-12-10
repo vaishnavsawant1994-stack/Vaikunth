@@ -27,6 +27,7 @@ ROOT = Path(os.getenv('VAIKUNTH_SETUP_DIR', str(Path.home()/'.vaikunth'/'setup')
 MAX_RECORDS = 3000
 MAX_BACKUP = 8_000_000
 MAX_ATTACHMENT = 25_000_000
+MAX_ATTACHMENT_STORAGE = 250_000_000
 ATTACHMENT_TYPES = {
     '.txt': ('text/plain',), '.md': ('text/markdown','text/plain'), '.json': ('application/json','text/plain'),
     '.csv': ('text/csv','text/plain','application/vnd.ms-excel'), '.pdf': ('application/pdf',),
@@ -315,6 +316,8 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
+            used=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
+            if used+len(data)>MAX_ATTACHMENT_STORAGE:raise HTTPException(413,'Managed attachment storage quota reached.')
             c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,'knowledge',record.model_dump_json(),at,at))
             c.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)',(ident,record_id,filename,media,len(data),digest,storage,at))
             audit(c,'attachment_uploaded','knowledge',record_id)
@@ -389,10 +392,11 @@ def status(request:Request):
         counts={r[0]:r[1] for r in c.execute('SELECT module,count(*) FROM records GROUP BY module')}
         integrity=c.execute('PRAGMA quick_check').fetchone()[0];p=preferences(c)
         audit_rows=[dict(r) for r in c.execute('SELECT action,module,record_id,at FROM audit ORDER BY id DESC LIMIT 100')]
+        attachment_bytes=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
     disk=shutil.disk_usage(ROOT)
     return {'counts':counts,'integrity':integrity,'context_enabled':p.context_enabled,'audit':audit_rows,
             'hardware':{'platform':platform.system(),'release':platform.release(),'architecture':platform.machine(),'cpu_threads':os.cpu_count(), 'gpu_utility_available':bool(shutil.which('nvidia-smi'))},
-            'storage':{'database_bytes':(ROOT/'platform.sqlite3').stat().st_size,'free_bytes':disk.free,'total_bytes':disk.total},
+            'storage':{'database_bytes':(ROOT/'platform.sqlite3').stat().st_size,'attachment_bytes':attachment_bytes,'free_bytes':disk.free,'total_bytes':disk.total},
             'engines':{x:bool(shutil.which(x)) for x in ('ollama','ffmpeg','tesseract','espeak','espeak-ng','node','git')},
             'security':{'local_request_guard':True,'remote_actions':False,'cloud_context':False,'at_rest_encryption':False}}
 
@@ -468,6 +472,8 @@ def restore_backup(p:Restore,request:Request):
                 old=current_attachments.get(item['id'])
                 if old and any(old[k]!=item[k] for k in ('record_id','filename','media_type','size','sha256')):raise HTTPException(409,'Backup attachment conflicts with existing data; no records changed.')
             new_attachments=[item for item in incoming if item['id'] not in current_attachments]
+            used_attachments=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
+            if used_attachments+sum(x['size'] for x in new_attachments)>MAX_ATTACHMENT_STORAGE:raise HTTPException(409,'Backup exceeds the managed attachment storage quota.')
             from backend.chat_workspace import restore_snapshot
             snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
             if data['version'] in (2,3) and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')

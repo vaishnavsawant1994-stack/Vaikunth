@@ -29,6 +29,7 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert uploaded.status_code==201,uploaded.text
     item=uploaded.json();assert item['size']==21 and len(item['sha256'])==64
     listed=c.get('/api/setup/files').json()['files'];assert listed[0]['id']==item['id']
+    assert c.get('/api/setup/status').json()['storage']['attachment_bytes']==21
     assert c.get('/api/setup/files/'+item['id']+'/content').content==b'local attachment text'
     assert c.get('/api/setup/files/'+item['id']+'/download').headers['content-disposition'].startswith('attachment;')
     linked=c.get('/api/setup/records',params={'module':'knowledge','record_id':item['record_id']}).json()['records'][0]
@@ -48,6 +49,12 @@ def test_managed_attachment_rejects_unsafe_type_or_name(c,name,media):
 @pytest.mark.parametrize('name,media,content', [('fake.png','image/png',b'not an image'),('bad.json','application/json',b'{broken}')])
 def test_managed_attachment_checks_content_signature_and_json(c,name,media,content):
     assert c.post('/api/setup/files',files={'file':(name,content,media)}).status_code==415
+
+def test_managed_attachment_storage_quota(c,monkeypatch):
+    monkeypatch.setattr(s,'MAX_ATTACHMENT_STORAGE',10)
+    rejected=c.post('/api/setup/files',files={'file':('quota.txt',b'eleven bytes','text/plain')})
+    assert rejected.status_code==413 and c.get('/api/setup/files').json()['total_files']==0
+    assert not list((s.ROOT/'attachments').glob('*'))
 
 def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('backup-note.txt',b'Attachment backup sample','text/plain')});assert uploaded.status_code==201
