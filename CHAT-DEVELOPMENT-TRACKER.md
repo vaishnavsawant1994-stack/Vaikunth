@@ -1,6 +1,6 @@
 # Advanced Chat development tracker
 
-Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: c7c578e9d4c31440044aff7804108192ccbc4be5 on main; Windows CI run 48502955136 is in progress. Attachment backup integration is pushed in c7c578e; CI is pending. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
+Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed remote commit: 30ba7721e662ea788549bbf527d305f1b9c46fb2 on main; Windows CI run 48503217199 is in progress. CHAT-K single-export/import-preview changes are local and not yet pushed. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
@@ -141,3 +141,9 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; latest confirmed re
 - Tests: full `scripts/test-all.ps1` passed after the implementation changes (166 backend, 5 frontend; TypeScript and Vite passed; JS bundle 423.09 KB / 125.60 KB gzip). `scripts/test-desktop.ps1` passed afterward with Rust 2/2, Cargo check and runtime/security 3/3. Attachment tests cover upload/preview/download/delete, text extraction/search, path and extension rejection, MIME mismatch, PNG signature mismatch, invalid JSON, encrypted backup restore and checksum tampering.
 - Browser: on 2026-12-10, the actual app on test ports 18000/15173 used a disposable TXT fixture in isolated `.local/dev/acceptance-files` storage. My Files displayed its MIME, size and SHA-256; Chat → Files displayed it as a document. The test was local-only and synthetic. Preview/download UI clicks and actual native package runtime were not exercised in this acceptance.
 - Remaining CHAT-J dependencies: extraction/OCR for PDF, images, office and media; robust format validation/coverage; generated-file lifecycle; attachment-aware archive import/export beyond full database backup; disk quota cleanup; encryption-at-rest; packaged/native acceptance and larger-file/8 MB backup-boundary acceptance. Attachment payloads are plaintext at rest. CHAT-J and CHAT-K remain Partial and CHAT-P remains unqualified.
+
+### CHAT-K single-conversation export and import confirmation (in progress)
+
+- Chat management now exposes JSON, Markdown and TXT exports for the selected saved conversation using canonical server data. Import validates the Vaikunth v1 envelope and message-count bounds, then displays a confirmation preview with title and message count before server-side validation and import as a new local copy. The server remaps message IDs and preserves the existing isolation behavior.
+- Verification: Vite/TypeScript production build passed at 423.75 KB JS / 125.78 KB gzip; frontend tests passed 5/5. Backend suite remains 166 passing and desktop checks 2 Rust tests plus Cargo/runtime/security 3/3 from the attachment backup slice.
+- Still pending: browser acceptance of these controls, export of multiple chats/folders/projects/tasks, PDF and encrypted archive formats, batch import preview/conflict UX, attachment inclusion in individual-chat exports, and native/package acceptance. CHAT-K remains Partial.
