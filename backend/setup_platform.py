@@ -308,7 +308,10 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
         fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
         with os.fdopen(fd,'wb') as out:out.write(data)
         created=True
-        record=Record(module='knowledge',kind='document',title=filename,content=f'Local attachment · {media} · {len(data)} bytes · SHA-256 {digest}')
+        text_exts={'.txt','.md','.json','.csv','.py','.ts','.tsx','.js','.jsx','.rs','.css','.xml'}
+        extracted=data.decode('utf-8-sig')[:50000] if ext in text_exts else ''
+        record_content=extracted.strip() or f'Local attachment · {media} · {len(data)} bytes · SHA-256 {digest}'
+        record=Record(module='knowledge',kind='document',title=filename,content=record_content)
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=MAX_RECORDS:raise HTTPException(409,'Record limit reached.')

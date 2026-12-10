@@ -33,6 +33,8 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert c.get('/api/setup/files/'+item['id']+'/download').headers['content-disposition'].startswith('attachment;')
     linked=c.get('/api/setup/records',params={'module':'knowledge','record_id':item['record_id']}).json()['records'][0]
     assert linked['kind']=='document' and linked['title']=='notes.txt'
+    assert linked['content']=='local attachment text'
+    assert c.get('/api/setup/records',params={'module':'knowledge','query':'attachment text'}).json()['records'][0]['id']==item['record_id']
     with s.db() as db:
         stored=db.execute('SELECT storage_name FROM attachments WHERE id=?',(item['id'],)).fetchone()['storage_name']
     path=s.ROOT/'attachments'/stored;assert path.exists()
