@@ -202,6 +202,15 @@ class EncryptedScopeExport(Strict):
     scope_id: str=Field(min_length=1,max_length=64)
     password: str=Field(min_length=12,max_length=256)
 
+class EncryptedBatchExport(Strict):
+    chat_ids: list[str]=Field(min_length=1,max_length=50)
+    password: str=Field(min_length=12,max_length=256)
+    @field_validator('chat_ids')
+    @classmethod
+    def unique_ids(cls,v):
+        if len(set(v))!=len(v):raise ValueError('Duplicate conversation ID')
+        return v
+
 class EncryptedChatImport(Strict):
     envelope: str=Field(min_length=20,max_length=66_000_000)
     password: str=Field(min_length=12,max_length=256)
@@ -1661,9 +1670,28 @@ def export_encrypted_chat_scope(p:EncryptedScopeExport,request:Request):
         raise HTTPException(413,'Encrypted Chat archive exceeds the 8 MB plaintext limit.')
     try:
         payload=json.loads(exported.body)
-        count=len(payload.get('chats',[]))
     except (ValueError,TypeError,AttributeError):
         raise HTTPException(500,'The scoped Chat archive could not be validated.')
+    return encrypted_chat_archive_response(payload,p.password)
+
+@router.post('/export/encrypted')
+def export_encrypted_chat_batch(p:EncryptedBatchExport,request:Request):
+    """Create a password-encrypted archive for selected saved conversations."""
+    voice.guard(request)
+    from backend import setup_platform as sp
+    exported=export_chats(BatchExport(chat_ids=p.chat_ids,format='json'),request)
+    if not isinstance(exported,Response) or len(exported.body)>sp.MAX_BACKUP:
+        raise HTTPException(413,'Encrypted Chat archive exceeds the 8 MB plaintext limit.')
+    try:
+        payload=json.loads(exported.body)
+    except (ValueError,TypeError,AttributeError):
+        raise HTTPException(500,'The selected Chat archive could not be validated.')
+    return encrypted_chat_archive_response(payload,p.password)
+
+def encrypted_chat_archive_response(payload:dict,password:str):
+    from backend import setup_platform as sp
+    count=len(payload.get('chats',[]))
+    if count<1 or count>50:raise HTTPException(413,'Encrypted Chat archive must contain 1 to 50 conversations.')
     linked_ids=list(dict.fromkeys(ident for chat in payload.get('chats',[]) for ident in chat.get('meta',{}).get('linked_files',[])))
     attachments=[]
     if linked_ids:
@@ -1683,7 +1711,7 @@ def export_encrypted_chat_scope(p:EncryptedScopeExport,request:Request):
                     raise HTTPException(409,'A linked attachment failed integrity validation; repair or unlink it before exporting.')
                 total_bytes+=len(blob)
                 if total_bytes>30_000_000 or len(attachments)>=25:
-                    raise HTTPException(413,'Encrypted scoped export is limited to 25 attachments and 30 MB of attachment data.')
+                    raise HTTPException(413,'Encrypted Chat export is limited to 25 attachments and 30 MB of attachment data.')
                 record=sp.validate_record(sp.Record.model_validate_json(row['record_payload']))
                 attachments.append({'id':row['id'],'record_id':row['record_id'],'record':record.model_dump(mode='json'),
                     'filename':row['filename'],'media_type':row['media_type'],'size':row['size'],'sha256':row['sha256'],
@@ -1691,7 +1719,7 @@ def export_encrypted_chat_scope(p:EncryptedScopeExport,request:Request):
     if attachments:payload['attachments']=attachments
     raw=json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode('utf-8')
     if len(raw)>sp.MAX_CHAT_ARCHIVE:raise HTTPException(413,'Encrypted Chat archive exceeds the 48 MB plaintext limit.')
-    envelope=sp.encrypt_chat_archive(raw,p.password)
+    envelope=sp.encrypt_chat_archive(raw,password)
     return Response(json.dumps({'version':1,'envelope':envelope,'chat_count':count},separators=(',',':')),media_type='application/json',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
 def parse_encrypted_chat_archive(p:EncryptedChatImport):

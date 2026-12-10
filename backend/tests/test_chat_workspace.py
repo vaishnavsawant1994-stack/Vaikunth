@@ -170,6 +170,34 @@ def test_encrypted_scoped_archive_transfers_linked_attachment_bytes(api):
     assert restored_file['id']!=attachment['id']
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'private synthetic attachment bytes'
 
+def test_encrypted_selected_chat_archive_includes_attachments_and_restores_as_copy(api):
+    uploaded=api.post('/api/setup/files',files={'file':('selected-note.txt',b'selected archive attachment payload','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment=uploaded.json()
+    chat=create(api,'Unorganized encrypted selection',{'linked_files':[attachment['record_id']]})
+    password='synthetic selected chat archive password'
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':password})
+    assert exported.status_code==200,exported.text
+    envelope=exported.json()['envelope']
+    assert 'Unorganized encrypted selection' not in envelope and 'selected archive attachment payload' not in envelope
+    archive=sp.decrypt_chat_archive(envelope,password)
+    assert archive['version']==2 and len(archive['chats'])==1 and len(archive['attachments'])==1
+    assert archive['attachments'][0]['record_id']==attachment['record_id']
+    assert base64.b64decode(archive['attachments'][0]['content'])==b'selected archive attachment payload'
+    before=len(api.get(P+'/library').json()['chats'])
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':envelope,'password':password})
+    assert preview.status_code==200 and preview.json()['attachment_count']==1
+    assert len(api.get(P+'/library').json()['chats'])==before
+    restored=api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password,'confirm':True})
+    assert restored.status_code==201,restored.text
+    assert restored.json()['imported']==1 and restored.json()['attachments_imported']==1
+    restored_chat=api.get(P+'/chats/'+restored.json()['chats'][0]['id']).json()
+    restored_record_id=restored_chat['meta']['linked_files'][0]
+    assert restored_chat['id']!=chat['id'] and restored_record_id!=attachment['record_id']
+    restored_file=next(item for item in api.get('/api/setup/files').json()['files'] if item['record_id']==restored_record_id)
+    assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'selected archive attachment payload'
+    assert api.post(P+'/export/encrypted',json={'chat_ids':[chat['id'],chat['id']],'password':password}).status_code==422
+
 def test_scoped_export_selects_project_and_task_conversations(api):
     project=link(api,'project','Export project');task=link(api,'task','Export task')
     create(api,'Project-linked',{'project':project});create(api,'Task-linked',{'task':task});create(api,'Unlinked')
