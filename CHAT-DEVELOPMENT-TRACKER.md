@@ -872,3 +872,7 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - CHAT-L Vision's one-shot “Cancel waiting” action now aborts the in-flight request directly and reports that the user can retry; inactive cancellation is a no-op. Focused UI-state coverage verifies both cases. No camera, microphone, native device, or live-provider acceptance was performed in this slice.
 - Exact integrated verification: `scripts/test-all.ps1` passed **301 backend tests** and **55 frontend tests**, TypeScript checking, and Vite production build (**471.01 KB JS / 138.29 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. The focused managed-attachment suite passed **61 tests**; `git diff --check` passed.
 - Current source is based on pushed commit `5c2943b`; Windows CI for `5c2943b` and its parent is still running. This closes specific behavior gaps only; CHAT-F/J/L and the remaining CHAT-C–CHAT-O acceptance gates remain partial, CHAT-P remains pending, and v0.8 remains unqualified.
+### Windows CI follow-up (2026-12-12)
+
+- Windows CI run **48895667900** passed for `5c2943b`, including backend/frontend/Rust/runtime checks, Windows app and NSIS installer build, checksum generation, and artifact upload.
+- Windows CI run **48896580031** for `ba90c28` has passed backend tests, frontend build, Rust format/tests/build, and desktop runtime authentication/lifecycle; the installer build and artifact steps are still in progress. No installer result is claimed until the run completes.
