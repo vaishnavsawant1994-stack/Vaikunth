@@ -7,3 +7,8 @@ export function workspaceTabIndex(current:number,count:number,key:WorkspaceTabKe
  const index=Number.isInteger(current)?current:0;
  return ((index+(key==='ArrowRight'?1:-1))%count+count)%count;
 }
+
+export function workspaceTabAfterClose(closedIndex:number,remainingCount:number):number{
+ if(!Number.isInteger(closedIndex)||closedIndex<0||!Number.isInteger(remainingCount)||remainingCount<1)return -1;
+ return Math.min(Math.max(0,closedIndex-1),remainingCount-1);
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workspaceTabIndex} from '../src/tab-navigation.ts';
+import {workspaceTabAfterClose,workspaceTabIndex} from '../src/tab-navigation.ts';
 
 test('conversation tab arrows wrap and Home/End select boundaries',()=>{
   assert.equal(workspaceTabIndex(0,3,'ArrowLeft'),2);
@@ -15,4 +15,12 @@ test('conversation tab navigation handles empty and invalid counts',()=>{
   assert.equal(workspaceTabIndex(0,0,'ArrowRight'),-1);
   assert.equal(workspaceTabIndex(0,-1,'Home'),-1);
   assert.equal(workspaceTabIndex(0,2.5,'End'),-1);
+});
+
+test('closing a tab selects the previous neighbor, or the first remaining tab',()=>{
+  assert.equal(workspaceTabAfterClose(0,2),0);
+  assert.equal(workspaceTabAfterClose(1,2),0);
+  assert.equal(workspaceTabAfterClose(3,4),2);
+  assert.equal(workspaceTabAfterClose(2,0),-1);
+  assert.equal(workspaceTabAfterClose(-1,2),-1);
 });

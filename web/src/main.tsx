@@ -19,7 +19,7 @@ import {withInferenceSlot} from './inference-queue';
 import {hasConversationChanges} from './chat-state';
 import {loadRecoveredDraft as loadDraftContent} from './chat-recovery';
 import {canRecoverChatDraft,canRestoreChatTab} from './chat-persistence';
-import {workspaceTabIndex} from './tab-navigation';
+import {workspaceTabAfterClose,workspaceTabIndex} from './tab-navigation';
 
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
 let desktopShell=false;
@@ -180,12 +180,12 @@ function App() {
     historyRequest.current++;restoreScrollTop.current=target.scrollTop;activeTabIdRef.current=id;setActiveTabId(id);setActiveChat(target.chat);setNewMeta(target.meta);setTemporary(target.temporary);setMessages(target.messages);historySnapshot.current=[...target.historySnapshot];setHistoryOffset(target.historyOffset);setHistoryTotal(target.historyTotal);setDraft(target.draft);setUseContext(target.useContext);setDetailTab(target.detailTab);setPage(target.page);setChatPanel(target.chatPanel);setError(target.error);setSavedNotice(target.savedNotice);setContextPreview(target.contextPreview);setContextCount(target.contextCount);createIdempotencyKey.current=target.createKey;appendIdempotency.current=target.appendKey;setPending(busy.current&&runningTab.current===id);setHistoryLoading(false);setEditIndex(null);preserveScroll.current=null;preserveAnchor.current=null;jumpTarget.current='';setSidebarOpen(false);
   }
   function closeTab(id:string){
-    const item=tabsRef.current.find(t=>t.id===id);if(!item)return;
+    const closeIndex=tabsRef.current.findIndex(t=>t.id===id);if(closeIndex<0)return;const item=tabsRef.current[closeIndex];
     if(id===activeTabId){saveCurrentTab();const live=tabsRef.current.find(t=>t.id===id);if(live&&(live.temporary||live.messages.length&&!live.chat||live.chat&&JSON.stringify(live.messages)!==JSON.stringify(live.chat.messages)||live.draft.trim())&&!window.confirm('Close this tab with unsaved changes? Its recoverable composer draft may remain saved.'))return;}
     else if(!item.temporary&&(item.messages.length&&!item.chat||item.chat&&JSON.stringify(item.messages)!==JSON.stringify(item.chat.messages)||item.draft.trim())&&!window.confirm('Close this tab with unsaved changes? Its recoverable composer draft may remain saved.'))return;
     cancelQueuedInference(id);cancelInferenceForTab(id);
     const closed=tabsRef.current.find(t=>t.id===id);const next=tabsRef.current.filter(t=>t.id!==id);if(!next.length)next.push(emptyWorkspaceTab(crypto.randomUUID()));replaceTabs(next);if(closed&&!closed.temporary)setClosedTabs(prev=>[closed,...prev].slice(0,5));
-    if(id===activeTabId)switchTab(next[Math.max(0,tabsRef.current.findIndex(t=>t.id===id)-1)]?.id||next[0].id);
+    if(id===activeTabId)switchTab(next[workspaceTabAfterClose(closeIndex,next.length)]?.id||next[0].id);
   }
   function closeOtherTabs(){saveCurrentTab();const kept=tabsRef.current.find(t=>t.id===activeTabId);if(!kept)return;const others=tabsRef.current.filter(t=>t.id!==activeTabId);const dirty=others.some(t=>!t.temporary&&(t.messages.length&&!t.chat||t.chat&&JSON.stringify(t.messages)!==JSON.stringify(t.chat.messages)||t.draft.trim()));if(dirty&&!window.confirm('Close other tabs with unsaved changes? Recoverable composer drafts may remain saved.'))return;setClosedTabs(prev=>[...others.filter(t=>!t.temporary),...prev].slice(0,5));replaceTabs([kept]);}
   function reopenClosedTab(){const item=closedTabs[0];if(!item)return;saveCurrentTab();replaceTabs([...tabsRef.current,item]);setClosedTabs(prev=>prev.slice(1));switchTab(item.id);}
