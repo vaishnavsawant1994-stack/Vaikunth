@@ -1091,6 +1091,36 @@ def test_folder_name_is_indexed_updated_and_removed_from_search(api):
     assert api.delete(P+f'/folders/{folder_id}').status_code==200
     assert not any(item.get('kind')=='folder' for item in api.get(P+'/search',params={'query':'amber'}).json()['results'])
 
+def test_folder_key_protection_lifecycle_is_explicit_and_empty_folder_only(api):
+    created=api.post(P+'/folders',json={'name':'Synthetic protected empty folder'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    status=api.get(P+f'/folders/{folder_id}/key-protection')
+    assert status.status_code==200 and status.json()['key_protection_configured'] is False
+    configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic recovery phrase'})
+    assert configured.status_code==200,configured.text
+    assert configured.json()['methods']==['passphrase']
+    assert configured.json()['content_encryption']=='not_yet_enabled'
+    status=api.get(P+f'/folders/{folder_id}/key-protection').json()
+    assert status['key_protection_configured'] and status['unlocked']
+    assert api.post(P+f'/folders/{folder_id}/lock').json()['locked']
+    assert api.get(P+f'/folders/{folder_id}/key-protection').json()['unlocked'] is False
+    wrong=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'wrong recovery phrase'})
+    assert wrong.status_code==403
+    unlocked=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'})
+    assert unlocked.status_code==200 and unlocked.json()['unlocked']
+    duplicate=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'another phrase'})
+    assert duplicate.status_code==409
+
+def test_folder_key_protection_refuses_existing_chat_assignment(api):
+    created=api.post(P+'/folders',json={'name':'Synthetic occupied folder'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    saved=create(api,'Synthetic assigned chat',{'folder':folder_id})
+    assert saved['meta']['folder']==folder_id
+    rejected=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic phrase'})
+    assert rejected.status_code==409
+
 def test_search_index_rebuild_repairs_missing_fts_rows(api):
     folder=api.post(P+'/folders',json={'name':'Synthetic folder recovery lexical'})
     assert folder.status_code==201

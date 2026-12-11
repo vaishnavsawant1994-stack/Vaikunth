@@ -304,6 +304,10 @@ class DraftRecovery(Strict):
     chat_id: str|None=None
     independent: bool=False
 
+class FolderProtection(Strict):
+    method: Literal['dpapi','passphrase','both']
+    passphrase: str|None=Field(None,max_length=1024)
+
 def validate_draft_id(draft_id:str):
     if draft_id!='new':
         try:uuid.UUID(draft_id)
@@ -330,6 +334,7 @@ def migrate_legacy_records(c,identifiers=None):
 
 def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_folders(id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_folder_keys(folder_id TEXT PRIMARY KEY REFERENCES chat_folders(id) ON DELETE CASCADE, envelope TEXT NOT NULL, created TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_meta(id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_collections(id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_preferences(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
@@ -1180,6 +1185,63 @@ def delete_folder(ident:str,request:Request):
         folder(c,ident)
         if any(Folder.model_validate_json(r[0]).parent==ident for r in c.execute('SELECT payload FROM chat_folders')) or any(Meta.model_validate_json(r[0]).folder==ident for r in c.execute('SELECT payload FROM chat_meta')):raise HTTPException(409,'Move chats and subfolders before deleting this folder.')
         c.execute('DELETE FROM chat_folders WHERE id=?',(ident,));return {'deleted':True}
+
+@router.put('/folders/{ident}/key-protection')
+def configure_folder_key_protection(ident:str,p:FolderProtection,request:Request):
+    """Provision key wrappers for an empty folder; content encryption is a separate gate."""
+    voice.guard(request)
+    if p.method in ('passphrase','both') and (not p.passphrase or not p.passphrase.strip()):
+        raise HTTPException(422,'A folder passphrase is required for the selected protection method.')
+    if p.method in ('dpapi','both') and os.name!='nt':
+        raise HTTPException(409,'Windows account protection is available only in the native Windows runtime.')
+    with store(True) as c:
+        folder(c,ident)
+        if c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone():
+            raise HTTPException(409,'This folder already has key protection configured.')
+        if c.execute("SELECT 1 FROM chat_meta WHERE json_extract(payload,'$.folder')=? LIMIT 1",(ident,)).fetchone():
+            raise HTTPException(409,'Key protection can only be configured before chats are assigned to this folder.')
+        if any(Folder.model_validate_json(r['payload']).parent==ident for r in c.execute('SELECT payload FROM chat_folders')):
+            raise HTTPException(409,'Key protection can only be configured before subfolders are created.')
+        try:
+            key,envelope=chat_private.create_key_envelope(ident,passphrase=p.passphrase if p.method in ('passphrase','both') else None,dpapi=p.method in ('dpapi','both'))
+            encoded=chat_private.envelope_json(envelope)
+        except (ValueError,RuntimeError) as exc:
+            raise HTTPException(422,str(exc)) from exc
+        c.execute('INSERT INTO chat_folder_keys(folder_id,envelope,created) VALUES (?,?,?)',(ident,encoded,sp.now()))
+        chat_private.cache_unlocked_key(ident,key)
+        return {'folder_id':ident,'key_protection_configured':True,'methods':sorted(envelope['wrappers'].keys()),'content_encryption':'not_yet_enabled'}
+
+@router.post('/folders/{ident}/unlock')
+def unlock_folder(ident:str,p:FolderProtection,request:Request):
+    voice.guard(request)
+    with store() as c:
+        folder(c,ident)
+        row=c.execute('SELECT envelope FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone()
+        if not row:raise HTTPException(404,'Folder key protection is not configured.')
+        try:
+            envelope=json.loads(row['envelope'])
+            key=chat_private.unlock_folder_key(ident,envelope,method=p.method,passphrase=p.passphrase)
+        except (ValueError,RuntimeError,TypeError) as exc:
+            raise HTTPException(403,str(exc)) from exc
+        chat_private.cache_unlocked_key(ident,key)
+        return {'folder_id':ident,'unlocked':True,'content_encryption':'not_yet_enabled'}
+
+@router.post('/folders/{ident}/lock')
+def lock_folder(ident:str,request:Request):
+    voice.guard(request)
+    with store() as c:folder(c,ident)
+    chat_private.lock_folder(ident)
+    return {'folder_id':ident,'locked':True}
+
+@router.get('/folders/{ident}/key-protection')
+def folder_key_protection_status(ident:str,request:Request):
+    voice.guard(request)
+    with store() as c:
+        folder(c,ident)
+        row=c.execute('SELECT envelope FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone()
+        if not row:return {'folder_id':ident,'key_protection_configured':False,'unlocked':False,'content_encryption':'not_yet_enabled'}
+        envelope=json.loads(row['envelope'])
+        return {'folder_id':ident,'key_protection_configured':True,'methods':sorted(envelope.get('wrappers',{})),'unlocked':chat_private.cached_unlocked_key(ident) is not None,'content_encryption':'not_yet_enabled'}
 
 @router.post('/chats',status_code=201)
 def create_chat(p:Save,request:Request):
