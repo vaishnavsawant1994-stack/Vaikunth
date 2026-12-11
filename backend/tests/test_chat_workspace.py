@@ -124,6 +124,10 @@ def test_folder_move_cannot_strand_content_encrypted_by_inherited_key(api):
     with chat_workspace.store(True) as c:
         c.execute('INSERT INTO chat_folders VALUES (?,?)',(child_id,child.model_dump_json()))
     saved=create(api,'Synthetic inherited-key chat',{'folder':child_id})
+    draft_id=str(uuid.uuid4())
+    assert api.put(P+'/preferences',json={'draft_recovery':True}).status_code==200
+    draft=api.put(P+f'/drafts/{draft_id}',json={'content':'Synthetic inherited-key draft','folder_id':child_id,'independent':True})
+    assert draft.status_code==200,draft.text
     with chat_workspace.store() as c:
         stored=c.execute('SELECT content FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT 1',(saved['id'],)).fetchone()['content']
         assert 'hello there' not in stored
@@ -131,6 +135,8 @@ def test_folder_move_cannot_strand_content_encrypted_by_inherited_key(api):
     assert moved.status_code==409 and 'protected-content migration workflow' in moved.json()['detail']
     reopened=api.get(P+f"/chats/{saved['id']}")
     assert reopened.status_code==200 and reopened.json()['messages'][0]['content']=='hello there'
+    restored_draft=api.get(P+f'/drafts/{draft_id}')
+    assert restored_draft.status_code==200 and restored_draft.json()['content']=='Synthetic inherited-key draft'
 
 def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(api):
     root=folder(api,'Export root');child=folder(api,'Nested export',root['id']);other=folder(api,'Outside export')
