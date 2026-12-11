@@ -16,32 +16,6 @@ from pydantic import BaseModel, Field, field_validator, ValidationError
 RUNTIME_ID=str(uuid.uuid4())
 ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
 CANCELLED_REQUESTS:dict[str,float]={}
-COMPLETED_RESPONSE_CACHE:dict[str,tuple[float,dict]]={}
-COMPLETED_RESPONSE_CACHE_TTL=600.0
-COMPLETED_RESPONSE_CACHE_LIMIT=64
-COMPLETED_RESPONSE_MAX_BYTES=65_536
-
-def remember_completed_response(request_id:str,result:dict)->None:
-    """Keep manual-save idempotency in bounded process memory, never SQLite."""
-    if not request_id or not isinstance(result,dict) or not isinstance(result.get('reply'),str):return
-    encoded=json.dumps(result,ensure_ascii=False)
-    if len(encoded.encode('utf-8'))>COMPLETED_RESPONSE_MAX_BYTES:return
-    now=time.monotonic()
-    for ident,(expires,_) in tuple(COMPLETED_RESPONSE_CACHE.items()):
-        if expires<=now:COMPLETED_RESPONSE_CACHE.pop(ident,None)
-    COMPLETED_RESPONSE_CACHE.pop(request_id,None)
-    while len(COMPLETED_RESPONSE_CACHE)>=COMPLETED_RESPONSE_CACHE_LIMIT:
-        COMPLETED_RESPONSE_CACHE.pop(next(iter(COMPLETED_RESPONSE_CACHE)))
-    COMPLETED_RESPONSE_CACHE[request_id]=(now+COMPLETED_RESPONSE_CACHE_TTL,dict(result))
-
-def completed_response_in_memory(request_id:str)->dict|None:
-    cached=COMPLETED_RESPONSE_CACHE.get(request_id)
-    if not cached:return None
-    expires,result=cached
-    if expires<=time.monotonic():
-        COMPLETED_RESPONSE_CACHE.pop(request_id,None)
-        return None
-    return dict(result)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -405,7 +379,7 @@ async def chat(request: ChatRequest, http_request: Request):
             if state['status']=='completed':
                 saved=state.get('result') or {}
                 if isinstance(saved,dict) and isinstance(saved.get('reply'),str):return saved
-                cached=completed_response_in_memory(request.request_id)
+                cached=chat_workspace.completed_response_in_memory(request.request_id,request.workspace_chat_id)
                 if cached:return cached
                 raise HTTPException(409,'This completed response was not retained because autosave was disabled. Resend explicitly to create a new request.')
         task=asyncio.current_task()
@@ -415,7 +389,7 @@ async def chat(request: ChatRequest, http_request: Request):
         if request.request_id and request.workspace_chat_id:
             chat_workspace.finish_inference_request(request.request_id,RUNTIME_ID,status,result,error)
         if request.request_id and status=='completed' and isinstance(result,dict):
-            remember_completed_response(request.request_id,result)
+            chat_workspace.remember_completed_response(request.request_id,request.workspace_chat_id,result)
         if request.request_id:ACTIVE_REQUESTS.pop(request.request_id,None)
     selected=ai_setup.selection(); model=selected.model
     scope=chat_workspace.scoped_context(request.workspace_chat_id,request.use_local_context,request.workspace_folder_id,request.messages[-1].content) if request.workspace_chat_id or request.workspace_folder_id else None

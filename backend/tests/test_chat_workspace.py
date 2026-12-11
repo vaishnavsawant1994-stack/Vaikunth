@@ -1245,6 +1245,46 @@ def test_disabling_global_autosave_clears_inherited_recovery_input(api):
     assert activity['retryable'] is False and activity['recoverable'] is False
     with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
 
+def test_autosave_opt_out_clears_request_payload_and_volatile_reply(api):
+    assert api.put(P+'/preferences',json={'auto_save':True}).status_code==200
+    saved=create(api,'Per-chat opt-out cleanup',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,'recovery prompt')
+    reply={'request_id':request_id,'reply':'volatile answer','model':'llama3.2:latest','provider':'local'}
+    assert chat_workspace.finish_inference_request(request_id,'runtime-a','completed',reply)
+    chat_workspace.remember_completed_response(request_id,saved['id'],reply)
+    with chat_workspace.store() as c:
+        stored=json.loads(c.execute('SELECT result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0])
+        assert stored['reply']=='volatile answer'
+    response=organize(api,saved,auto_save='manual')
+    assert response.status_code==200,response.text
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT request_input,result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        assert row['request_input']==''
+        stored=json.loads(row['result'])
+        assert stored['content_retained'] is False and 'reply' not in stored
+    assert chat_workspace.completed_response_in_memory(request_id,saved['id']) is None
+
+def test_global_autosave_opt_out_clears_only_non_always_requests(api):
+    assert api.put(P+'/preferences',json={'auto_save':True}).status_code==200
+    inherited=create(api,'Inherited opt-out',meta={'auto_save':'inherit'})
+    always=create(api,'Always retained',meta={'auto_save':'always'})
+    request_ids=[]
+    for chat in (inherited,always):
+        request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4());request_ids.append(request_id)
+        chat_workspace.begin_inference_request(request_id,chat['id'],'runtime-a','llama3.2:latest','local',user_id,'authorized prompt')
+        reply={'request_id':request_id,'reply':'authorized answer','model':'llama3.2:latest','provider':'local'}
+        assert chat_workspace.finish_inference_request(request_id,'runtime-a','completed',reply)
+        chat_workspace.remember_completed_response(request_id,chat['id'],reply)
+    assert api.put(P+'/preferences',json={'auto_save':False}).status_code==200
+    with chat_workspace.store() as c:
+        inherited_row=c.execute('SELECT request_input,result FROM chat_inference_requests WHERE request_id=?',(request_ids[0],)).fetchone()
+        always_row=c.execute('SELECT request_input,result FROM chat_inference_requests WHERE request_id=?',(request_ids[1],)).fetchone()
+        assert inherited_row['request_input']=='' and 'reply' not in json.loads(inherited_row['result'])
+        assert always_row['request_input'] and 'reply' in json.loads(always_row['result'])
+    assert chat_workspace.completed_response_in_memory(request_ids[0],inherited['id']) is None
+    assert chat_workspace.completed_response_in_memory(request_ids[1],always['id']) is not None
+
 def test_explicit_local_retry_after_restart_reuses_request_id_and_recovers_once(api,monkeypatch):
     from backend.ai_setup import Selection
     saved=create(api,'Retry interrupted request',meta={'auto_save':'always'})
@@ -1326,7 +1366,7 @@ def test_local_request_retry_refuses_conversation_revision_conflict(api,monkeypa
 
 def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     from backend import ai_setup
-    monkeypatch.setattr(main,'COMPLETED_RESPONSE_CACHE',{})
+    monkeypatch.setattr(chat_workspace,'_COMPLETED_RESPONSE_CACHE',{})
     saved=create(api,'Idempotent inference');request_id=str(uuid.uuid4());calls=[]
     monkeypatch.setattr(ai_setup,'selection',lambda:ai_setup.Selection(provider='local',model='llama3.2:latest'))
     monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
@@ -1342,7 +1382,7 @@ def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     with chat_workspace.store() as c:
         stored=json.loads(c.execute('SELECT result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0])
     assert stored['content_retained'] is False and 'reply' not in stored
-    main.COMPLETED_RESPONSE_CACHE.clear()
+    chat_workspace.clear_completed_response_cache(saved['id'])
     after_restart=api.post('/api/chat',json=body)
     assert after_restart.status_code==409 and 'autosave was disabled' in after_restart.json()['detail']
 

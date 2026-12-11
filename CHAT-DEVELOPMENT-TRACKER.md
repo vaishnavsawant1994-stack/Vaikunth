@@ -1,5 +1,11 @@
 # Advanced Chat development tracker
 
+## 2026-12-11 CHAT-D recovery opt-out cleanup
+
+Changing a conversation from `always` autosave to `manual`, or turning off the global preference, now removes retained inference input and completed reply text from durable request records and clears their volatile idempotency response copies. Global opt-out preserves conversations explicitly set to `always`. Inference retention now uses the same inherited/always/manual resolver as conversation metadata. Added regressions for per-chat revocation and global opt-out with an explicit always-save exception. Draft and Temporary Chat rules are unchanged.
+
+Verification: `scripts/test-all.ps1` passed **242 backend and 28 frontend tests**, TypeScript and Vite (**450.01 KB JS / 132.34 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and runtime/security **3/3**. The first direct system-Python pytest attempt could not collect because system Python lacks `python-multipart`; the repository `.venv` script has the dependency and passed. This slice is local and not yet pushed; Windows CI for parent `7521564` was still running. CHAT-D remains partial; full recovery, native acceptance, and CHAT-P are not qualified.
+
 Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging acceptance source commit `03e46193fffcde2715394273993f6112313ccdfe` is on main and passed Windows CI run 48537785043, including installer and checksum steps; latest pushed tracker note is `89f5737a671fd2186109b78eaa993e742d8ec2b9`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
 ## 2026-12-11 CHAT-G bounded search ordering correction

@@ -9,6 +9,7 @@ import io
 import math
 import os
 import re
+import time
 import uuid
 from datetime import date
 from contextlib import contextmanager
@@ -20,6 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend import setup_platform as sp, voice, chat_private
 
 router = APIRouter(prefix='/api/chat-workspace')
+
+_COMPLETED_RESPONSE_CACHE:dict[str,tuple[float,str,dict]]={}
+_REVOKED_INFERENCE_RECOVERY:set[str]=set()
+COMPLETED_RESPONSE_CACHE_TTL=600.0
+COMPLETED_RESPONSE_CACHE_LIMIT=64
+COMPLETED_RESPONSE_MAX_BYTES=65_536
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -608,6 +615,41 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         c.execute("UPDATE chat_ai_suggestions SET status='accepted',summary_applied=?,revision=? WHERE id=?",(int(p.apply_summary),now,suggestion_id));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
         return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json'),'summary_applied':bool(p.apply_summary),'summary_version_id':summary_version_id}
 
+def remember_completed_response(request_id:str,chat_id:str,result:dict)->None:
+    """Keep same-process idempotency in bounded memory, never in SQLite."""
+    if request_id in _REVOKED_INFERENCE_RECOVERY:return
+    if not request_id or not chat_id or not isinstance(result,dict) or not isinstance(result.get('reply'),str):return
+    encoded=json.dumps(result,ensure_ascii=False)
+    if len(encoded.encode('utf-8'))>COMPLETED_RESPONSE_MAX_BYTES:return
+    now=time.monotonic()
+    for ident,(expires,_,_) in tuple(_COMPLETED_RESPONSE_CACHE.items()):
+        if expires<=now:_COMPLETED_RESPONSE_CACHE.pop(ident,None)
+    _COMPLETED_RESPONSE_CACHE.pop(request_id,None)
+    while len(_COMPLETED_RESPONSE_CACHE)>=COMPLETED_RESPONSE_CACHE_LIMIT:
+        _COMPLETED_RESPONSE_CACHE.pop(next(iter(_COMPLETED_RESPONSE_CACHE)))
+    _COMPLETED_RESPONSE_CACHE[request_id]=(now+COMPLETED_RESPONSE_CACHE_TTL,chat_id,dict(result))
+
+
+def completed_response_in_memory(request_id:str,chat_id:str)->dict|None:
+    cached=_COMPLETED_RESPONSE_CACHE.get(request_id)
+    if not cached:return None
+    expires,owner,result=cached
+    if expires<=time.monotonic():
+        _COMPLETED_RESPONSE_CACHE.pop(request_id,None)
+        return None
+    if owner!=chat_id:return None
+    return dict(result)
+
+
+def clear_completed_response_cache(chat_id:str|None=None)->None:
+    """Discard volatile reply copies after an autosave preference is revoked."""
+    if chat_id is None:
+        _COMPLETED_RESPONSE_CACHE.clear()
+        return
+    for request_id,(_,owner,_) in tuple(_COMPLETED_RESPONSE_CACHE.items()):
+        if owner==chat_id:_COMPLETED_RESPONSE_CACHE.pop(request_id,None)
+
+
 def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_message_id='',request_input=''):
     with store(True) as c:
         item=conversation(c,chat_id,include_messages=False)
@@ -617,12 +659,13 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
             completed_result=json.loads(row['result'])
             return {'status':'completed','result':completed_result}
         if row and row['status']=='running' and row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
-        auto_save=item['meta']['auto_save']=='always' or item['meta']['auto_save']=='inherit' and read_preferences(c).auto_save
+        auto_save=auto_save_enabled(c,Meta.model_validate(item['meta']))
         retain_input=bool(auto_save and user_message_id and request_input)
         if user_message_id:
             try:uuid.UUID(user_message_id)
             except ValueError:raise HTTPException(422,'User message ID must be a UUID.')
         now=sp.now()
+        _REVOKED_INFERENCE_RECOVERY.discard(request_id)
         stored_input=chat_private.protect_inference_recovery_input(request_id,request_input) if retain_input else ''
         c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?,?,?,?,?,\'{}\',\'\',?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=\'{}\',error=\'\',updated=excluded.updated,user_message_id=excluded.user_message_id,request_input=excluded.request_input,base_revision=excluded.base_revision',(request_id,chat_id,'running',runtime_id,model,provider,now,now,user_message_id if retain_input else '',stored_input,item['revision']))
         return {'status':'running'}
@@ -731,7 +774,12 @@ def put_preferences(p:ChatPreferences,request:Request):
     with store(True) as c:
         c.execute('INSERT INTO chat_preferences VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(p.model_dump_json(),))
         if not p.draft_recovery:c.execute('DELETE FROM chat_drafts')
-        if not p.auto_save:c.execute("UPDATE chat_inference_requests SET request_input='' WHERE chat_id NOT IN (SELECT id FROM chat_meta WHERE json_extract(payload,'$.auto_save')='always')")
+        if not p.auto_save:
+            chats=c.execute('SELECT DISTINCT chat_id FROM chat_inference_requests').fetchall()
+            for row in chats:
+                meta_row=c.execute('SELECT payload FROM chat_meta WHERE id=?',(row['chat_id'],)).fetchone()
+                meta=Meta.model_validate_json(meta_row['payload']) if meta_row else Meta()
+                if not auto_save_enabled(c,meta):clear_request_recovery_content(c,row['chat_id'])
     return p
 
 @router.get('/drafts/{draft_id}')
@@ -849,11 +897,35 @@ def remember_version(c,old):
     c.execute('DELETE FROM chat_versions WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_versions WHERE chat_id=? ORDER BY created DESC,id DESC LIMIT 20)',(old['id'],old['id']))
 
 
+def auto_save_enabled(c,m):
+    if m.auto_save=='always':return True
+    if m.auto_save=='manual':return False
+    return read_preferences(c).auto_save
+
+
+def clear_request_recovery_content(c,chat_id):
+    """Erase opt-in recovery bytes and volatile reply copies after opt-out."""
+    rows=c.execute('SELECT request_id,status,request_input,result FROM chat_inference_requests WHERE chat_id=?',(chat_id,)).fetchall()
+    changed=False
+    for row in rows:
+        if row['status']=='running' and row['request_input']:_REVOKED_INFERENCE_RECOVERY.add(row['request_id'])
+        try:result=json.loads(row['result'])
+        except (TypeError,ValueError):result={}
+        if not isinstance(result,dict):result={}
+        if row['status']=='completed':
+            result={k:v for k,v in result.items() if k in {'request_id','model','provider','duration_ms','usage'}}
+            result['content_retained']=False
+        encoded=json.dumps(result,ensure_ascii=False)
+        if row['request_input'] or encoded!=row['result']:
+            c.execute('UPDATE chat_inference_requests SET request_input=\'\',result=?,updated=? WHERE request_id=?',(encoded,sp.now(),row['request_id']))
+            changed=True
+    if changed:clear_completed_response_cache(chat_id)
+
+
 def set_meta(c,i,m):
     validate_links(c,m)
     c.execute('INSERT INTO chat_meta VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(i,m.model_dump_json()))
-    if m.auto_save!='always' and not read_preferences(c).auto_save:
-        c.execute("UPDATE chat_inference_requests SET request_input='' WHERE chat_id=?",(i,))
+    if not auto_save_enabled(c,m):clear_request_recovery_content(c,i)
 
 def save(c,p,i=None):
     validate_links(c,p.meta)
