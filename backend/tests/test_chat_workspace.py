@@ -9,11 +9,18 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from backend import main, setup_platform as sp, chat_workspace
+from backend import voice
 from backend.chat_workspace import scoped_context, inference_context as chat_workspace_context
 
 @pytest.fixture
 def api(tmp_path,monkeypatch):
     monkeypatch.setattr(sp,'ROOT',tmp_path/'data')
+    credentials={}
+    class TestKeyring:
+        def get_password(self, service, username): return credentials.get((service,username))
+        def set_password(self, service, username, value): credentials[(service,username)]=value
+        def delete_password(self, service, username): credentials.pop((service,username),None)
+    monkeypatch.setattr(voice,'keyring',lambda:TestKeyring())
     return TestClient(main.app)
 
 P='/api/chat-workspace'
@@ -216,6 +223,10 @@ def test_encrypted_selected_chat_archive_includes_attachments_and_restores_as_co
     restored_record_id=restored_chat['meta']['linked_files'][0]
     assert restored_chat['id']!=chat['id'] and restored_record_id!=attachment['record_id']
     restored_file=next(item for item in api.get('/api/setup/files').json()['files'] if item['record_id']==restored_record_id)
+    with sp.db() as db:
+        row=db.execute('SELECT storage_name,encrypted FROM attachments WHERE id=?',(restored_file['id'],)).fetchone()
+    stored=(sp.ROOT/'attachments'/row['storage_name']).read_bytes()
+    assert row['encrypted']==1 and stored.startswith(b'VAF1') and b'selected archive attachment payload' not in stored
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'selected archive attachment payload'
     assert api.post(P+'/export/encrypted',json={'chat_ids':[chat['id'],chat['id']],'password':password}).status_code==422
 

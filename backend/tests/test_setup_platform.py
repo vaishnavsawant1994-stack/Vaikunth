@@ -7,7 +7,7 @@ from PIL import Image
 from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
-from backend import main, setup_platform as s, ai_setup
+from backend import main, setup_platform as s, ai_setup, voice
 
 def test_chat_archive_encryption_is_separate_from_setup_backup_format():
     payload=b'{"version":2,"chats":[]}'
@@ -23,6 +23,12 @@ def c(monkeypatch,tmp_path):
     monkeypatch.setattr(s,'ROOT',tmp_path/'setup')
     monkeypatch.setattr(ai_setup,'ROOT',tmp_path/'ai')
     monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    credentials={}
+    class TestKeyring:
+        def get_password(self, service, username): return credentials.get((service,username))
+        def set_password(self, service, username, value): credentials[(service,username)]=value
+        def delete_password(self, service, username): credentials.pop((service,username),None)
+    monkeypatch.setattr(voice,'keyring',lambda:TestKeyring())
     return TestClient(main.app)
 
 def create(c,module='memory',kind='fact',**kw):
@@ -41,7 +47,7 @@ def test_defaults(c):
 def test_managed_attachment_upload_preview_link_and_delete(c):
     uploaded=c.post('/api/setup/files',files={'file':('notes.txt',b'local attachment text','text/plain')})
     assert uploaded.status_code==201,uploaded.text
-    item=uploaded.json();assert item['size']==21 and len(item['sha256'])==64
+    item=uploaded.json();assert item['size']==21 and len(item['sha256'])==64 and item['encrypted_at_rest'] is True
     listed=c.get('/api/setup/files').json()['files'];assert listed[0]['id']==item['id']
     assert c.get('/api/setup/status').json()['storage']['attachment_bytes']==21
     assert c.get('/api/setup/files/'+item['id']+'/content').content==b'local attachment text'
@@ -51,8 +57,10 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert linked['content']=='local attachment text'
     assert c.get('/api/setup/records',params={'module':'knowledge','query':'attachment text'}).json()['records'][0]['id']==item['record_id']
     with s.db() as db:
-        stored=db.execute('SELECT storage_name FROM attachments WHERE id=?',(item['id'],)).fetchone()['storage_name']
+        attachment=db.execute('SELECT storage_name,encrypted FROM attachments WHERE id=?',(item['id'],)).fetchone()
+        stored=attachment['storage_name'];assert attachment['encrypted']==1
     path=s.ROOT/'attachments'/stored;assert path.exists()
+    assert path.read_bytes().startswith(b'VAF1') and b'local attachment text' not in path.read_bytes()
     assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
     assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
 
@@ -186,6 +194,10 @@ def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     assert c.post('/api/setup/backup/restore',json={**payload,'envelope':bad_envelope,'confirm':True}).status_code==422
     restored=c.post('/api/setup/backup/restore',json={**payload,'confirm':True});assert restored.status_code==200 and restored.json()['restored_attachments']==1
     item=c.get('/api/setup/files').json()['files'][0]
+    with s.db() as db:
+        row=db.execute('SELECT storage_name,encrypted FROM attachments WHERE id=?',(item['id'],)).fetchone()
+    stored=(s.ROOT/'attachments'/row['storage_name']).read_bytes()
+    assert row['encrypted']==1 and stored.startswith(b'VAF1') and b'Attachment backup sample' not in stored
     assert c.get('/api/setup/files/'+item['id']+'/content').content==b'Attachment backup sample'
     repeated=c.post('/api/setup/backup/restore',json={**payload,'confirm':True});assert repeated.status_code==200 and repeated.json()['restored_attachments']==0
 

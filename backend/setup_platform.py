@@ -22,13 +22,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile, File
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from backend import voice
+from backend import voice, attachment_crypto
 
 router = APIRouter(prefix='/api/setup')
 ROOT = Path(os.getenv('VAIKUNTH_SETUP_DIR', str(Path.home()/'.vaikunth'/'setup')))
@@ -297,7 +297,9 @@ def db():
         c.execute('CREATE INDEX IF NOT EXISTS module_index ON records(module,updated)')
         c.execute('CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, action TEXT NOT NULL, module TEXT NOT NULL, record_id TEXT NOT NULL, at TEXT NOT NULL)')
-        c.execute('CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, filename TEXT NOT NULL, media_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_name TEXT NOT NULL UNIQUE, created TEXT NOT NULL)')
+        c.execute('CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, filename TEXT NOT NULL, media_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1)))')
+        if 'encrypted' not in {r[1] for r in c.execute('PRAGMA table_info(attachments)')}:
+            c.execute('ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1))')
         c.execute('CREATE INDEX IF NOT EXISTS attachment_record_index ON attachments(record_id)')
         yield c;c.commit()
     except BaseException:
@@ -429,12 +431,12 @@ def list_attachments(request:Request,query:str=''):
     if len(query)>500:raise HTTPException(422,'Search query is too long.')
     with db() as c:
         summary=c.execute('SELECT COUNT(*),COALESCE(SUM(size),0) FROM attachments').fetchone()
-        rows=c.execute('SELECT a.id,a.record_id,a.filename,a.media_type,a.size,a.sha256,a.created,r.payload FROM attachments a JOIN records r ON r.id=a.record_id ORDER BY a.created DESC LIMIT ?', (MAX_RECORDS,)).fetchall()
+        rows=c.execute('SELECT a.id,a.record_id,a.filename,a.media_type,a.size,a.sha256,a.created,a.encrypted,r.payload FROM attachments a JOIN records r ON r.id=a.record_id ORDER BY a.created DESC LIMIT ?', (MAX_RECORDS,)).fetchall()
         items=[]
         for row in rows:
             payload=json.loads(row['payload'])
             if query.casefold() not in (row['filename']+' '+payload.get('title','')+' '+payload.get('tags','')).casefold():continue
-            items.append({k:row[k] for k in ('id','record_id','filename','media_type','size','sha256','created')}|{'title':payload.get('title','')})
+            items.append({k:row[k] for k in ('id','record_id','filename','media_type','size','sha256','created')}|{'title':payload.get('title',''),'encrypted_at_rest':bool(row['encrypted'])})
         return {'files':items,'total_files':summary[0],'total_bytes':summary[1]}
 
 @router.post('/files',status_code=201)
@@ -455,8 +457,9 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
     directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True)
     target=directory/storage;created=False
     try:
+        stored=attachment_crypto.encrypt(ident,data)
         fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        with os.fdopen(fd,'wb') as out:out.write(data)
+        with os.fdopen(fd,'wb') as out:out.write(stored)
         created=True
         text_exts={'.txt','.md','.json','.csv','.py','.ts','.tsx','.js','.jsx','.rs','.css','.xml'}
         extracted=data.decode('utf-8-sig')[:MAX_ATTACHMENT_EXTRACTED] if ext in text_exts else extract_office_text(ext,data) if ext in ('.docx','.xlsx','.pptx') else extract_image_text(data) if ext in ('.png','.jpg','.jpeg','.webp','.gif') else extract_pdf_text(data) if ext=='.pdf' else ''
@@ -468,9 +471,9 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
             used=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
             if used+len(data)>MAX_ATTACHMENT_STORAGE:raise HTTPException(413,'Managed attachment storage quota reached.')
             c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,'knowledge',record.model_dump_json(),at,at))
-            c.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)',(ident,record_id,filename,media,len(data),digest,storage,at))
+            c.execute('INSERT INTO attachments(id,record_id,filename,media_type,size,sha256,storage_name,created,encrypted) VALUES (?,?,?,?,?,?,?,?,1)',(ident,record_id,filename,media,len(data),digest,storage,at))
             audit(c,'attachment_uploaded','knowledge',record_id)
-        return {'id':ident,'record_id':record_id,'filename':filename,'media_type':media,'size':len(data),'sha256':digest,'created':at,'title':filename}
+        return {'id':ident,'record_id':record_id,'filename':filename,'media_type':media,'size':len(data),'sha256':digest,'created':at,'title':filename,'encrypted_at_rest':True}
     except BaseException:
         if created:
             try:target.unlink(missing_ok=True)
@@ -482,11 +485,16 @@ def attachment_file(ident:str,request:Request,download:bool):
     voice.guard(request)
     if len(ident)>64:raise HTTPException(404,'Attachment not found.')
     with db() as c:
-        row=c.execute('SELECT id,filename,media_type,storage_name FROM attachments WHERE id=?',(ident,)).fetchone()
+        row=c.execute('SELECT id,filename,media_type,storage_name,size,sha256,encrypted FROM attachments WHERE id=?',(ident,)).fetchone()
         if not row:raise HTTPException(404,'Attachment not found.')
         path=ROOT/'attachments'/row['storage_name']
         if not path.is_file():raise HTTPException(410,'Attachment data is missing.')
-        return FileResponse(path,media_type=row['media_type'],filename=row['filename'],content_disposition_type='attachment' if download else 'inline',headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+        try:data=attachment_crypto.decrypt(row['id'],path.read_bytes()) if row['encrypted'] else path.read_bytes()
+        except (OSError,ValueError):raise HTTPException(409,'Attachment could not be decrypted or failed integrity validation.')
+        if len(data)!=row['size'] or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),row['sha256']):
+            raise HTTPException(409,'Attachment integrity validation failed.')
+        disposition='attachment' if download else 'inline'
+        return Response(data,media_type=row['media_type'],headers={'Content-Disposition':f"{disposition}; filename*=UTF-8''{quote(row['filename'])}",'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
 
 @router.get('/files/{ident}/content')
 def preview_attachment(ident:str,request:Request):return attachment_file(ident,request,False)
@@ -499,13 +507,14 @@ def transcribe_attachment(ident:str,request:Request):
     """Explicitly transcribe one managed audio/video file with the selected local Whisper model."""
     voice.guard(request)
     with db() as c:
-        row=c.execute('SELECT a.record_id,a.media_type,a.size,a.sha256,a.storage_name,r.payload FROM attachments a JOIN records r ON r.id=a.record_id WHERE a.id=?',(ident,)).fetchone()
+        row=c.execute('SELECT a.id,a.record_id,a.media_type,a.size,a.sha256,a.storage_name,a.encrypted,r.payload FROM attachments a JOIN records r ON r.id=a.record_id WHERE a.id=?',(ident,)).fetchone()
     if not row:raise HTTPException(404,'Attachment not found.')
     if row['media_type'] not in ('audio/wav','audio/x-wav','audio/mpeg','video/mp4'):
         raise HTTPException(415,'Only WAV, MP3 and MP4 attachments can be transcribed.')
     path=ROOT/'attachments'/row['storage_name']
     if not path.is_file():raise HTTPException(410,'Attachment data is missing.')
-    data=path.read_bytes()
+    try:data=attachment_crypto.decrypt(ident,path.read_bytes()) if row['encrypted'] else path.read_bytes()
+    except (OSError,ValueError):raise HTTPException(409,'Attachment could not be decrypted or failed integrity validation.')
     if len(data)!=row['size'] or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),row['sha256']):
         raise HTTPException(409,'Attachment integrity check failed.')
     prefs=voice.prefs();model=prefs.stt
@@ -633,8 +642,9 @@ def export_backup(p:Password,request:Request):
         attachments=[]
         for row in attachment_rows:
             file_path=ROOT/'attachments'/row['storage_name']
-            try:blob=file_path.read_bytes()
+            try:stored=file_path.read_bytes();blob=attachment_crypto.decrypt(row['id'],stored) if row['encrypted'] else stored
             except OSError:raise HTTPException(409,'An attachment is missing; repair or remove it before backup.')
+            except ValueError:raise HTTPException(409,'An attachment failed decryption; repair or remove it before backup.')
             if len(blob)!=row['size'] or hashlib.sha256(blob).hexdigest()!=row['sha256']:raise HTTPException(409,'An attachment failed integrity validation; repair or remove it before backup.')
             attachments.append({'id':row['id'],'record_id':row['record_id'],'filename':row['filename'],'media_type':row['media_type'],'size':row['size'],'sha256':row['sha256'],'content':base64.b64encode(blob).decode('ascii')})
         payload={'version':3,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments}
@@ -691,10 +701,11 @@ def restore_backup(p:Restore,request:Request):
             if snapshot is not None:restore_snapshot(c,snapshot,validated,True)
             for item in new_attachments:
                 directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True);storage=str(uuid.uuid4())+Path(item['filename']).suffix.casefold();target=directory/storage
+                stored=attachment_crypto.encrypt(item['id'],item['blob'])
                 fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-                with os.fdopen(fd,'wb') as out:out.write(item['blob'])
+                with os.fdopen(fd,'wb') as out:out.write(stored)
                 written.append(target)
-                c.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)',(item['id'],item['record_id'],item['filename'],item['media_type'],item['size'],item['sha256'],storage,now()))
+                c.execute('INSERT INTO attachments(id,record_id,filename,media_type,size,sha256,storage_name,created,encrypted) VALUES (?,?,?,?,?,?,?, ?,1)',(item['id'],item['record_id'],item['filename'],item['media_type'],item['size'],item['sha256'],storage,now()))
             write_preferences(c,pref);audit(c,'restored','backup')
             result={'restored':len(additions),'restored_attachments':len(new_attachments),'preferences_restored':True,**chat_counts}
         return result

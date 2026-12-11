@@ -2,6 +2,12 @@
 
 Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging acceptance source commit `03e46193fffcde2715394273993f6112313ccdfe` is on main and passed Windows CI run 48537785043, including installer and checksum steps; latest pushed tracker note is `89f5737a671fd2186109b78eaa993e742d8ec2b9`. Track implementation slices independently; this is not a project completion percentage. Phase 1 is partially implemented and verified against isolated test databases.
 
+## 2026-12-11 implementation slice: managed attachment encryption
+
+New managed attachments are encrypted on disk with AES-256-GCM. The random data key is kept in the existing OS credential store; ciphertext is bound to the attachment ID, and preview, download, local transcription, backup export, Chat archive export and restore verify/decrypt/re-encrypt through the existing managed-file pathways. The schema marks legacy attachments as plaintext and the Files UI labels each file accurately. No bulk conversion of legacy attachments was run or implemented, and encrypted files depend on retaining the OS credential-store key. This does not encrypt the SQLite database, drafts, extracted attachment text/knowledge records, or other local data; CHAT-M remains partial.
+
+Verification on 2026-12-11: `scripts/test-all.ps1` passed **230 backend tests** and **24 frontend tests**; TypeScript and Vite passed (447.86 KB JS / 131.61 KB gzip). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. Attachment API test fixtures now use an in-memory credential store; the earlier system credential created by an API test was removed and confirmed absent. Focused attachment/backup/chat workspace modules previously passed **123 tests**. Actual OS keyring behavior and legacy-file migration remain acceptance work.
+
 | Phase | Scope | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
 | CHAT-A | Existing workspace and folders | Implemented | Existing functionality and focused API regression suite. |

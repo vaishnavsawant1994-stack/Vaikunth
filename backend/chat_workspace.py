@@ -1862,8 +1862,12 @@ def encrypted_chat_archive_response(payload:dict,password:str):
             total_bytes=0
             for row in rows:
                 path=sp.ROOT/'attachments'/row['storage_name']
-                try:blob=path.read_bytes()
+                try:
+                    stored=path.read_bytes()
+                    from backend import attachment_crypto
+                    blob=attachment_crypto.decrypt(row['id'],stored) if row['encrypted'] else stored
                 except OSError:raise HTTPException(409,'A linked attachment is missing; repair or unlink it before exporting.')
+                except ValueError:raise HTTPException(409,'A linked attachment failed decryption; repair or unlink it before exporting.')
                 if len(blob)!=row['size'] or hashlib.sha256(blob).hexdigest()!=row['sha256']:
                     raise HTTPException(409,'A linked attachment failed integrity validation; repair or unlink it before exporting.')
                 total_bytes+=len(blob)
@@ -1971,10 +1975,12 @@ def restore_encrypted_archive(kind,archive,request):
                 suffix=Path(item['filename']).suffix.casefold();storage_name=str(uuid.uuid4())+suffix
                 directory=sp.ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True)
                 target=directory/storage_name
+                from backend import attachment_crypto
+                stored=attachment_crypto.encrypt(new_attachment_ids[item['id']],item['blob'])
                 fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-                with os.fdopen(fd,'wb') as output:output.write(item['blob'])
+                with os.fdopen(fd,'wb') as output:output.write(stored)
                 written.append(target)
-                c.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)',(new_attachment_ids[item['id']],record_id,item['filename'],item['media_type'],item['size'],item['sha256'],storage_name,created))
+                c.execute('INSERT INTO attachments(id,record_id,filename,media_type,size,sha256,storage_name,created,encrypted) VALUES (?,?,?,?,?,?,?,?,1)',(new_attachment_ids[item['id']],record_id,item['filename'],item['media_type'],item['size'],item['sha256'],storage_name,created))
             for item in chats:
                 saved=save(c,prepare_import(item,source_folder_map,source_file_map))
                 results.append({'id':saved['id'],'title':saved['title'],'message_count':saved['message_count'],'folder':saved['meta']['folder']})
