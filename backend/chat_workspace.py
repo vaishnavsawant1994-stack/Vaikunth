@@ -676,6 +676,7 @@ def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
     with store(True) as c:
         row=c.execute('SELECT status,runtime_id,request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if not row or row['runtime_id']!=runtime_id or row['status']!='running':return False
+        if status!='completed':_REVOKED_INFERENCE_RECOVERY.discard(request_id)
         safe_result=result or {}
         if status=='completed' and not row['request_input'] and isinstance(safe_result,dict):
             # Manual-save requests keep their lifecycle but never retain reply text.
