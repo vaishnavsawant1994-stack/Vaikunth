@@ -456,6 +456,22 @@ def test_fts_search_message_metadata_filters_edit_and_pagination(api):
     assert api.delete(P+f"/chats/{chat['id']}",params={'confirm':True}).status_code==200
     assert api.get(P+'/search',params={'query':'updated chromatic'}).json()['total']==0
 
+def test_fts_search_reuses_conversation_metadata_for_message_hits(api,monkeypatch):
+    saved=api.post(P+'/chats',json={'title':'Repeated hit fixture','messages':[{'role':'user','content':'needle occurrence one'},{'role':'assistant','content':'needle occurrence two'},{'role':'user','content':'needle occurrence three'}]})
+    assert saved.status_code==201,saved.text
+    original=chat_workspace.Meta.model_validate_json
+    parsed=[]
+    def tracked(payload,*args,**kwargs):
+        parsed.append(payload)
+        return original(payload,*args,**kwargs)
+    monkeypatch.setattr(chat_workspace.Meta,'model_validate_json',tracked)
+    result=api.get(P+'/search',params={'query':'needle','limit':10})
+    assert result.status_code==200,result.text
+    page=result.json()
+    assert page['total']==3 and len(page['results'])==3
+    assert {item['chat_id'] for item in page['results']}=={saved.json()['id']}
+    assert len(parsed)==1
+
 def test_indexed_search_filter_matrix(api):
     target_folder=folder(api,'Search filter folder')['id']
     project=link(api,'project','Search filter project')
