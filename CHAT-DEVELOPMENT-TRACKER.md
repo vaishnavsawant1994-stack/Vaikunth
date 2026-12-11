@@ -410,3 +410,8 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 
 - Added a named tablist and Left/Right/Home/End keyboard switching. Left/Right wrap at either end, update the active conversation, and move focus to the selected tab. Existing Ctrl/Meta+Tab cycling remains.
 - Frontend suite passed **20/20**; `scripts/test-all.ps1` passed **222 backend tests**, TypeScript and Vite production build (**445.80 KB JS / 131.03 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. Actual browser acceptance with two disposable tabs verified Right, wraparound, Home and End through selected-tab state and focus. Screenshot: `output/playwright/chat-tab-keyboard-navigation.png` (local ignored artifact). This does not verify packaged-native keyboard behavior or full accessibility conformance; CHAT-E remains partial.
+
+### CHAT-F local title after manual save (working slice, 2026-12-11)
+
+- Manually saving a new conversation now invokes the existing local-only, loopback-guarded automatic title endpoint when that conversation already contains a local AI response. It does not invoke title generation for cloud replies, existing conversations, or Temporary Chat. The endpoint continues to require the original title and revision, so a concurrent edit or user rename prevents an automatic overwrite.
+- `scripts/test-all.ps1` passed **222 backend tests and 20 frontend tests**, TypeScript checking, and Vite production build (**445.91 KB JS / 131.06 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. This source change has not yet received browser/native runtime acceptance or remote CI; CHAT-F remains partial and v0.8 remains unqualified.
