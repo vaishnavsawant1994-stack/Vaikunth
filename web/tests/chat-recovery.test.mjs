@@ -7,7 +7,14 @@ test('durable draft content takes precedence over the legacy browser copy',async
   assert.equal(value,'sqlite draft');
 });
 
-test('a successful empty durable result never revives a cleared browser draft',async()=>{
+test('a legacy browser draft migrates into an available empty durable store',async()=>{
+  const migrated=[];
+  const value=await loadRecoveredDraft(async()=>({content:''}),()=> 'legacy browser draft',async content=>migrated.push(content));
+  assert.equal(value,'legacy browser draft');
+  assert.deepEqual(migrated,['legacy browser draft']);
+});
+
+test('a successful empty durable result does not revive a cleared copy unless migration is requested',async()=>{
   const value=await loadRecoveredDraft(async()=>({content:''}),()=> 'stale browser draft');
   assert.equal(value,'');
 });

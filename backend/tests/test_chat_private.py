@@ -72,6 +72,25 @@ def test_private_folder_envelope_requires_a_protection_method():
         private.unlock_folder_key('synthetic-folder', {'version': 1, 'wrappers': {'dpapi': 'AA=='}}, method='dpapi')
 
 
+def test_recovery_draft_storage_is_explicitly_marked_and_legacy_rows_remain_readable(monkeypatch):
+    monkeypatch.setattr(private.os, 'name', 'posix')
+    content = 'draft with Unicode: नमस्ते'
+    stored = private.protect_recovery_draft('synthetic-draft', content)
+    assert stored.startswith('plain1.') and content not in stored
+    assert private.unprotect_recovery_draft('synthetic-draft', stored) == content
+    assert private.unprotect_recovery_draft('synthetic-draft', 'legacy plain draft') == 'legacy plain draft'
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows DPAPI acceptance requires Windows.')
+def test_windows_dpapi_protects_recovery_draft_and_binds_it_to_draft_id():
+    content = 'synthetic Windows recovery draft'
+    stored = private.protect_recovery_draft('synthetic-draft-1', content)
+    assert stored.startswith('dpapi1.') and content not in stored
+    assert private.unprotect_recovery_draft('synthetic-draft-1', stored) == content
+    with pytest.raises(ValueError, match='Windows account key protection failed'):
+        private.unprotect_recovery_draft('synthetic-draft-2', stored)
+
+
 @pytest.mark.skipif(os.name != 'nt', reason='Windows DPAPI acceptance requires Windows.')
 def test_windows_dpapi_wraps_folder_key_for_current_account():
     folder = 'synthetic-dpapi-folder'

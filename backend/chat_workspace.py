@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from backend import setup_platform as sp, voice
+from backend import setup_platform as sp, voice, chat_private
 
 router = APIRouter(prefix='/api/chat-workspace')
 
@@ -733,7 +733,9 @@ def get_recovery_draft(draft_id:str,request:Request):
         current_revision=''
         if row['chat_id']:
             item=conversation(c,row['chat_id'],include_messages=False);current_revision=item['revision']
-        return {'content':row['content'],'revision':row['revision'],'current_revision':current_revision,'conflict':bool(row['revision'] and current_revision and row['revision']!=current_revision)}
+        try:content=chat_private.unprotect_recovery_draft(draft_id,row['content'])
+        except (ValueError,RuntimeError,UnicodeError):raise HTTPException(503,'This recovery draft could not be unlocked for the current Windows account.')
+        return {'content':content,'revision':row['revision'],'current_revision':current_revision,'conflict':bool(row['revision'] and current_revision and row['revision']!=current_revision)}
 
 @router.put('/drafts/{draft_id}')
 def put_recovery_draft(draft_id:str,p:DraftRecovery,request:Request):
@@ -751,7 +753,9 @@ def put_recovery_draft(draft_id:str,p:DraftRecovery,request:Request):
         if not p.content:
             c.execute('DELETE FROM chat_drafts WHERE draft_id=?',(draft_id,))
         else:
-            c.execute('INSERT INTO chat_drafts(draft_id,chat_id,content,revision,updated) VALUES (?,?,?,?,?) ON CONFLICT(draft_id) DO UPDATE SET chat_id=excluded.chat_id,content=excluded.content,revision=excluded.revision,updated=excluded.updated',(draft_id,chat_id,p.content,current_revision,sp.now()))
+            try:stored_content=chat_private.protect_recovery_draft(draft_id,p.content)
+            except (ValueError,RuntimeError,UnicodeError):raise HTTPException(503,'Windows account protection could not protect this recovery draft.')
+            c.execute('INSERT INTO chat_drafts(draft_id,chat_id,content,revision,updated) VALUES (?,?,?,?,?) ON CONFLICT(draft_id) DO UPDATE SET chat_id=excluded.chat_id,content=excluded.content,revision=excluded.revision,updated=excluded.updated',(draft_id,chat_id,stored_content,current_revision,sp.now()))
         return {'saved':bool(p.content),'revision':current_revision}
 
 @router.delete('/drafts/{draft_id}')

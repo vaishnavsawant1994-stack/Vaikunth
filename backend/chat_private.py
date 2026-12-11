@@ -54,6 +54,46 @@ def _folder_entropy(folder_id: str) -> bytes:
     return b'Vaikunth private folder key v1:' + folder_id.encode('utf-8')
 
 
+def _draft_entropy(draft_id: str) -> bytes:
+    if not isinstance(draft_id, str) or not draft_id or len(draft_id) > 64:
+        raise ValueError('Invalid recovery draft ID.')
+    return b'Vaikunth recovery draft v1:' + draft_id.encode('utf-8')
+
+
+def protect_recovery_draft(draft_id: str, content: str) -> str:
+    """Protect a durable draft with Windows account DPAPI where available.
+
+    Other platforms use an explicit plaintext marker; this is compatibility,
+    not encryption. Older unmarked rows remain readable by the inverse helper.
+    """
+    entropy = _draft_entropy(draft_id)
+    if not isinstance(content, str) or len(content) > 12_000:
+        raise ValueError('Recovery draft exceeds the composer limit.')
+    raw = content.encode('utf-8')
+    if os.name == 'nt':
+        return 'dpapi1.' + _b64(_dpapi_protect(raw, entropy))
+    return 'plain1.' + _b64(raw)
+
+
+def unprotect_recovery_draft(draft_id: str, stored: str) -> str:
+    """Read DPAPI-protected, explicitly plaintext, or legacy draft rows."""
+    entropy = _draft_entropy(draft_id)
+    if not isinstance(stored, str):
+        raise ValueError('Invalid recovery draft value.')
+    if stored.startswith('dpapi1.'):
+        raw = _unb64(stored[7:], max_bytes=64_000)
+        decoded = _dpapi_unprotect(raw, entropy)
+    elif stored.startswith('plain1.'):
+        decoded = _unb64(stored[7:], max_bytes=48_000)
+    else:
+        # v0 draft rows were stored as plain UTF-8 text.
+        decoded = stored.encode('utf-8')
+    result = decoded.decode('utf-8')
+    if len(result) > 12_000:
+        raise ValueError('Recovery draft exceeds the composer limit.')
+    return result
+
+
 def _passphrase_key(passphrase: str, salt: bytes) -> bytes:
     if not isinstance(passphrase, str) or not passphrase.strip() or len(passphrase.encode('utf-8')) > MAX_PASSPHRASE_BYTES:
         raise ValueError('Enter a non-empty folder passphrase of at most 1024 UTF-8 bytes.')

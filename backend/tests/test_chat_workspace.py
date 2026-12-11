@@ -1010,6 +1010,12 @@ def test_durable_draft_recovery_is_opt_in_revision_checked_and_cleared(api):
     assert api.put(P+'/preferences',json={'auto_save':False,'draft_recovery':True}).status_code==200
     created=api.put(P+'/drafts/new',json={'content':'new chat draft','revision':''})
     assert created.status_code==200 and created.json()['saved']
+    with sp.db() as c:
+        stored=c.execute('SELECT content FROM chat_drafts WHERE draft_id=?',('new',)).fetchone()[0]
+    if os.name=='nt':
+        assert stored.startswith('dpapi1.') and 'new chat draft' not in stored
+    else:
+        assert stored.startswith('plain1.') and 'new chat draft' not in stored
     assert api.get(P+'/drafts/new').json()['content']=='new chat draft'
     tab_a,tab_b=str(uuid.uuid4()),str(uuid.uuid4())
     assert api.put(P+f'/drafts/{tab_a}',json={'content':'tab A draft','independent':True}).status_code==200
