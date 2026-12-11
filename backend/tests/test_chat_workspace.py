@@ -1877,6 +1877,23 @@ def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     after_restart=api.post('/api/chat',json=body)
     assert after_restart.status_code==409 and 'autosave was disabled' in after_restart.json()['detail']
 
+def test_late_cancel_does_not_downgrade_completed_recoverable_request(api):
+    saved=create(api,'Completed request cancellation',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,'completed prompt')
+    result={'request_id':request_id,'reply':'completed answer','model':'llama3.2:latest','provider':'local'}
+    assert chat_workspace.finish_inference_request(request_id,'runtime-a','completed',result)
+
+    cancelled=api.post('/api/chat/requests/'+request_id+'/cancel')
+
+    assert cancelled.status_code==200 and cancelled.json()['status']=='completed'
+    assert api.get('/api/chat/requests/'+request_id).json()['status']=='completed'
+    recovered=api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover")
+    assert recovered.status_code==200 and recovered.json()['already_saved'] is False
+    assert api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover").json()['already_saved'] is True
+    messages=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
+    assert [m['content'] for m in messages[-2:]]==['completed prompt','completed answer']
+
 def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
     from backend import ai_setup
     request_id=str(uuid.uuid4());calls=[]
