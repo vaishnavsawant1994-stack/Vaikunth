@@ -301,6 +301,38 @@ def test_encrypted_scoped_archive_transfers_linked_attachment_bytes(api):
     assert restored_file['id']!=attachment['id']
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'private synthetic attachment bytes'
 
+def test_encrypted_folder_archive_deduplicates_shared_attachment_and_preserves_links(api):
+    root=folder(api,'Shared attachment archive root')
+    child=folder(api,'Shared attachment archive child',root['id'])
+    uploaded=api.post('/api/setup/files',files={'file':('shared-note.txt',b'shared synthetic archive bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment=uploaded.json()
+    create(api,'First linked archive chat',{'folder':root['id'],'linked_files':[attachment['record_id']]})
+    create(api,'Second linked archive chat',{'folder':child['id'],'linked_files':[attachment['record_id']]})
+    password='synthetic shared attachment archive passphrase'
+
+    exported=api.post(P+'/export/scope/encrypted',json={'scope':'folder','scope_id':root['id'],'password':password})
+    assert exported.status_code==200,exported.text
+    archive=sp.decrypt_chat_archive(exported.json()['envelope'],password)
+    assert len(archive['chats'])==2 and len(archive['attachments'])==1
+    assert {chat['meta']['linked_files'][0] for chat in archive['chats']}=={attachment['record_id']}
+    assert base64.b64decode(archive['attachments'][0]['content'])==b'shared synthetic archive bytes'
+
+    restored=api.post(P+'/import/encrypted',json={'envelope':exported.json()['envelope'],'password':password,'confirm':True})
+    assert restored.status_code==201,restored.text
+    assert restored.json()['attachments_imported']==1 and restored.json()['imported']==2
+    restored_chats=[api.get(P+'/chats/'+item['id']).json() for item in restored.json()['chats']]
+    linked_ids={chat['meta']['linked_files'][0] for chat in restored_chats}
+    assert len(linked_ids)==1 and attachment['record_id'] not in linked_ids
+    restored_record_id=next(iter(linked_ids))
+    restored_file=next(item for item in api.get('/api/setup/files').json()['files'] if item['record_id']==restored_record_id)
+    assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'shared synthetic archive bytes'
+    restored_folder_ids={chat['meta']['folder'] for chat in restored_chats}
+    original_folder_ids={root['id'],child['id']}
+    restored_folders={item['id'] for item in api.get(P+'/library').json()['folders'] if item['name'] in {'Shared attachment archive root','Shared attachment archive child'} and item['id'] not in original_folder_ids}
+    assert restored_folder_ids==restored_folders and len(restored_folder_ids)==2
+
+
 def test_encrypted_selected_chat_archive_includes_attachments_and_restores_as_copy(api):
     uploaded=api.post('/api/setup/files',files={'file':('selected-note.txt',b'selected archive attachment payload','text/plain')})
     assert uploaded.status_code==201,uploaded.text

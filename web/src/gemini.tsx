@@ -1,3 +1,4 @@
+import {STOP_MEDIA_SESSIONS_EVENT} from './media-session';
 import {useEffect,useRef,useState} from 'react';
 // PCM16 microphone stream to local server; output PCM24k scheduled into a Web Audio context.
 export function GeminiLive({allowed,configured,blocked,mic,noise,echo,volume}:{allowed:boolean;configured:boolean;blocked:boolean;mic:string;noise:boolean;echo:boolean;volume:number}){
@@ -5,7 +6,7 @@ export function GeminiLive({allowed,configured,blocked,mic,noise,echo,volume}:{a
  const epoch=useRef(0),ws=useRef<WebSocket|null>(null),stream=useRef<MediaStream|null>(null),ctx=useRef<AudioContext|null>(null),proc=useRef<ScriptProcessorNode|null>(null),nodes=useRef<Set<AudioBufferSourceNode>>(new Set()),next=useRef(0),deadline=useRef<ReturnType<typeof setTimeout>|null>(null);
  function clearAudio(){for(const n of nodes.current){try{n.stop();}catch{} }nodes.current.clear();next.current=ctx.current?.currentTime||0;}
  function stop(){epoch.current++;if(deadline.current)clearTimeout(deadline.current);const socket=ws.current;ws.current=null;if(socket){socket.onclose=null;socket.onmessage=null;socket.close();}proc.current?.disconnect();proc.current=null;stream.current?.getTracks().forEach(x=>x.stop());stream.current=null;clearAudio();const c=ctx.current;ctx.current=null;if(c)void c.close().catch(()=>{});setState('idle');}
- useEffect(()=>{const hide=()=>{if(document.hidden)stop();};const emergency=()=>stop();document.addEventListener('visibilitychange',hide);window.addEventListener('vaikunth-stop-visual-capture',emergency);return()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('vaikunth-stop-visual-capture',emergency);stop();};},[]);
+ useEffect(()=>{const hide=()=>{if(document.hidden)stop();};const emergency=()=>stop();document.addEventListener('visibilitychange',hide);window.addEventListener(STOP_MEDIA_SESSIONS_EVENT,emergency);return()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener(STOP_MEDIA_SESSIONS_EVENT,emergency);stop();};},[]);
  useEffect(()=>{if(!allowed||!configured||blocked)stop();},[allowed,configured,blocked]);
  async function start(){if(state!=='idle'||!consent||!allowed||!configured||blocked)return;const id=++epoch.current;setState('connecting');setNotice('');try{
  const c=new AudioContext();ctx.current=c;await c.resume();const s=await navigator.mediaDevices.getUserMedia({audio:{...(mic?{deviceId:{exact:mic}}:{}),echoCancellation:echo,noiseSuppression:noise}});if(epoch.current!==id){s.getTracks().forEach(t=>t.stop());return;}stream.current=s;

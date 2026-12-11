@@ -9,3 +9,12 @@ test('a summary result belongs only to the selected conversation and generation'
   assert.equal(isCurrentSummaryRequest(request,'chat-a',4),false);
   assert.equal(isCurrentSummaryRequest(request,undefined,3),false);
 });
+
+test('summary history refresh and restore results are discarded after switching chats',()=>{
+  const refresh={chatId:'chat-a',generation:8};
+  const restore={chatId:'chat-a',generation:9};
+  assert.equal(isCurrentSummaryRequest(refresh,'chat-a',8),true);
+  assert.equal(isCurrentSummaryRequest(refresh,'chat-b',8),false);
+  assert.equal(isCurrentSummaryRequest(restore,'chat-b',9),false);
+  assert.equal(isCurrentSummaryRequest(restore,'chat-a',10),false);
+});
