@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canOpenSplitConversation,clearLastChatFolder,hasConversationChanges,isBookmarkJumpDisabled,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
+import {canOpenSplitConversation,clearLastChatFolder,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
 const meta = {folder:'',summary:'',favorite:false};
@@ -51,4 +51,15 @@ test('split pane opens only for a different saved conversation when navigation i
   assert.equal(canOpenSplitConversation('','chat-b',false),false);
   assert.equal(canOpenSplitConversation('chat-a','',false),false);
   assert.equal(canOpenSplitConversation('chat-a','chat-b',true),false);
+});
+
+test('locking a protected folder includes every descendant and handles malformed ancestry safely',()=>{
+  const folders=[{id:'root',parent:''},{id:'child',parent:'root'},{id:'grandchild',parent:'child'},{id:'other',parent:''}];
+  assert.equal(isFolderInSubtree('root','root',folders),true);
+  assert.equal(isFolderInSubtree('child','root',folders),true);
+  assert.equal(isFolderInSubtree('grandchild','root',folders),true);
+  assert.equal(isFolderInSubtree('other','root',folders),false);
+  assert.equal(isFolderInSubtree('missing','root',folders),false);
+  assert.equal(isFolderInSubtree('','root',folders),false);
+  assert.equal(isFolderInSubtree('cycle-a','root',[{id:'cycle-a',parent:'cycle-b'},{id:'cycle-b',parent:'cycle-a'}]),false);
 });

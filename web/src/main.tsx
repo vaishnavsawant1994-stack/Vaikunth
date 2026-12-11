@@ -16,7 +16,7 @@ import {ChatSidebar,MainNavigation,ConversationDetails,detailTabs,chatApi,emptyM
 import type {ChatDocument,ChatInfo,Meta,DetailTab} from './chat-workspace';
 import {SplitChatPane} from './split-chat-pane';
 import {withInferenceSlot} from './inference-queue';
-import {canOpenSplitConversation,hasConversationChanges} from './chat-state';
+import {canOpenSplitConversation,hasConversationChanges,isFolderInSubtree} from './chat-state';
 import {loadFolderScopedDraft as loadDraftContent} from './chat-recovery';
 import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
 import {workspaceTabAfterClose,workspaceTabIndex} from './tab-navigation';
@@ -200,7 +200,39 @@ function App() {
     if(id===activeTabId)switchTab(next[workspaceTabAfterClose(closeIndex,next.length)]?.id||next[0].id);
   }
   function closeOtherTabs(){saveCurrentTab();const kept=tabsRef.current.find(t=>t.id===activeTabId);if(!kept)return;const others=tabsRef.current.filter(t=>t.id!==activeTabId);const dirty=others.some(t=>!t.temporary&&(t.messages.length&&!t.chat||t.chat&&JSON.stringify(t.messages)!==JSON.stringify(t.chat.messages)||t.draft.trim()));if(dirty&&!window.confirm('Close other tabs with unsaved changes? Recoverable composer drafts may remain saved.'))return;for(const tab of others){cancelQueuedInference(tab.id);cancelInferenceForTab(tab.id);}const closed=tabsRef.current.filter(t=>t.id!==activeTabId);setClosedTabs(prev=>[...closed.filter(t=>!t.temporary),...prev].slice(0,5));replaceTabs([kept]);}
-  async function lockPrivateFolder(folderId:string):Promise<boolean>{if(splitChatId)throw Error('Close split view before locking a private folder.');saveCurrentTab();const affected=tabsRef.current.filter(tab=>!tab.temporary&&(tab.meta.folder===folderId||tab.chat?.meta.folder===folderId));const dirty=affected.some(tab=>tab.chat?hasConversationChanges(tab.messages,tab.historySnapshot,tab.meta,tab.chat.meta):tab.messages.length>0);if(dirty&&!window.confirm('Lock this folder and clear its open Chat views? Unsaved message edits and drafts without recovery enabled will be discarded. Opted-in composer drafts will be secured for recovery.'))return false;if(draftRecovery){for(const tab of affected){if(!tab.draft.trim())continue;const draftId=tab.chat?.id||tab.recoveryId;await chatApi('/drafts/'+encodeURIComponent(draftId),'PUT',{content:tab.draft,revision:tab.chat?.revision||'',chat_id:tab.chat?.id||null,folder_id:folderId,independent:!tab.chat&&draftId!=='new'});}}for(const tab of affected){cancelQueuedInference(tab.id);cancelInferenceForTab(tab.id);}if(affected.some(tab=>tab.id===activeTabId))cancelModelComparison();await chatApi('/folders/'+encodeURIComponent(folderId)+'/lock','POST');for(const tab of affected){try{localStorage.removeItem('vaikunth.chat.draft.'+(tab.chat?.id||tab.recoveryId));}catch{}}const oldActiveIndex=tabsRef.current.findIndex(tab=>tab.id===activeTabId);const survivors=tabsRef.current.filter(tab=>!affected.some(privateTab=>privateTab.id===tab.id));const next=survivors.length?survivors:[emptyWorkspaceTab(crypto.randomUUID())];replaceTabs(next);setClosedTabs(old=>old.filter(tab=>!affected.some(privateTab=>privateTab.id===tab.id)));if(affected.some(tab=>tab.id===activeTabId)){const target=next[Math.min(Math.max(0,oldActiveIndex),next.length-1)];switchTab(target.id,true);}await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));return true;}
+  async function lockPrivateFolder(folderId:string):Promise<boolean>{
+    if(splitChatId)throw Error('Close split view before locking a private folder.');
+    saveCurrentTab();
+    const tree=await chatApi<{folders:Array<{id:string;parent:string}>}>('/library');
+    const affected=tabsRef.current.filter(tab=>!tab.temporary&&[
+      tab.meta.folder,tab.chat?.meta.folder||'',
+    ].some(id=>isFolderInSubtree(id,folderId,tree.folders)));
+    const dirty=affected.some(tab=>tab.chat?hasConversationChanges(tab.messages,tab.historySnapshot,tab.meta,tab.chat.meta):tab.messages.length>0);
+    if(dirty&&!window.confirm('Lock this folder and clear its open Chat views? Unsaved message edits and drafts without recovery enabled will be discarded. Opted-in composer drafts will be secured for recovery.'))return false;
+    if(draftRecovery){
+      for(const tab of affected){
+        if(!tab.draft.trim())continue;
+        const draftId=tab.chat?.id||tab.recoveryId;
+        const draftFolderId=tab.chat?.meta.folder||tab.meta.folder||folderId;
+        await chatApi('/drafts/'+encodeURIComponent(draftId),'PUT',{content:tab.draft,revision:tab.chat?.revision||'',chat_id:tab.chat?.id||null,folder_id:draftFolderId,independent:!tab.chat&&draftId!=='new'});
+      }
+    }
+    for(const tab of affected){cancelQueuedInference(tab.id);cancelInferenceForTab(tab.id);}
+    if(affected.some(tab=>tab.id===activeTabId))cancelModelComparison();
+    await chatApi('/folders/'+encodeURIComponent(folderId)+'/lock','POST');
+    for(const tab of affected){try{localStorage.removeItem('vaikunth.chat.draft.'+(tab.chat?.id||tab.recoveryId));}catch{}}
+    const oldActiveIndex=tabsRef.current.findIndex(tab=>tab.id===activeTabId);
+    const survivors=tabsRef.current.filter(tab=>!affected.some(privateTab=>privateTab.id===tab.id));
+    const next=survivors.length?survivors:[emptyWorkspaceTab(crypto.randomUUID())];
+    replaceTabs(next);
+    setClosedTabs(old=>old.filter(tab=>!affected.some(privateTab=>privateTab.id===tab.id)));
+    if(affected.some(tab=>tab.id===activeTabId)){
+      const target=next[Math.min(Math.max(0,oldActiveIndex),next.length-1)];
+      switchTab(target.id,true);
+    }
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+    return true;
+  }
   function reopenClosedTab(){const item=closedTabs[0];if(!item)return;saveCurrentTab();replaceTabs([...tabsRef.current,item]);setClosedTabs(prev=>prev.slice(1));switchTab(item.id);}
   function createWorkspaceTab(folder='',temp=false,preferredModel=''){
     if(navigationBlocked||saveInFlight.current)return;voice.stopPlayback();saveCurrentTab();const tab=emptyWorkspaceTab(crypto.randomUUID(),folder,temp,preferredModel);replaceTabs([...tabsRef.current,tab]);switchTab(tab.id);setPage('chat');setChatPanel(true);setSidebarOpen(false);settingsDialog.current?.close();requestAnimationFrame(()=>input.current?.focus());

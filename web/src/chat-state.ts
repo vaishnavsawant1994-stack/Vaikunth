@@ -37,3 +37,18 @@ export function isBookmarkJumpDisabled(messageId: string, locked: boolean, navig
 export function canOpenSplitConversation(primaryId: string, splitId: string, navigationLocked: boolean): boolean {
   return !navigationLocked && primaryId.length > 0 && splitId.length > 0 && primaryId !== splitId;
 }
+
+/** Protected ancestors own every nested folder's key and must clear all descendant views on lock. */
+export function isFolderInSubtree(folderId: string, rootFolderId: string, folders: Array<{id:string;parent:string}>): boolean {
+  if (!folderId || !rootFolderId) return false;
+  const parents = new Map(folders.map(folder => [folder.id, folder.parent]));
+  const visited = new Set<string>();
+  let current = folderId;
+  while (current) {
+    if (current === rootFolderId) return true;
+    if (visited.has(current)) return false;
+    visited.add(current);
+    current = parents.get(current) || '';
+  }
+  return false;
+}
