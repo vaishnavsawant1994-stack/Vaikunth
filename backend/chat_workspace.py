@@ -617,7 +617,9 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
 
 def remember_completed_response(request_id:str,chat_id:str,result:dict)->None:
     """Keep same-process idempotency in bounded memory, never in SQLite."""
-    if request_id in _REVOKED_INFERENCE_RECOVERY:return
+    if request_id in _REVOKED_INFERENCE_RECOVERY:
+        _REVOKED_INFERENCE_RECOVERY.discard(request_id)
+        return
     if not request_id or not chat_id or not isinstance(result,dict) or not isinstance(result.get('reply'),str):return
     encoded=json.dumps(result,ensure_ascii=False)
     if len(encoded.encode('utf-8'))>COMPLETED_RESPONSE_MAX_BYTES:return
