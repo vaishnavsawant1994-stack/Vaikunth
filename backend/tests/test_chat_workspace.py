@@ -1156,6 +1156,30 @@ def test_folder_key_protection_refuses_existing_chat_assignment(api):
     rejected=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic phrase'})
     assert rejected.status_code==409
 
+def test_private_folder_drafts_are_encrypted_and_require_unlocked_key(api):
+    assert api.put(P+'/preferences',json={'draft_recovery':True}).status_code==200
+    created=api.post(P+'/folders',json={'name':'Synthetic private draft folder'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    assert api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
+    saved=create(api,'Private draft owner',{'folder':folder_id})
+    draft='private composer text'
+    assert api.put(P+f"/drafts/{saved['id']}",json={'content':draft,'revision':saved['revision'],'chat_id':saved['id']}).status_code==200
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT content,folder_id FROM chat_drafts WHERE draft_id=?',(saved['id'],)).fetchone()
+        assert row['content'].startswith('private1.') and draft not in row['content'] and row['folder_id']==folder_id
+    assert api.get(P+f"/drafts/{saved['id']}").json()['content']==draft
+    assert api.put(P+'/drafts/new',json={'content':'new private draft','folder_id':folder_id,'independent':True}).status_code==200
+    with chat_workspace.store() as c:
+        assert c.execute('SELECT content FROM chat_drafts WHERE draft_id=?',('new',)).fetchone()[0].startswith('private1.')
+    assert api.delete(P+f'/folders/{folder_id}').status_code==409
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
+    assert api.get(P+f"/drafts/{saved['id']}").status_code==423
+    assert api.get(P+'/drafts/new').status_code==423
+    assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
+    assert api.get(P+f"/drafts/{saved['id']}").json()['content']==draft
+    assert api.get(P+'/drafts/new').json()['content']=='new private draft'
+
 def test_key_protected_folder_encrypts_canonical_messages_and_versions(api):
     created=api.post(P+'/folders',json={'name':'Synthetic encrypted message folder'})
     assert created.status_code==201,created.text

@@ -302,6 +302,7 @@ class DraftRecovery(Strict):
     content: str=Field('',max_length=12000)
     revision: str=Field('',max_length=64)
     chat_id: str|None=None
+    folder_id: str=Field('',max_length=64)
     independent: bool=False
 
 class FolderProtection(Strict):
@@ -338,7 +339,8 @@ def ensure_tables(c):
     c.execute('CREATE TABLE IF NOT EXISTS chat_meta(id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_collections(id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS chat_preferences(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
-    c.execute('CREATE TABLE IF NOT EXISTS chat_drafts(draft_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, content TEXT NOT NULL, revision TEXT NOT NULL DEFAULT \'\', updated TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS chat_drafts(draft_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, content TEXT NOT NULL, revision TEXT NOT NULL DEFAULT \'\', updated TEXT NOT NULL, folder_id TEXT NOT NULL DEFAULT \'\')')
+    if 'folder_id' not in {r[1] for r in c.execute('PRAGMA table_info(chat_drafts)')}:c.execute("ALTER TABLE chat_drafts ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''")
     c.execute('CREATE TABLE IF NOT EXISTS chat_inference_requests(request_id TEXT PRIMARY KEY, chat_id TEXT REFERENCES records(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK(status IN (\'running\',\'completed\',\'interrupted\',\'failed\',\'cancelled\')), runtime_id TEXT NOT NULL, model TEXT NOT NULL DEFAULT \'\', provider TEXT NOT NULL DEFAULT \'\', result TEXT NOT NULL DEFAULT \'{}\', error TEXT NOT NULL DEFAULT \'\', created TEXT NOT NULL, updated TEXT NOT NULL)')
     request_columns={r[1] for r in c.execute('PRAGMA table_info(chat_inference_requests)')}
     for name,declaration in (('user_message_id',"TEXT NOT NULL DEFAULT ''"),('request_input',"TEXT NOT NULL DEFAULT ''"),('base_revision',"TEXT NOT NULL DEFAULT ''")):
@@ -829,15 +831,23 @@ def put_preferences(p:ChatPreferences,request:Request):
 def get_recovery_draft(draft_id:str,request:Request):
     voice.guard(request)
     validate_draft_id(draft_id)
-    with store() as c:
+    with store(True) as c:
         if not read_preferences(c).draft_recovery:return {'content':'','revision':'','current_revision':'','conflict':False}
-        row=c.execute('SELECT chat_id,content,revision FROM chat_drafts WHERE draft_id=?',(draft_id,)).fetchone()
+        row=c.execute('SELECT chat_id,content,revision,folder_id FROM chat_drafts WHERE draft_id=?',(draft_id,)).fetchone()
         if not row:return {'content':'','revision':'','current_revision':'','conflict':False}
-        current_revision=''
+        current_revision='';folder_id=row['folder_id'] or ''
         if row['chat_id']:
-            item=conversation(c,row['chat_id'],include_messages=False);current_revision=item['revision']
-        try:content=chat_private.unprotect_recovery_draft(draft_id,row['content'])
-        except (ValueError,RuntimeError,UnicodeError):raise HTTPException(503,'This recovery draft could not be unlocked for the current Windows account.')
+            item=conversation(c,row['chat_id'],include_messages=False);current_revision=item['revision'];folder_id=item['meta']['folder']
+        try:
+            if folder_is_key_protected(c,folder_id):
+                if row['content'].startswith('private1.'):
+                    content=reveal_private_json(c,folder_id,'draft:'+draft_id,row['content'])
+                else:
+                    content=chat_private.unprotect_recovery_draft(draft_id,row['content'])
+                    c.execute('UPDATE chat_drafts SET content=?,folder_id=? WHERE draft_id=?',(protect_private_json(c,folder_id,'draft:'+draft_id,content),folder_id,draft_id))
+            else:content=chat_private.unprotect_recovery_draft(draft_id,row['content'])
+        except HTTPException:raise
+        except (ValueError,RuntimeError,UnicodeError):raise HTTPException(503,'This recovery draft could not be unlocked for the current folder key or Windows account.')
         return {'content':content,'revision':row['revision'],'current_revision':current_revision,'conflict':bool(row['revision'] and current_revision and row['revision']!=current_revision)}
 
 @router.put('/drafts/{draft_id}')
@@ -846,19 +856,21 @@ def put_recovery_draft(draft_id:str,p:DraftRecovery,request:Request):
     validate_draft_id(draft_id)
     with store(True) as c:
         if not read_preferences(c).draft_recovery:raise HTTPException(409,'Enable draft recovery before saving a recovery draft.')
-        chat_id=None;current_revision=''
+        chat_id=None;current_revision='';folder_id=p.folder_id
         linked_chat=None if p.independent or draft_id=='new' else (p.chat_id if p.chat_id is not None else draft_id)
         if linked_chat:
             item=conversation(c,linked_chat,include_messages=False)
             if item['meta']['deleted'] or item['meta']['archived']:raise HTTPException(409,'Restore this conversation before saving its draft.')
-            chat_id=linked_chat;current_revision=item['revision']
+            chat_id=linked_chat;current_revision=item['revision'];folder_id=item['meta']['folder']
             if p.revision and p.revision!=current_revision:raise HTTPException(409,'Conversation revision changed; review the recovered draft before retrying.')
+        if folder_id:folder(c,folder_id)
         if not p.content:
             c.execute('DELETE FROM chat_drafts WHERE draft_id=?',(draft_id,))
         else:
-            try:stored_content=chat_private.protect_recovery_draft(draft_id,p.content)
-            except (ValueError,RuntimeError,UnicodeError):raise HTTPException(503,'Windows account protection could not protect this recovery draft.')
-            c.execute('INSERT INTO chat_drafts(draft_id,chat_id,content,revision,updated) VALUES (?,?,?,?,?) ON CONFLICT(draft_id) DO UPDATE SET chat_id=excluded.chat_id,content=excluded.content,revision=excluded.revision,updated=excluded.updated',(draft_id,chat_id,stored_content,current_revision,sp.now()))
+            try:stored_content=protect_private_json(c,folder_id,'draft:'+draft_id,p.content) if folder_is_key_protected(c,folder_id) else chat_private.protect_recovery_draft(draft_id,p.content)
+            except HTTPException:raise
+            except (ValueError,RuntimeError,UnicodeError):raise HTTPException(503,'The current folder key or Windows account could not protect this recovery draft.')
+            c.execute('INSERT INTO chat_drafts(draft_id,chat_id,content,revision,updated,folder_id) VALUES (?,?,?,?,?,?) ON CONFLICT(draft_id) DO UPDATE SET chat_id=excluded.chat_id,content=excluded.content,revision=excluded.revision,updated=excluded.updated,folder_id=excluded.folder_id',(draft_id,chat_id,stored_content,current_revision,sp.now(),folder_id))
         return {'saved':bool(p.content),'revision':current_revision}
 
 @router.delete('/drafts/{draft_id}')
@@ -1284,6 +1296,7 @@ def delete_folder(ident:str,request:Request):
     with store(True) as c:
         folder(c,ident)
         if any(Folder.model_validate_json(r[0]).parent==ident for r in c.execute('SELECT payload FROM chat_folders')) or any(Meta.model_validate_json(r[0]).folder==ident for r in c.execute('SELECT payload FROM chat_meta')):raise HTTPException(409,'Move chats and subfolders before deleting this folder.')
+        if c.execute('SELECT 1 FROM chat_drafts WHERE folder_id=? LIMIT 1',(ident,)).fetchone():raise HTTPException(409,'Clear or move recoverable drafts before deleting this folder.')
         c.execute('DELETE FROM chat_folders WHERE id=?',(ident,));return {'deleted':True}
 
 @router.put('/folders/{ident}/key-protection')
