@@ -510,7 +510,7 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     from backend.ai_setup import Selection
     chat=create(api,'Analysis acceptance')
     target_folder=folder(api,'Development')
-    response_json={'title':'Reviewed title','summary':'The saved conversation discusses a local indexed search feature.','tags':['chat','search'],'folder_suggestion':'Development','decisions':['Use a local FTS index.'],'task_suggestions':['Measure 10k search latency.'],'memory_suggestions':[],'knowledge_suggestions':[],'open_questions':['How should filters be ranked?'],'next_steps':['Run native search acceptance.']}
+    response_json={'title':'Reviewed title','summary':'The saved conversation discusses a local indexed search feature.','tags':['chat','search'],'folder_suggestion':'Development','decisions':['Use a local FTS index.'],'task_suggestions':['Measure 10k search latency.'],'memory_suggestions':['Remember this local preference.'],'knowledge_suggestions':['Keep this implementation note.'],'open_questions':['How should filters be ranked?'],'next_steps':['Run native search acceptance.']}
     calls=[]
     async def fake_ollama(method,path,**kwargs):
         calls.append((method,path,kwargs))
@@ -532,6 +532,16 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     listed=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
     assert listed['summary_applied'] is False
     assert listed['task_actions']==[{'index':0,'record_id':task.json()['task']['id'],'title':'Measure 10k search latency.'}]
+    memory_path='/api/chat-workspace/analysis/'+suggestion['id']+'/records/memory/0'
+    memory=api.post(memory_path,json={'revision':chat['revision']});assert memory.status_code==201,memory.text
+    assert memory.json()['created'] and memory.json()['record']['module']=='memory' and memory.json()['record']['kind']=='fact'
+    memory_retry=api.post(memory_path,json={'revision':chat['revision']});assert memory_retry.status_code==201 and not memory_retry.json()['created'] and memory_retry.json()['record']['id']==memory.json()['record']['id']
+    knowledge_path='/api/chat-workspace/analysis/'+suggestion['id']+'/records/knowledge/0'
+    knowledge=api.post(knowledge_path,json={'revision':chat['revision']});assert knowledge.status_code==201,knowledge.text
+    assert knowledge.json()['created'] and knowledge.json()['record']['module']=='knowledge' and knowledge.json()['record']['kind']=='note'
+    assert api.post(knowledge_path,json={'revision':'stale-revision'}).status_code==201
+    listed=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
+    assert {(a['kind'],a['index'],a['record_id']) for a in listed['record_actions']}=={('memory',0,memory.json()['record']['id']),('knowledge',0,knowledge.json()['record']['id'])}
     decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_title':True,'apply_summary':True,'apply_tags':False,'apply_folder':True})
     assert decision.status_code==200,decision.text
     assert decision.json()['summary_applied'] is True and decision.json()['summary_version_id']
@@ -556,12 +566,15 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert snapshot['chat_workspace']['summary_versions'][summary_version]['source_message_ids']==[message['id'] for message in chat['messages']]
     assert len(snapshot['chat_workspace']['summary_versions'][summary_version]['source_fingerprint'])==64
     assert snapshot['chat_workspace']['ai_task_actions'][suggestion['id']+':0']['record_id']==task.json()['task']['id']
+    assert snapshot['chat_workspace']['ai_record_actions'][suggestion['id']+':memory:0']['record_id']==memory.json()['record']['id']
+    assert snapshot['chat_workspace']['ai_record_actions'][suggestion['id']+':knowledge:0']['record_id']==knowledge.json()['record']['id']
     monkeypatch.setattr(sp,'ROOT',tmp_path/'analysis-restore')
     restored=TestClient(main.app)
     payload={'password':password,'envelope':backup.json()['envelope'],'confirm':True}
     result=restored.post('/api/setup/backup/restore',json=payload);assert result.status_code==200,result.text
     suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
     assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted' and suggestions[0]['summary_applied'] is True and suggestions[0]['summary_outdated'] is True
+    assert {(a['kind'],a['index']) for a in suggestions[0]['record_actions']}=={('memory',0),('knowledge',0)}
     restored_history=restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
     assert len(restored_history)==1 and restored_history[0]['id']==summary_version and restored_history[0]['outdated'] is False
     current=restored.get(P+f"/chats/{chat['id']}").json()
