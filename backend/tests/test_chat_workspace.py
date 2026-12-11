@@ -140,6 +140,36 @@ def test_folder_move_cannot_strand_content_encrypted_by_inherited_key(api):
     restored_draft=api.get(P+f'/drafts/{draft_id}')
     assert restored_draft.status_code==200 and restored_draft.json()['content']=='Synthetic inherited-key draft'
 
+def test_protected_folder_supports_encrypted_nested_labels_and_blocks_empty_scope_escape(api):
+    root=folder(api,'Synthetic nested protection root')
+    phrase='synthetic nested folder protection passphrase'
+    configured=api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+    assert configured.status_code==200,configured.text
+    child=folder(api,'Synthetic nested private label',root['id'])
+    with chat_workspace.store() as c:
+        payload=json.loads(c.execute('SELECT payload FROM chat_folders WHERE id=?',(child['id'],)).fetchone()['payload'])
+        assert set(payload)=={'parent','private_payload'}
+        assert payload['private_payload'].startswith('private1.')
+        assert 'Synthetic nested private label' not in json.dumps(payload)
+        assert c.execute("SELECT COUNT(*) FROM chat_folder_fts WHERE chat_folder_fts MATCH 'nested private label'").fetchone()[0]==0
+
+    locked=api.post(P+f"/folders/{root['id']}/lock")
+    assert locked.status_code==200,locked.text
+    tree=api.get(P+'/library').json()['folders']
+    assert next(item for item in tree if item['id']==child['id'])['name']=='Private folder (locked)'
+    assert api.get(P+'/search',params={'query':'nested private label'}).json()['total']==0
+    moved=api.put(P+f"/folders/{child['id']}",json={'name':'Synthetic nested private label','parent':'','color':'blue','instructions':'Project Synthetic nested private label'})
+    assert moved.status_code==409 and 'protected ancestor' in moved.json()['detail']
+
+    unlocked=api.post(P+f"/folders/{root['id']}/unlock",json={'method':'passphrase','passphrase':phrase})
+    assert unlocked.status_code==200,unlocked.text
+    tree=api.get(P+'/library').json()['folders']
+    assert next(item for item in tree if item['id']==child['id'])['name']=='Synthetic nested private label'
+    private_chat=create(api,'Synthetic nested folder chat',{'folder':child['id']})
+    with chat_workspace.store() as c:
+        stored=c.execute('SELECT content FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT 1',(private_chat['id'],)).fetchone()['content']
+        assert 'hello there' not in stored
+
 def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(api):
     root=folder(api,'Export root');child=folder(api,'Nested export',root['id']);other=folder(api,'Outside export')
     create(api,'Root chat',{'folder':root['id']});create(api,'Nested chat',{'folder':child['id']});create(api,'Outside chat',{'folder':other['id']})

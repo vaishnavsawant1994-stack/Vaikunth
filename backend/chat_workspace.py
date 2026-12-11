@@ -566,7 +566,12 @@ def store(write=False):
         for row in c.execute('SELECT id,payload FROM chat_folders').fetchall():
             try:
                 payload=json.loads(row['payload'])
-                if 'private_payload' in payload or not c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(row['id'],)).fetchone() or chat_private.cached_unlocked_key(row['id']) is None:continue
+                protected_id=protected_folder_ancestor(c,row['id'])
+                if not protected_id:continue
+                # Purge any legacy folder label from FTS as soon as its
+                # ancestry is protected, even while that key is locked.
+                c.execute('DELETE FROM chat_folder_fts WHERE folder_id=?',(row['id'],))
+                if 'private_payload' in payload or chat_private.cached_unlocked_key(protected_id) is None:continue
                 secret={key:value for key,value in payload.items() if key!='parent'}
                 public={'parent':payload.get('parent',''),'private_payload':protect_private_json(c,row['id'],f'folder-meta:{row["id"]}',json.dumps(secret,ensure_ascii=False))}
                 c.execute('UPDATE chat_folders SET payload=? WHERE id=?',(json.dumps(public,ensure_ascii=False),row['id']))
@@ -1012,9 +1017,10 @@ def folder(c,i):
     r=c.execute('SELECT payload FROM chat_folders WHERE id=?',(i,)).fetchone()
     if not r: raise HTTPException(404,'Folder not found.')
     payload=json.loads(r[0]);envelope=payload.pop('private_payload',None)
+    protected_id=protected_folder_ancestor(c,i)
+    if protected_id and chat_private.cached_unlocked_key(protected_id) is None:
+        return Folder(name='Private folder (locked)',parent=payload.get('parent',''),color='gray')
     if envelope:
-        if chat_private.cached_unlocked_key(i) is None:
-            return Folder(name='Private folder (locked)',parent=payload.get('parent',''),color='gray')
         encoded=reveal_private_json(c,i,f'folder-meta:{i}',envelope)
         try:secret=json.loads(encoded)
         except (ValueError,TypeError) as exc:raise HTTPException(409,'Protected folder metadata failed validation.') from exc
@@ -1024,7 +1030,7 @@ def folder(c,i):
 
 def set_folder(c,i,value):
     payload=value.model_dump(mode='json')
-    if c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(i,)).fetchone():
+    if folder_is_key_protected(c,i):
         secret={key:item for key,item in payload.items() if key!='parent'}
         payload={'parent':value.parent,'private_payload':protect_private_json(c,i,f'folder-meta:{i}',json.dumps(secret,ensure_ascii=False))}
     c.execute('UPDATE chat_folders SET payload=? WHERE id=?',(json.dumps(payload,ensure_ascii=False),i))
@@ -1467,34 +1473,26 @@ def create_folder(p:Folder,request:Request):
     voice.guard(request)
     with store(True) as c:
         parent=p.parent; depth=0
+        if parent and folder_is_key_protected(c,parent):private_folder_key(c,parent)
         while parent:
-            if folder_is_key_protected(c,parent):raise HTTPException(409,'Key-protected folders cannot contain subfolders until protected folder inheritance is implemented.')
             depth+=1
             if depth>=32:raise HTTPException(409,'Folder depth limit reached.')
             parent=folder(c,parent).parent
         if c.execute('SELECT COUNT(*) FROM chat_folders').fetchone()[0]>=1000:raise HTTPException(409,'Folder limit reached.')
-        i=str(uuid.uuid4());c.execute('INSERT INTO chat_folders VALUES (?,?)',(i,p.model_dump_json()));return {'id':i,**p.model_dump()}
+        i=str(uuid.uuid4());c.execute('INSERT INTO chat_folders VALUES (?,?)',(i,p.model_dump_json()));set_folder(c,i,p);return {'id':i,**p.model_dump()}
 
 @router.put('/folders/{ident}')
 def update_folder(ident:str,p:Folder,request:Request):
     voice.guard(request)
     with store(True) as c:
         folder(c,ident);parent=p.parent;seen={ident}
-        if p.parent and folder_is_key_protected(c,p.parent):raise HTTPException(409,'Folders cannot be moved under a key-protected folder until protected folder inheritance is implemented.')
         protected_ancestor=protected_folder_ancestor(c,ident)
         own_key=bool(c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone())
         target_protected=protected_folder_ancestor(c,p.parent) if p.parent else ''
+        if target_protected and target_protected!=protected_ancestor:
+            raise HTTPException(409,'Moving a folder into a different protected scope requires the protected-content migration workflow.')
         if protected_ancestor and protected_ancestor!=ident and not own_key and target_protected!=protected_ancestor:
-            rows=[(r['id'],json.loads(r['payload']).get('parent','')) for r in c.execute('SELECT id,payload FROM chat_folders')]
-            subtree={ident};pending=[ident]
-            while pending:
-                current=pending.pop()
-                for child,parent_id in rows:
-                    if parent_id==current and child not in subtree:subtree.add(child);pending.append(child)
-            marks=','.join('?' for _ in subtree)
-            has_chats=c.execute(f"SELECT 1 FROM chat_meta WHERE json_extract(payload,'$.folder') IN ({marks}) LIMIT 1",tuple(subtree)).fetchone()
-            has_drafts=c.execute(f'SELECT 1 FROM chat_drafts WHERE folder_id IN ({marks}) LIMIT 1',tuple(subtree)).fetchone()
-            if has_chats or has_drafts:raise HTTPException(409,'This folder contains protected chats or recoverable drafts. Moving it outside its protected ancestor requires the protected-content migration workflow.')
+            raise HTTPException(409,'Moving any folder outside its protected ancestor requires the protected-content migration workflow.')
         while parent:
             if parent in seen or len(seen)>=32: raise HTTPException(409,'Folder cycle or depth limit.')
             seen.add(parent);parent=folder(c,parent).parent
