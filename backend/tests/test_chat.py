@@ -144,6 +144,40 @@ def test_local_model_comparison_reports_per_model_failure(monkeypatch):
     assert [item['ok'] for item in results]==[True,False]
     assert results[1]['error']=='This local model request failed.'
 
+def test_local_model_comparison_bounds_verbose_replies_and_discloses_shortening(monkeypatch):
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        assert kwargs['json']['options']=={'num_predict':main.MAX_COMPARE_RESPONSE_TOKENS}
+        return {'message':{'content':'x'*(main.MAX_COMPARE_RESPONSE_CHARS+500)}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'messages':[{'role':'user','content':'Compare.'}]})
+    assert response.status_code==200,response.text
+    first=response.json()['results'][0]
+    assert first['truncated'] is True
+    assert first['reply'].startswith('x'*main.MAX_COMPARE_RESPONSE_CHARS)
+    assert first['reply'].endswith('[Response shortened after 12,000 characters for bounded comparison.]')
+
+def test_collaboration_marks_candidate_excerpt_truncation_for_synthesis(monkeypatch):
+    import json
+    calls=0
+    async def fake(method,path,**kwargs):
+        nonlocal calls
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        calls+=1
+        if calls==1:return {'message':{'content':'A'*5000}}
+        if calls==2:return {'message':{'content':'Candidate B response.'}}
+        payload=kwargs['json']
+        assert 'disclose when a conclusion depends on an incomplete excerpt' in payload['messages'][0]['content']
+        candidates=json.loads(payload['messages'][1]['content'])['candidate_responses']
+        assert candidates[0]['reply']==('A'*4000)
+        assert candidates[0]['reply_truncated'] is True
+        assert candidates[1]['reply_truncated'] is False
+        return {'message':{'content':'A bounded synthesis.'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'collaborate':True,'messages':[{'role':'user','content':'Compare.'}]})
+    assert response.status_code==200,response.text
+    assert response.json()['synthesis']['ok'] is True
+
 def test_local_model_comparison_refuses_non_loopback_ollama(monkeypatch):
     monkeypatch.setattr(main,'OLLAMA_URL','http://192.0.2.10:11434')
     response=client.post('/api/chat/compare',json={'models':['a','b'],'messages':[{'role':'user','content':'x'}]})
