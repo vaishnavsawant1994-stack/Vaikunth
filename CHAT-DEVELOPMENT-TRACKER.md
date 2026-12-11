@@ -14,6 +14,8 @@ New authorized inference-recovery inputs are protected with Windows current-acco
 
 Verification: focused DPAPI, autosave, request-retry and recovery checks passed **6/6**, including current-account encryption and wrong-request-ID rejection. The full regression passed **240 backend and 28 frontend tests**, TypeScript and Vite (449.76 KB JS / 132.27 KB gzip); desktop checks passed Rust **2/2**, Cargo check, and runtime/security **3/3**. CI run **48756999002** passed for `b5225d1`, including unsigned installer, checksum and artifact steps. CI for this DPAPI source is pending after push. CHAT-D and CHAT-M remain partial.
 
+The request-history UI notice now distinguishes DPAPI-protected new Windows inputs from legacy and non-Windows plaintext copies. After that copy update, frontend tests passed **28/28** and TypeScript/Vite passed (449.81 KB JS / 132.28 KB gzip).
+
 ## 2026-12-11 CHAT-G browser check for bounded result ordering
 
 An isolated headed browser used two synthetic equal-ranked message hits: the older message was in the conversation updated last. Chat workspace search displayed **Recently updated conversation** as result 1, with both indexed hits visible, matching the API regression. Browser console: **0 errors and 0 warnings** (React DevTools informational message and an existing verbose password-field/form warning). Screenshot: `output/playwright/chat-search-order-current-source.png`. No AI inference or native search acceptance is claimed. The synthetic profile and records are local under ignored `.local/qa-search-order-20261211`.
