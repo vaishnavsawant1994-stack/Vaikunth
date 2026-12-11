@@ -18,3 +18,10 @@ test('summary history refresh and restore results are discarded after switching 
   assert.equal(isCurrentSummaryRequest(restore,'chat-b',9),false);
   assert.equal(isCurrentSummaryRequest(restore,'chat-a',10),false);
 });
+
+test('late summary decision and linked-record actions cannot update a newly selected chat',()=>{
+  const action={chatId:'chat-a',generation:12};
+  assert.equal(isCurrentSummaryRequest(action,'chat-a',12),true);
+  assert.equal(isCurrentSummaryRequest(action,'chat-b',12),false);
+  assert.equal(isCurrentSummaryRequest(action,'chat-a',13),false);
+});

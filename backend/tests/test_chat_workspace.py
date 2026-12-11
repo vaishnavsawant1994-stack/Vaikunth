@@ -365,6 +365,39 @@ def test_encrypted_selected_chat_archive_includes_attachments_and_restores_as_co
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'selected archive attachment payload'
     assert api.post(P+'/export/encrypted',json={'chat_ids':[chat['id'],chat['id']],'password':password}).status_code==422
 
+def test_encrypted_archive_rejects_unlinked_attachment_before_any_import_writes(api):
+    uploaded=api.post('/api/setup/files',files={'file':('linked-note.txt',b'valid synthetic archive payload','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    chat=create(api,'Synthetic linked archive conversation',{'linked_files':[uploaded.json()['record_id']]})
+    password='synthetic unlinked archive attachment password'
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':password})
+    assert exported.status_code==200,exported.text
+    payload=sp.decrypt_chat_archive(exported.json()['envelope'],password)
+    orphan=json.loads(json.dumps(payload['attachments'][0]))
+    orphan['id']=str(uuid.uuid4())
+    orphan['record_id']=str(uuid.uuid4())
+    orphan['filename']='orphan-note.txt'
+    orphan['record']['title']=orphan['filename']
+    payload['attachments'].append(orphan)
+    malformed=sp.encrypt_chat_archive(json.dumps(payload,separators=(',',':')).encode(),password)
+
+    before_files=api.get('/api/setup/files').json()['total_files']
+    before_chats=len(api.get(P+'/library').json()['chats'])
+    with sp.db() as db:
+        before_records=db.execute('SELECT COUNT(*) FROM records').fetchone()[0]
+        before_attachments=db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]
+    before_disk=set((sp.ROOT/'attachments').glob('*'))
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':malformed,'password':password})
+    assert preview.status_code==422 and 'not linked' in preview.json()['detail']
+    imported=api.post(P+'/import/encrypted',json={'envelope':malformed,'password':password,'confirm':True})
+    assert imported.status_code==422 and 'not linked' in imported.json()['detail']
+    with sp.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM records').fetchone()[0]==before_records
+        assert db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==before_attachments
+    assert api.get('/api/setup/files').json()['total_files']==before_files
+    assert len(api.get(P+'/library').json()['chats'])==before_chats
+    assert set((sp.ROOT/'attachments').glob('*'))==before_disk
+
 def test_encrypted_archive_restore_rolls_back_if_attachment_encryption_fails(api,monkeypatch):
     from backend import attachment_crypto
     uploaded=api.post('/api/setup/files',files={'file':('rollback-archive.txt',b'synthetic rollback payload','text/plain')})
@@ -1480,15 +1513,20 @@ def test_folder_key_protection_lifecycle_is_explicit_and_empty_folder_only(api):
     folder_id=created.json()['id']
     status=api.get(P+f'/folders/{folder_id}/key-protection')
     assert status.status_code==200 and status.json()['key_protection_configured'] is False
+    assert status.json()['attachments_encrypted'] is False
     configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic recovery phrase'})
     assert configured.status_code==200,configured.text
     assert configured.json()['methods']==['passphrase']
     assert configured.json()['message_body_encryption'].startswith('AES-256-GCM')
     assert 'per-chat settings' in configured.json()['metadata_encryption'] and 'folder labels' in configured.json()['metadata_encryption']
+    assert configured.json()['attachments_encrypted'] is True
+    assert 'AES-256-GCM' in configured.json()['attachments_encryption'] and 'Legacy linked files' in configured.json()['attachments_encryption']
     status=api.get(P+f'/folders/{folder_id}/key-protection').json()
     assert status['key_protection_configured'] and status['unlocked']
+    assert status['attachments_encrypted'] is True
     assert api.post(P+f'/folders/{folder_id}/lock').json()['locked']
-    assert api.get(P+f'/folders/{folder_id}/key-protection').json()['unlocked'] is False
+    locked_status=api.get(P+f'/folders/{folder_id}/key-protection').json()
+    assert locked_status['unlocked'] is False and locked_status['attachments_encrypted'] is True
     wrong=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'wrong recovery phrase'})
     assert wrong.status_code==403
     unlocked=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'})
