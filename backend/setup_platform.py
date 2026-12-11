@@ -273,7 +273,12 @@ def now(): return datetime.now(timezone.utc).isoformat()
 def attachment_path(storage_name:str)->Path:
     if not storage_name or Path(storage_name).name!=storage_name or storage_name in ('.','..') or '/' in storage_name or '\\' in storage_name:
         raise ValueError('Invalid managed attachment storage name.')
-    return ROOT/'attachments'/storage_name
+    directory=(ROOT/'attachments').resolve()
+    path=directory/storage_name
+    try:resolved=path.resolve(strict=False)
+    except (OSError,RuntimeError) as exc:raise ValueError('Invalid managed attachment storage path.') from exc
+    if resolved.parent!=directory:raise ValueError('Managed attachment path escapes its storage directory.')
+    return resolved
 
 def private_chat_attachment_context(chat_id:str):
     """Resolve a canonical chat's unlocked private-folder key for one operation."""
@@ -693,7 +698,8 @@ def attachment_file(ident:str,request:Request,download:bool):
     with db() as c:
         row=c.execute('SELECT id,filename,media_type,storage_name,size,sha256,encrypted FROM attachments WHERE id=?',(ident,)).fetchone()
         if not row:raise HTTPException(404,'Attachment not found.')
-        path=ROOT/'attachments'/row['storage_name']
+        try:path=attachment_path(row['storage_name'])
+        except ValueError:raise HTTPException(409,'Attachment storage reference is invalid.')
         if not path.is_file():raise HTTPException(410,'Attachment data is missing.')
         try:data=attachment_crypto.decrypt(row['id'],path.read_bytes()) if row['encrypted'] else path.read_bytes()
         except (OSError,ValueError):raise HTTPException(409,'Attachment could not be decrypted or failed integrity validation.')
@@ -834,7 +840,8 @@ def transcribe_attachment(ident:str,request:Request):
     if not row:raise HTTPException(404,'Attachment not found.')
     if row['media_type'] not in ('audio/wav','audio/x-wav','audio/mpeg','video/mp4'):
         raise HTTPException(415,'Only WAV, MP3 and MP4 attachments can be transcribed.')
-    path=ROOT/'attachments'/row['storage_name']
+    try:path=attachment_path(row['storage_name'])
+    except ValueError:raise HTTPException(409,'Attachment storage reference is invalid.')
     if not path.is_file():raise HTTPException(410,'Attachment data is missing.')
     try:data=attachment_crypto.decrypt(ident,path.read_bytes()) if row['encrypted'] else path.read_bytes()
     except (OSError,ValueError):raise HTTPException(409,'Attachment could not be decrypted or failed integrity validation.')
@@ -964,7 +971,8 @@ def export_backup(p:Password,request:Request):
         attachment_rows=c.execute('SELECT a.*,r.payload FROM attachments a JOIN records r ON r.id=a.record_id ORDER BY a.id').fetchall()
         attachments=[]
         for row in attachment_rows:
-            file_path=ROOT/'attachments'/row['storage_name']
+            try:file_path=attachment_path(row['storage_name'])
+            except ValueError:raise HTTPException(409,'An attachment has an invalid storage reference; repair or remove it before backup.')
             try:stored=file_path.read_bytes();blob=attachment_crypto.decrypt(row['id'],stored) if row['encrypted'] else stored
             except OSError:raise HTTPException(409,'An attachment is missing; repair or remove it before backup.')
             except ValueError:raise HTTPException(409,'An attachment failed decryption; repair or remove it before backup.')

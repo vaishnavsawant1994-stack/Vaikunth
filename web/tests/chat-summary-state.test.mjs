@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isCurrentSummaryRequest} from '../src/chat-summary-state.ts';
+import {defaultSummarySuggestionOptions,isCurrentSummaryRequest} from '../src/chat-summary-state.ts';
 
 test('a summary result belongs only to the selected conversation and generation',()=>{
   const request={chatId:'chat-a',generation:3};
@@ -24,4 +24,13 @@ test('late summary decision and linked-record actions cannot update a newly sele
   assert.equal(isCurrentSummaryRequest(action,'chat-a',12),true);
   assert.equal(isCurrentSummaryRequest(action,'chat-b',12),false);
   assert.equal(isCurrentSummaryRequest(action,'chat-a',13),false);
+});
+
+test('generated summary defaults do not select blank fields that could clear saved metadata',()=>{
+  assert.deepEqual(defaultSummarySuggestionOptions({title:'A clear title',summary:'',tags:[]}),{
+    title:true,summary:false,tags:false,folder:false,
+  });
+  assert.deepEqual(defaultSummarySuggestionOptions({title:'  ',summary:'Useful summary',tags:['', 'research']}),{
+    title:false,summary:true,tags:true,folder:false,
+  });
 });

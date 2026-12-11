@@ -126,6 +126,22 @@ def test_managed_attachment_upload_removes_partial_file_after_write_failure(c,mo
     with s.db() as db:
         assert db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==0
 
+def test_managed_attachment_readers_reject_storage_paths_outside_attachment_root(c):
+    payload=b'synthetic outside attachment root payload'
+    uploaded=c.post('/api/setup/files',files={'file':('path-check.txt',payload,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    outside=s.ROOT/'outside.txt'
+    outside.write_bytes(payload)
+    with s.db() as db:
+        db.execute('UPDATE attachments SET storage_name=?,encrypted=0 WHERE id=?',('../outside.txt',item['id']))
+
+    preview=c.get('/api/setup/files/'+item['id']+'/content')
+    assert preview.status_code==409 and preview.json()['detail']=='Attachment storage reference is invalid.'
+    backup=c.post('/api/setup/backup/export',json={'password':'synthetic path validation password'})
+    assert backup.status_code==409 and 'invalid storage reference' in backup.json()['detail']
+    assert outside.read_bytes()==payload
+
 def make_attachment_legacy(c,payload=b'legacy attachment bytes'):
     uploaded=c.post('/api/setup/files',files={'file':('legacy.txt',payload,'text/plain')})
     assert uploaded.status_code==201,uploaded.text
