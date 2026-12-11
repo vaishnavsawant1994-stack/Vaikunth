@@ -537,6 +537,7 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert memory.json()['created'] and memory.json()['record']['module']=='memory' and memory.json()['record']['kind']=='fact'
     memory_retry=api.post(memory_path,json={'revision':chat['revision']});assert memory_retry.status_code==201 and not memory_retry.json()['created'] and memory_retry.json()['record']['id']==memory.json()['record']['id']
     knowledge_path='/api/chat-workspace/analysis/'+suggestion['id']+'/records/knowledge/0'
+    stale_knowledge=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/records/knowledge/1',json={'revision':'stale-revision'});assert stale_knowledge.status_code==409
     knowledge=api.post(knowledge_path,json={'revision':chat['revision']});assert knowledge.status_code==201,knowledge.text
     assert knowledge.json()['created'] and knowledge.json()['record']['module']=='knowledge' and knowledge.json()['record']['kind']=='note'
     assert api.post(knowledge_path,json={'revision':'stale-revision'}).status_code==201
