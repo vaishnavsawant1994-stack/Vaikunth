@@ -1,13 +1,16 @@
 param(
     [string]$Model = 'llama3.2:latest',
     [ValidateRange(1024,65535)][int]$ApiPort = 8000,
-    [ValidateRange(1024,65535)][int]$WebPort = 5173
+    [ValidateRange(1024,65535)][int]$WebPort = 5173,
+    [string]$StateRoot = '.local\dev'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $env:PATH = [Environment]::GetEnvironmentVariable('PATH','Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH','User')
 $env:PATH += ';C:\Program Files\Tesseract-OCR;C:\Program Files\eSpeak NG'
-$stateRoot = Join-Path $root '.local\dev'
+$stateRoot = [System.IO.Path]::GetFullPath((Join-Path $root $StateRoot))
+$localRoot = [System.IO.Path]::GetFullPath((Join-Path $root '.local')) + [System.IO.Path]::DirectorySeparatorChar
+if (-not $stateRoot.StartsWith($localRoot,[System.StringComparison]::OrdinalIgnoreCase)) { throw 'StateRoot must remain inside the repository .local directory.' }
 $logRoot = Join-Path $stateRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logRoot,(Join-Path $stateRoot 'setup'),(Join-Path $stateRoot 'ai'),(Join-Path $stateRoot 'voice'),(Join-Path $stateRoot 'vision') | Out-Null
 if ($ApiPort -eq $WebPort) { throw 'API and web ports must be different.' }
