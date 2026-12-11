@@ -468,6 +468,33 @@ def store(write=False):
             c.commit()
             c.execute('BEGIN IMMEDIATE')
         yield c
+        # Private conversation titles/tags live in the encrypted payload copy.
+        # This also upgrades legacy plaintext metadata once its folder key is
+        # available, without attempting a destructive or unauthenticated rewrite.
+        for row in c.execute("SELECT r.id,r.payload,cm.payload AS metadata FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory'").fetchall():
+            try:
+                private_meta=json.loads(row['metadata']);folder_id=private_meta.get('folder','')
+                if not folder_id or not folder_is_key_protected(c,folder_id) or chat_private.cached_unlocked_key(protected_folder_ancestor(c,folder_id)) is None:continue
+                payload=json.loads(row['payload'])
+                if 'private_metadata' in payload:continue
+                secret=json.dumps({'title':payload.get('title',''),'tags':payload.get('tags','')},ensure_ascii=False)
+                payload['private_metadata']=protect_private_json(c,folder_id,f'record-metadata:{row["id"]}',secret)
+                payload['title']='Private conversation';payload['tags']=''
+                c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(payload,ensure_ascii=False),row['id']))
+            except (ValueError,TypeError,HTTPException):
+                # A locked folder stays inaccessible; malformed rows are not
+                # rewritten here and remain subject to normal recovery checks.
+                continue
+
+def reveal_private_record_metadata(c,ident,payload):
+    if 'private_metadata' not in payload:return payload
+    folder_id=meta(c,ident).folder
+    if not folder_id:raise HTTPException(409,'Private conversation metadata has no folder association.')
+    encoded=reveal_private_json(c,folder_id,f'record-metadata:{ident}',payload['private_metadata'])
+    try:secret=json.loads(encoded)
+    except (ValueError,TypeError) as exc:raise HTTPException(409,'Private conversation metadata failed validation.') from exc
+    if not isinstance(secret,dict) or set(secret)!={'title','tags'} or not all(isinstance(secret[k],str) for k in secret):raise HTTPException(409,'Private conversation metadata failed validation.')
+    return {**{key:value for key,value in payload.items() if key!='private_metadata'},**secret}
 
 def read_preferences(c):
     r=c.execute('SELECT payload FROM chat_preferences WHERE id=1').fetchone()
@@ -1116,9 +1143,10 @@ def library(request:Request,query:str='',view:Literal['all','recent','pinned','f
         if folder_id: folder(c,folder_id)
         chats=[]
         for r in c.execute("SELECT id FROM records WHERE module='memory' ORDER BY updated DESC").fetchall():
-            raw=sp.get_record(c,r[0])
-            if raw['kind']!='conversation': continue
-            try:item=conversation(c,r[0],include_messages=False)
+            try:
+                raw=sp.get_record(c,r[0])
+                if raw['kind']!='conversation':continue
+                item=conversation(c,r[0],include_messages=False)
             except HTTPException as exc:
                 if exc.status_code==423:continue
                 raise
@@ -1739,14 +1767,18 @@ def backup_snapshot(c):
             versions[row['id']]={'chat_id':row['chat_id'],'created':row['created'],'payload':{'private_envelope':row['payload']}}
         else:
             versions[row['id']]={'chat_id':row['chat_id'],'created':row['created'],'payload':json.loads(row['payload'])}
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'folder_keys':{r['folder_id']:{'envelope':json.loads(r['envelope']),'created':r['created']} for r in c.execute('SELECT * FROM chat_folder_keys')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':versions,'messages':messages,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'summary_versions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'source_message_ids':json.loads(r['source_message_ids']),'summary':r['summary'],'created':r['created'],'source_fingerprint':r['source_fingerprint']} for r in c.execute('SELECT * FROM chat_summary_versions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'ai_record_actions':record_actions,'agent_runs':agent_runs}
+    private_records={}
+    for row in c.execute("SELECT id,payload FROM records WHERE module='memory'"):
+        payload=json.loads(row['payload'])
+        if 'private_metadata' in payload:private_records[row['id']]=payload['private_metadata']
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'folder_keys':{r['folder_id']:{'envelope':json.loads(r['envelope']),'created':r['created']} for r in c.execute('SELECT * FROM chat_folder_keys')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':versions,'messages':messages,'private_records':private_records,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'summary_versions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'source_message_ids':json.loads(r['source_message_ids']),'summary':r['summary'],'created':r['created'],'source_fingerprint':r['source_fingerprint']} for r in c.execute('SELECT * FROM chat_summary_versions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'ai_record_actions':record_actions,'agent_runs':agent_runs}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
     from pydantic import ValidationError
     ensure_tables(c)
     try:
-        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','folder_keys','meta','versions','collections','messages','ai_suggestions','summary_versions','ai_task_actions','ai_record_actions','agent_runs'}:raise ValueError()
+        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','folder_keys','meta','versions','collections','messages','private_records','ai_suggestions','summary_versions','ai_task_actions','ai_record_actions','agent_runs'}:raise ValueError()
         fs={str(uuid.UUID(k)):Folder.model_validate(v) for k,v in snapshot['folders'].items()}
         folder_keys={}
         for key,value in snapshot.get('folder_keys',{}).items():
@@ -1757,9 +1789,15 @@ def restore_snapshot(c,snapshot,validated,confirm):
             if not isinstance(wrappers,dict) or not wrappers or not set(wrappers)<= {'dpapi','passphrase'}:raise ValueError()
             folder_keys[folder_id]={'envelope':json.loads(encoded),'created':created}
         ms={str(uuid.UUID(k)):Meta.model_validate(v) for k,v in snapshot['meta'].items()}
+        rec=dict(validated)
+        private_records={}
+        for key,envelope in snapshot.get('private_records',{}).items():
+            chat_id=str(uuid.UUID(key));chat_meta=ms.get(chat_id)
+            if chat_id not in rec or rec[chat_id].module!='memory' or rec[chat_id].kind!='conversation' or not chat_meta or not chat_meta.folder or chat_meta.folder not in folder_keys or not isinstance(envelope,str) or not envelope.startswith('private1.') or len(envelope)>32_000:raise ValueError()
+            private_records[chat_id]=envelope
         cs={str(uuid.UUID(k)):Collection.model_validate(v) for k,v in snapshot.get('collections',{}).items()}
         if len(fs)>1000 or len(ms)>sp.MAX_RECORDS or len(cs)>200:raise ValueError()
-        rec=dict(validated);versions={};message_map={}
+        versions={};message_map={}
         for chat_id,items in snapshot.get('messages',{}).items():
             chat_id=str(uuid.UUID(chat_id))
             if chat_id not in rec or rec[chat_id].kind!='conversation' or not isinstance(items,list) or len(items)>10000:raise ValueError()
@@ -1899,6 +1937,11 @@ def restore_snapshot(c,snapshot,validated,confirm):
                 if k not in existing[key]:c.execute(f'INSERT INTO {table} VALUES (?,?)',(k,v.model_dump_json()))
         for k,v in folder_keys.items():
             if k not in existing['folder_keys']:c.execute('INSERT INTO chat_folder_keys(folder_id,envelope,created) VALUES (?,?,?)',(k,chat_private.envelope_json(v['envelope']),v['created']))
+        for chat_id,envelope in private_records.items():
+            row=c.execute('SELECT payload FROM records WHERE id=?',(chat_id,)).fetchone()
+            if row:
+                record_payload=json.loads(row['payload']);record_payload['title']='Private conversation';record_payload['tags']='';record_payload['private_metadata']=envelope
+                c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(record_payload,ensure_ascii=False),chat_id))
         for k,v in versions.items():
             if k not in existing['versions']:
                 stored_payload=v['payload']['private_envelope'] if set(v['payload'])=={'private_envelope'} else json.dumps(v['payload'],ensure_ascii=False)
@@ -1924,7 +1967,10 @@ def restore_snapshot(c,snapshot,validated,confirm):
                 c.executemany('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',[(chat_id,m.id,i,m.role,m.content,m.created,m.parent_id,m.provider,m.model) for i,m in enumerate(items)])
                 record=rec[chat_id]
                 placeholder=sp.Record(module='memory',kind='conversation',title=record.title,content='[]',tags=record.tags,status=record.status)
-                c.execute('UPDATE records SET payload=? WHERE id=?',(placeholder.model_dump_json(),chat_id))
+                payload=placeholder.model_dump()
+                if chat_id in private_records:
+                    payload['title']='Private conversation';payload['tags']='';payload['private_metadata']=private_records[chat_id]
+                c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(payload,ensure_ascii=False),chat_id))
     return {'new_folders':sum(k not in existing['folders'] for k in fs),'new_folder_keys':sum(k not in existing['folder_keys'] for k in folder_keys),'new_chat_links':sum(k not in existing['meta'] for k in ms),'new_chat_versions':sum(k not in existing['versions'] for k in versions),'new_collections':sum(k not in existing['collections'] for k in cs),'new_ai_suggestions':sum(k not in existing['ai_suggestions'] for k in suggestions),'new_summary_versions':sum(k not in existing['summary_versions'] for k in summary_versions),'new_ai_task_actions':sum(k not in existing['ai_task_actions'] for k in task_actions),'new_ai_record_actions':sum(k not in existing['ai_record_actions'] for k in record_actions),'new_agent_runs':sum(k not in existing.get('agent_runs',{}) for k in agent_runs)}
 
 def unlink_workspace_record(c,ident):

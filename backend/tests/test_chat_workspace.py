@@ -919,7 +919,13 @@ def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch
     snapshot=sp.decrypt(exported.json()['envelope'],password)
     stored=snapshot['chat_workspace']['folder_keys'][folder_id]
     assert set(stored['envelope']['wrappers'])=={'passphrase'}
+    protected_record=snapshot['chat_workspace']['private_records'][chat['id']]
+    assert isinstance(protected_record,str) and protected_record.startswith('private1.')
+    assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':phrase}).status_code==200
+    with chat_workspace.store() as c:
+        assert json.loads(chat_workspace.reveal_private_json(c,folder_id,f"record-metadata:{chat['id']}",protected_record))['title']=='Synthetic protected backup conversation'
     assert phrase not in json.dumps(snapshot)
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
     monkeypatch.setattr(sp,'ROOT',tmp_path/'restored-private-key')
     restore_data={'password':password,'envelope':exported.json()['envelope'],'confirm':False}
     preview=api.post('/api/setup/backup/restore',json=restore_data)
@@ -927,12 +933,15 @@ def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch
     assert preview.json()['new_folder_keys']==1
     restored=api.post('/api/setup/backup/restore',json={**restore_data,'confirm':True})
     assert restored.status_code==200,restored.text
+    with sp.db() as c:
+        restored_payload=json.loads(c.execute('SELECT payload FROM records WHERE id=?',(chat['id'],)).fetchone()[0])
+        assert restored_payload.get('private_metadata')==protected_record
     status=api.get(P+f'/folders/{folder_id}/key-protection').json()
     assert status['key_protection_configured'] and not status['unlocked']
     unlocked=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':phrase})
     assert unlocked.status_code==200,unlocked.text
     restored_chat=api.get(P+f"/chats/{chat['id']}")
-    assert restored_chat.status_code==200 and restored_chat.json()['messages'][0]['content']=='synthetic protected version phrase'
+    assert restored_chat.status_code==200 and restored_chat.json()['title']=='Synthetic protected backup conversation' and restored_chat.json()['messages'][0]['content']=='synthetic protected version phrase'
     restored_versions=api.get(P+f"/chats/{chat['id']}/versions")
     assert restored_versions.status_code==200 and restored_versions.json()['versions'][0]['messages']==2
 
@@ -1166,6 +1175,12 @@ def test_locked_private_folder_hides_chat_and_folder_metadata(api):
     folder_id=created.json()['id']
     assert api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
     saved=create(api,'SYNTHETIC_PRIVATE_TITLE_MARKER',{'folder':folder_id})
+    with chat_workspace.store() as c:
+        private_row=c.execute('SELECT payload FROM records WHERE id=?',(saved['id'],)).fetchone()
+        assert 'SYNTHETIC_PRIVATE_TITLE_MARKER' not in private_row['payload']
+        assert json.loads(private_row['payload'])['title']=='Private conversation'
+        assert json.loads(private_row['payload'])['private_metadata'].startswith('private1.')
+        assert not c.execute('SELECT 1 FROM chat_info_fts WHERE chat_id=? AND chat_info_fts MATCH ?',(saved['id'],'SYNTHETIC_PRIVATE_TITLE_MARKER')).fetchone()
     library=api.get(P+'/library').json()
     assert any(item['id']==saved['id'] and item['title']=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in library['chats'])
     assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
@@ -1180,6 +1195,29 @@ def test_locked_private_folder_hides_chat_and_folder_metadata(api):
     assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
     unlocked=api.get(P+'/library').json()
     assert any(item['id']==saved['id'] and item['title']=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in unlocked['chats'])
+
+def test_legacy_private_title_is_migrated_after_folder_unlock(api):
+    created=api.post(P+'/folders',json={'name':'Synthetic legacy metadata folder'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    assert api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
+    saved=create(api,'Synthetic legacy title',{'folder':folder_id})
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
+    # Recreate the on-disk shape left by versions before title/tag encryption.
+    with sp.db() as c:
+        payload=json.loads(c.execute('SELECT payload FROM records WHERE id=?',(saved['id'],)).fetchone()[0])
+        payload.pop('private_metadata')
+        payload['title']='Synthetic legacy title';payload['tags']='legacy-tag'
+        c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(payload),saved['id']))
+    assert api.get(P+f"/chats/{saved['id']}",params={'include_messages':'false'}).status_code==423
+    unlocked=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'})
+    assert unlocked.status_code==200
+    visible=api.get(P+f"/chats/{saved['id']}",params={'include_messages':'false'})
+    assert visible.status_code==200 and visible.json()['title']=='Synthetic legacy title'
+    with sp.db() as c:
+        payload=json.loads(c.execute('SELECT payload FROM records WHERE id=?',(saved['id'],)).fetchone()[0])
+        assert payload['title']=='Private conversation' and payload['tags']==''
+        assert payload['private_metadata'].startswith('private1.')
 
 def test_private_folder_drafts_are_encrypted_and_require_unlocked_key(api):
     assert api.put(P+'/preferences',json={'draft_recovery':True}).status_code==200

@@ -333,7 +333,17 @@ def audit(c,action,module,ident=''):
     c.execute('INSERT INTO audit(action,module,record_id,at) VALUES (?,?,?,?)',(action,module,ident,now()))
     c.execute('DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT 1000)')
 
-def unpack(row): return {'id':row['id'],**json.loads(row['payload']),'created':row['created'],'updated':row['updated']}
+def unpack(row,c=None,allow_locked_private=False):
+    payload=json.loads(row['payload'])
+    if 'private_metadata' in payload:
+        if c is None:raise HTTPException(423,'Unlock this folder before accessing private conversation metadata.')
+        from backend.chat_workspace import reveal_private_record_metadata
+        try:payload=reveal_private_record_metadata(c,row['id'],payload)
+        except HTTPException as exc:
+            if exc.status_code!=423 or not allow_locked_private:raise
+            envelope=payload.pop('private_metadata')
+            payload['private_metadata_envelope']=envelope
+    return {'id':row['id'],**payload,'created':row['created'],'updated':row['updated']}
 
 def preferences(c):
     row=c.execute('SELECT payload FROM settings WHERE id=1').fetchone()
@@ -345,11 +355,15 @@ def write_preferences(c,p):
 def get_record(c,ident):
     row=c.execute('SELECT * FROM records WHERE id=?',(ident,)).fetchone()
     if not row: raise HTTPException(404,'Record not found.')
-    return unpack(row)
+    return unpack(row,c)
 
 def search_records(c,modules,query='',limit=100,active_only=False,kind=''):
     marks=','.join('?' for _ in modules)
-    rows=[unpack(r) for r in c.execute(f'SELECT * FROM records WHERE module IN ({marks}) ORDER BY updated DESC',tuple(modules))]
+    rows=[]
+    for row in c.execute(f'SELECT * FROM records WHERE module IN ({marks}) ORDER BY updated DESC',tuple(modules)):
+        try:rows.append(unpack(row,c))
+        except HTTPException as exc:
+            if exc.status_code!=423:raise
     rows=[r for r in rows if not (r['kind']=='conversation' and r['status']=='archived')]
     if kind: rows=[r for r in rows if r['kind']==kind]
     if active_only: rows=[r for r in rows if r['status']=='active' and r['kind']!='conversation']
@@ -738,7 +752,9 @@ def export_backup(p:Password,request:Request):
             except ValueError:raise HTTPException(409,'An attachment failed decryption; repair or remove it before backup.')
             if len(blob)!=row['size'] or hashlib.sha256(blob).hexdigest()!=row['sha256']:raise HTTPException(409,'An attachment failed integrity validation; repair or remove it before backup.')
             attachments.append({'id':row['id'],'record_id':row['record_id'],'filename':row['filename'],'media_type':row['media_type'],'size':row['size'],'sha256':row['sha256'],'content':base64.b64encode(blob).decode('ascii')})
-        payload={'version':3,'records':[unpack(r) for r in c.execute('SELECT * FROM records')],'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments}
+        records=[unpack(r,c,allow_locked_private=True) for r in c.execute('SELECT * FROM records')]
+        for record in records:record.pop('private_metadata_envelope',None)
+        payload={'version':3,'records':records,'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments}
         raw=json.dumps(payload,ensure_ascii=False).encode()
         if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
         envelope=encrypt(raw,p.password);audit(c,'exported','backup')
@@ -768,7 +784,7 @@ def restore_backup(p:Restore,request:Request):
     try:
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
-            existing={r['id']:unpack(r) for r in c.execute('SELECT * FROM records')}
+            existing={r['id']:unpack(r,c,allow_locked_private=True) for r in c.execute('SELECT * FROM records')}
             conflicts=[ident for ident,r in validated if ident in existing and any(existing[ident][k]!=v for k,v in r.model_dump().items())]
             additions=[(ident,r) for ident,r in validated if ident not in existing]
             if conflicts:raise HTTPException(409,'Backup conflicts with existing records; no records changed.')
