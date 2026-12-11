@@ -107,6 +107,30 @@ def test_local_model_comparison_rejects_duplicate_or_uninstalled_models(monkeypa
     embedding=client.post('/api/chat/compare',json={'models':['qwen2.5:3b','nomic-embed-text:latest'],'messages':[{'role':'user','content':'x'}]})
     assert embedding.status_code==409 and 'not installed locally' in embedding.json()['detail']
 
+def test_local_model_comparison_rejects_aliases_of_the_same_installed_model(monkeypatch):
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'llama3.2:latest','capabilities':['completion']},{'name':'qwen2.5:3b','capabilities':['completion']}]}
+        calls.append(kwargs['json']['model'])
+        return {'message':{'content':'unexpected model call'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['llama3.2','llama3.2:latest'],'messages':[{'role':'user','content':'Compare these models.'}]})
+    assert response.status_code==422
+    assert 'aliases resolve to the same model' in response.json()['detail']
+    assert calls==[]
+
+def test_local_model_comparison_resolves_unqualified_alias_to_installed_tag(monkeypatch):
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'llama3.2:latest','capabilities':['completion']},{'name':'qwen2.5:3b','capabilities':['completion']}]}
+        calls.append(kwargs['json']['model'])
+        return {'message':{'content':'synthetic reply'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['llama3.2','qwen2.5:3b'],'messages':[{'role':'user','content':'Compare these models.'}]})
+    assert response.status_code==200,response.text
+    assert calls==['llama3.2:latest','qwen2.5:3b']
+    assert [item['model'] for item in response.json()['results']]==calls
+
 def test_local_model_comparison_reports_per_model_failure(monkeypatch):
     async def fake(method,path,**kwargs):
         if path=='/api/tags':return {'models':[{'name':'good:latest'},{'name':'bad:latest'}]}

@@ -304,9 +304,12 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
     models=[]
     for candidate in request.models:
         model=ai_setup.valid_model(candidate.strip())
-        if not any(eligible and (model==name or model+':latest'==name) for name,eligible in installed.items()):
+        resolved=model if installed.get(model,False) else model+':latest' if ':' not in model and installed.get(model+':latest',False) else ''
+        if not resolved:
             raise HTTPException(409,f'Model is not installed locally: {model}')
-        models.append(model)
+        if resolved.casefold() in {selected.casefold() for selected in models}:
+            raise HTTPException(422,'Choose distinct installed models; aliases resolve to the same model.')
+        models.append(resolved)
     messages=[m.model_dump() for m in request.messages]
     query=messages[-1]['content']
     scope=chat_workspace.scoped_context(request.workspace_chat_id,request.use_local_context,request.workspace_folder_id,query) if request.workspace_chat_id or request.workspace_folder_id else None

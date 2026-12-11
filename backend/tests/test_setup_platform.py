@@ -64,6 +64,24 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
     assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
 
+def test_managed_attachment_upload_removes_partial_file_after_write_failure(c,monkeypatch):
+    real_fdopen=s.os.fdopen
+    def fail_after_partial_write(fd,mode):
+        output=real_fdopen(fd,mode)
+        class FailingWriter:
+            def __enter__(self):return self
+            def write(self,data):
+                output.write(data[:8]);output.flush()
+                raise OSError('synthetic disk full')
+            def __exit__(self,*args):output.close()
+        return FailingWriter()
+    monkeypatch.setattr(s.os,'fdopen',fail_after_partial_write)
+    with pytest.raises(OSError,match='synthetic disk full'):
+        c.post('/api/setup/files',files={'file':('partial.txt',b'failure cleanup payload','text/plain')})
+    assert not list((s.ROOT/'attachments').glob('*'))
+    with s.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==0
+
 def make_attachment_legacy(c,payload=b'legacy attachment bytes'):
     uploaded=c.post('/api/setup/files',files={'file':('legacy.txt',payload,'text/plain')})
     assert uploaded.status_code==201,uploaded.text

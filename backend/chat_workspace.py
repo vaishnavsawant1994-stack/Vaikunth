@@ -177,7 +177,7 @@ class FolderBundleItem(Strict):
 class FolderTreeImport(Strict):
     version: Literal[3]=3
     folders: list[FolderBundleItem]=Field(min_length=1,max_length=1000)
-    chats: list[ImportChat]=Field(min_length=1,max_length=50)
+    chats: list[ImportChat]=Field(default_factory=list,max_length=50)
     attachments: list[ChatArchiveAttachment]=Field(default_factory=list,max_length=25)
     @field_validator('chats')
     @classmethod
@@ -2233,12 +2233,20 @@ def import_batch(p:BatchImport,request:Request):
 
 @router.post('/export')
 def export_chats(p:BatchExport,request:Request):
+    return export_chats_data(p,request)
+
+def export_chats_data(p:BatchExport,request:Request,*,allow_private=False):
     voice.guard(request)
     try:
         ids=[str(uuid.UUID(x)) for x in p.chat_ids]
     except ValueError:raise HTTPException(422,'Invalid conversation ID.')
     with store() as c:
-        chats=[conversation(c,ident) for ident in ids]
+        chats=[]
+        for ident in ids:
+            chat=conversation(c,ident)
+            if folder_is_key_protected(c,chat['meta']['folder']) and not allow_private:
+                raise HTTPException(403,'Private-folder conversations must be exported in a password-encrypted Chat archive.')
+            chats.append(chat)
     if p.format=='pdf':
         from reportlab.lib import colors
         from reportlab.lib.enums import TA_LEFT
@@ -2301,6 +2309,9 @@ def export_chats(p:BatchExport,request:Request):
 
 @router.post('/export/scope')
 def export_chat_scope(p:ScopeExport,request:Request):
+    return export_chat_scope_data(p,request)
+
+def export_chat_scope_data(p:ScopeExport,request:Request,*,allow_private=False):
     """Export a bounded folder tree or the chats linked to a project/task."""
     voice.guard(request)
     folder_bundle=None
@@ -2308,25 +2319,38 @@ def export_chat_scope(p:ScopeExport,request:Request):
         try: root=str(uuid.UUID(p.scope_id))
         except ValueError: raise HTTPException(422,'Invalid folder ID.')
         with store() as c:
-            folder(c,root)
-            folders={row['id']:folder(c,row['id']) for row in c.execute('SELECT id,payload FROM chat_folders')}
+            folder_rows=c.execute('SELECT id,payload FROM chat_folders').fetchall()
+            raw_folders={row['id']:json.loads(row['payload']) for row in folder_rows}
+            if root not in raw_folders:raise HTTPException(404,'Folder not found.')
+            parent_by_id={ident:payload.get('parent','') for ident,payload in raw_folders.items()}
             children_by_parent={}
-            for ident,item in folders.items():
-                children_by_parent.setdefault(item.parent,[]).append(ident)
+            for ident,parent in parent_by_id.items():children_by_parent.setdefault(parent,[]).append(ident)
             included={root};pending=[root]
             while pending:
                 parent=pending.pop()
                 children=[ident for ident in children_by_parent.get(parent,[]) if ident not in included]
                 included.update(children);pending.extend(children)
+            for ident in included:
+                protected_id=protected_folder_ancestor(c,ident)
+                if protected_id and chat_private.cached_unlocked_key(protected_id) is None:
+                    raise HTTPException(423,'Unlock every private folder inside this export scope before exporting it.')
+            if not allow_private and any(folder_is_key_protected(c,ident) for ident in included):
+                raise HTTPException(403,'Private folder trees must be exported in a password-encrypted Chat archive.')
+            folders={ident:folder(c,ident) for ident in included}
             depths={}
             for ident in included:
                 depth=0;current=ident;seen=set()
                 while current and current in included and current not in seen:
-                    seen.add(current);depth+=1;current=folders[current].parent
+                    seen.add(current);depth+=1;current=parent_by_id[current]
                 depths[ident]=depth
             folder_bundle=[{'id':ident,'folder':folders[ident].model_copy(update={'parent':''}) .model_dump(mode='json') if ident==root else folders[ident].model_dump(mode='json')} for ident in sorted(included,key=lambda value:(depths[value],value))]
             rows=c.execute("SELECT r.id,r.updated,cm.payload FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' ORDER BY r.updated DESC,r.id").fetchall()
-            ids=[row['id'] for row in rows if (meta(c,row['id']).folder in included)]
+            ids=[]
+            for row in rows:
+                public_meta=json.loads(row['payload']);folder_id=public_meta.get('folder','')
+                protected_id=protected_folder_ancestor(c,folder_id) if folder_id else ''
+                if protected_id and chat_private.cached_unlocked_key(protected_id) is None:continue
+                if meta(c,row['id']).folder in included:ids.append(row['id'])
     else:
         try: scope_id=str(uuid.UUID(p.scope_id))
         except ValueError: raise HTTPException(422,'Invalid workspace record ID.')
@@ -2336,12 +2360,20 @@ def export_chat_scope(p:ScopeExport,request:Request):
             if linked['module']!='workspace' or linked['kind']!=expected:
                 raise HTTPException(404,f'{expected.title()} not found.')
             rows=c.execute("SELECT r.id,cm.payload FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' ORDER BY r.updated DESC,r.id").fetchall()
-            ids=[row['id'] for row in rows if getattr(meta(c,row['id']),p.scope)==scope_id]
+            ids=[]
+            for row in rows:
+                public_meta=json.loads(row['payload']);folder_id=public_meta.get('folder','')
+                protected_id=protected_folder_ancestor(c,folder_id) if folder_id else ''
+                if protected_id and chat_private.cached_unlocked_key(protected_id) is None:continue
+                if getattr(meta(c,row['id']),p.scope)==scope_id:ids.append(row['id'])
+    if not ids and folder_bundle is not None and p.format=='json':
+        raw=json.dumps({'version':3,'folders':folder_bundle,'chats':[]},ensure_ascii=False,indent=2).encode('utf-8')
+        return Response(raw,media_type='application/json',headers={'Content-Disposition':'attachment; filename="vaikunth-chats.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
     if not ids:
         raise HTTPException(404,'No conversations match this export scope.')
     if len(ids)>50:
         raise HTTPException(413,'Scoped export is limited to 50 conversations; select a smaller folder or scope.')
-    response=export_chats(BatchExport(chat_ids=ids,format=p.format),request)
+    response=export_chats_data(BatchExport(chat_ids=ids,format=p.format),request,allow_private=allow_private)
     if folder_bundle is not None and p.format=='json':
         payload=json.loads(response.body);payload['version']=3;payload['folders']=folder_bundle
         raw=json.dumps(payload,ensure_ascii=False,indent=2).encode('utf-8')
@@ -2354,7 +2386,7 @@ def export_encrypted_chat_scope(p:EncryptedScopeExport,request:Request):
     """Create a password-encrypted JSON archive for one bounded local scope."""
     voice.guard(request)
     from backend import setup_platform as sp
-    exported=export_chat_scope(ScopeExport(scope=p.scope,scope_id=p.scope_id,format='json'),request)
+    exported=export_chat_scope_data(ScopeExport(scope=p.scope,scope_id=p.scope_id,format='json'),request,allow_private=True)
     if not isinstance(exported,Response) or len(exported.body)>sp.MAX_BACKUP:
         raise HTTPException(413,'Encrypted Chat archive exceeds the 8 MB plaintext limit.')
     try:
@@ -2368,7 +2400,7 @@ def export_encrypted_chat_batch(p:EncryptedBatchExport,request:Request):
     """Create a password-encrypted archive for selected saved conversations."""
     voice.guard(request)
     from backend import setup_platform as sp
-    exported=export_chats(BatchExport(chat_ids=p.chat_ids,format='json'),request)
+    exported=export_chats_data(BatchExport(chat_ids=p.chat_ids,format='json'),request,allow_private=True)
     if not isinstance(exported,Response) or len(exported.body)>sp.MAX_BACKUP:
         raise HTTPException(413,'Encrypted Chat archive exceeds the 8 MB plaintext limit.')
     try:
@@ -2380,7 +2412,7 @@ def export_encrypted_chat_batch(p:EncryptedBatchExport,request:Request):
 def encrypted_chat_archive_response(payload:dict,password:str):
     from backend import setup_platform as sp
     count=len(payload.get('chats',[]))
-    if count<1 or count>50:raise HTTPException(413,'Encrypted Chat archive must contain 1 to 50 conversations.')
+    if count>50 or (count<1 and not payload.get('folders')):raise HTTPException(413,'Encrypted Chat archive must contain 1 to 50 conversations, or a folder tree with no conversations.')
     linked_ids=list(dict.fromkeys(ident for chat in payload.get('chats',[]) for ident in chat.get('meta',{}).get('linked_files',[])))
     attachments=[]
     if linked_ids:
@@ -2553,6 +2585,8 @@ def export_message(ident:str,message_id:str,p:MessageExport,request:Request):
         item=conversation(c,ident,include_messages=False)
         record=sp.get_record(c,ident)
         if record['module']!='memory' or record['kind']!='conversation':raise HTTPException(404,'Conversation not found.')
+        if folder_is_key_protected(c,item['meta']['folder']):
+            raise HTTPException(403,'Messages from private folders can only be exported through a password-encrypted Chat archive.')
         row=c.execute('SELECT message_id,created,role,content,parent_id,provider,model FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,message_id)).fetchone()
         title=record['title']
         if row:row=dict(row);row['content']=reveal_chat_content(c,item['meta']['folder'],message_id,row['content'])

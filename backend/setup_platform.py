@@ -564,8 +564,8 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
     try:
         stored=attachment_crypto.encrypt(ident,data)
         fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        with os.fdopen(fd,'wb') as out:out.write(stored)
         created=True
+        with os.fdopen(fd,'wb') as out:out.write(stored)
         text_exts={'.txt','.md','.json','.csv','.py','.ts','.tsx','.js','.jsx','.rs','.css','.xml'}
         extracted=data.decode('utf-8-sig')[:MAX_ATTACHMENT_EXTRACTED] if ext in text_exts else extract_office_text(ext,data) if ext in ('.docx','.xlsx','.pptx') else extract_image_text(data) if ext in ('.png','.jpg','.jpeg','.webp','.gif') else extract_pdf_text(data) if ext=='.pdf' else ''
         record_content=extracted.strip() or f'Local attachment · {media} · {len(data)} bytes · SHA-256 {digest}'

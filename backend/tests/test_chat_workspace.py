@@ -161,6 +161,64 @@ def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(a
     invalid=api.post(P+'/export/scope',json={'scope':'folder','scope_id':str(uuid.uuid4()),'format':'json'})
     assert invalid.status_code==404
 
+def test_empty_folder_tree_can_be_exported_and_restored(api):
+    empty=folder(api,'Empty export root');child=folder(api,'Empty nested folder',empty['id'])
+    plain=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'json'})
+    assert plain.status_code==200,plain.text
+    bundle=plain.json()
+    assert bundle['version']==3 and bundle['chats']==[] and len(bundle['folders'])==2
+    preview=api.post(P+'/import/folder-tree/preview',json=bundle)
+    assert preview.status_code==200 and preview.json()['chat_count']==0 and preview.json()['folder_count']==2
+    imported=api.post(P+'/import/folder-tree',json=bundle)
+    assert imported.status_code==201 and imported.json()['imported']==0 and imported.json()['folders_imported']==2
+    password='synthetic empty folder export passphrase'
+    encrypted=api.post(P+'/export/scope/encrypted',json={'scope':'folder','scope_id':empty['id'],'password':password})
+    assert encrypted.status_code==200,encrypted.text
+    archive=sp.decrypt_chat_archive(encrypted.json()['envelope'],password)
+    assert archive['chats']==[] and len(archive['folders'])==2
+    encrypted_preview=api.post(P+'/import/encrypted/preview',json={'envelope':encrypted.json()['envelope'],'password':password})
+    assert encrypted_preview.status_code==200 and encrypted_preview.json()['chat_count']==0
+
+def test_private_chat_export_requires_password_archive(api):
+    private=api.post(P+'/folders',json={'name':'Synthetic export privacy folder'})
+    assert private.status_code==201,private.text
+    folder_id=private.json()['id'];password='synthetic private chat export password'
+    assert api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic private folder export key'}).status_code==200
+    empty_plain_scope=api.post(P+'/export/scope',json={'scope':'folder','scope_id':folder_id,'format':'json'})
+    assert empty_plain_scope.status_code==403
+    chat=create(api,'Synthetic private export conversation',{'folder':folder_id})
+    plain_batch=api.post(P+'/export',json={'chat_ids':[chat['id']],'format':'json'})
+    assert plain_batch.status_code==403
+    plain_scope=api.post(P+'/export/scope',json={'scope':'folder','scope_id':folder_id,'format':'json'})
+    assert plain_scope.status_code==403
+    plain_message=api.post(P+f"/chats/{chat['id']}/messages/{chat['messages'][0]['id']}/export",json={'format':'txt'})
+    assert plain_message.status_code==403
+    encrypted_batch=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':password})
+    assert encrypted_batch.status_code==200,encrypted_batch.text
+    restored_payload=sp.decrypt_chat_archive(encrypted_batch.json()['envelope'],password)
+    assert restored_payload['chats'][0]['title']=='Synthetic private export conversation'
+    encrypted_scope=api.post(P+'/export/scope/encrypted',json={'scope':'folder','scope_id':folder_id,'password':password})
+    assert encrypted_scope.status_code==200,encrypted_scope.text
+    scoped_payload=sp.decrypt_chat_archive(encrypted_scope.json()['envelope'],password)
+    assert [item['title'] for item in scoped_payload['chats']]==['Synthetic private export conversation']
+
+def test_unrelated_locked_private_chat_does_not_block_scoped_exports(api):
+    ordinary=folder(api,'Synthetic ordinary export folder')
+    project=link(api,'project','Synthetic export project')
+    visible=create(api,'Synthetic ordinary project chat',{'folder':ordinary['id'],'project':project})
+    private=api.post(P+'/folders',json={'name':'Synthetic unrelated locked folder'})
+    assert private.status_code==201,private.text
+    private_id=private.json()['id']
+    assert api.put(P+f'/folders/{private_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic unrelated private key'}).status_code==200
+    create(api,'Synthetic unrelated locked chat',{'folder':private_id})
+    assert api.post(P+f'/folders/{private_id}/lock').status_code==200
+    project_export=api.post(P+'/export/scope',json={'scope':'project','scope_id':project,'format':'json'})
+    assert project_export.status_code==200,project_export.text
+    assert [item['title'] for item in project_export.json()['chats']]==['Synthetic ordinary project chat']
+    folder_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':ordinary['id'],'format':'json'})
+    assert folder_export.status_code==200,folder_export.text
+    assert [item['title'] for item in folder_export.json()['chats']]==['Synthetic ordinary project chat']
+
 def test_encrypted_scoped_archive_preview_and_confirmed_folder_restore(api):
     root=folder(api,'Encrypted archive root');child=folder(api,'Encrypted archive child',root['id'])
     create(api,'Encrypted scoped chat',{'folder':child['id']})
@@ -1329,7 +1387,7 @@ def test_key_protected_folder_encrypts_canonical_messages_and_versions(api):
     bookmarked=api.get(P+'/library',params={'view':'bookmarked'}).json()['chats']
     assert next(chat for chat in bookmarked if chat['id']==chat_id)['bookmarked_messages'][0]['excerpt']==marker
     exported=api.post(P+f'/chats/{chat_id}/messages/{message_id}/export',json={'format':'txt'})
-    assert exported.status_code==200 and marker in exported.text
+    assert exported.status_code==403
     with chat_workspace.store() as c:
         version_payload=c.execute('SELECT payload FROM chat_versions WHERE chat_id=?',(chat_id,)).fetchone()['payload']
         raw=c.execute('SELECT content FROM chat_messages WHERE chat_id=? AND message_id=?',(chat_id,message_id)).fetchone()['content']

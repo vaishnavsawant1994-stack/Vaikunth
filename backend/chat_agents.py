@@ -28,10 +28,9 @@ class PlanRequest(Strict):
     @classmethod
     def valid_request_id(cls, value):
         try:
-            uuid.UUID(value)
+            return str(uuid.UUID(value))
         except ValueError as exc:
             raise ValueError('Agent request ID must be a UUID.') from exc
-        return value
 
 
 class ProposedTask(Strict):
@@ -54,10 +53,21 @@ class AgentPlan(Strict):
     summary: str = Field(min_length=1, max_length=2000)
     tasks: list[ProposedTask] = Field(min_length=1, max_length=5)
 
+    @field_validator('summary')
+    @classmethod
+    def nonblank_summary(cls, value):
+        value=value.strip()
+        if not value:
+            raise ValueError('Agent plan summary cannot be blank.')
+        return value
+
     @model_validator(mode='after')
     def local_tasks_only(self):
         if any(not safe_task(task) for task in self.tasks):
             raise ValueError('Agent task proposals must stay within local planning and cannot request external access or execution.')
+        normalized={(task.title.casefold(),task.description.casefold()) for task in self.tasks}
+        if len(normalized)!=len(self.tasks):
+            raise ValueError('Agent task proposals cannot contain duplicate tasks.')
         return self
 
 

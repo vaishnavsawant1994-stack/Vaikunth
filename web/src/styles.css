@@ -41,3 +41,4 @@
 
 /* Keep bounded history navigation available when a chat opens at its latest page. */
 .history-controls{position:sticky;top:0;z-index:2;background:#0b1019;flex-wrap:wrap;}
+.chat-context-sources{display:flex;flex-wrap:wrap;gap:6px;width:100%;padding:2px 0 6px}.chat-context-sources button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-context-sources button:focus-visible{outline:2px solid var(--accent,#38bdf8);outline-offset:2px}

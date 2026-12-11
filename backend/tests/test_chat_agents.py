@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from backend import chat_workspace as cw, main, setup_platform as sp
+from backend import chat_agents, chat_workspace as cw, main, setup_platform as sp
 
 P = '/api/chat-workspace'
 
@@ -107,6 +107,25 @@ def test_agent_planner_rejects_external_execution_suggestions(api, monkeypatch):
     assert api.get(P + f"/chats/{chat['id']}/agent-runs").json()['runs'] == []
     with sp.db() as c:
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
+
+
+def test_agent_plan_rejects_duplicate_tasks_and_canonicalizes_request_id(api, monkeypatch):
+    request_id=str(uuid.uuid4())
+    parsed=chat_agents.PlanRequest(revision='synthetic-revision',request_id=request_id.upper())
+    assert parsed.request_id==request_id
+    fake_local_planner(monkeypatch,[{
+        'summary':'  Review the synthetic benchmark.  ',
+        'tasks':[
+            {'title':'Review synthetic benchmark','description':'Compare the synthetic benchmark measurements.'},
+            {'title':'Review synthetic benchmark','description':'Compare the synthetic benchmark measurements.'},
+        ],
+    }])
+    chat=saved(api)
+    response=plan(api,chat,request_id)
+    assert response.status_code==502
+    assert api.get(P+f"/chats/{chat['id']}/agent-runs").json()['runs']==[]
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==0
 
 
 def test_agent_plan_rejects_stale_revision_and_cancel_blocks_unapproved_steps(api, monkeypatch):
