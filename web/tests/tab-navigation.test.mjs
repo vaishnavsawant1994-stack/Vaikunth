@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {workspaceTabIndex} from '../src/tab-navigation.ts';
+
+test('conversation tab arrows wrap and Home/End select boundaries',()=>{
+  assert.equal(workspaceTabIndex(0,3,'ArrowLeft'),2);
+  assert.equal(workspaceTabIndex(2,3,'ArrowRight'),0);
+  assert.equal(workspaceTabIndex(1,3,'ArrowRight'),2);
+  assert.equal(workspaceTabIndex(2,3,'ArrowLeft'),1);
+  assert.equal(workspaceTabIndex(2,3,'Home'),0);
+  assert.equal(workspaceTabIndex(0,3,'End'),2);
+});
+
+test('conversation tab navigation handles empty and invalid counts',()=>{
+  assert.equal(workspaceTabIndex(0,0,'ArrowRight'),-1);
+  assert.equal(workspaceTabIndex(0,-1,'Home'),-1);
+  assert.equal(workspaceTabIndex(0,2.5,'End'),-1);
+});
