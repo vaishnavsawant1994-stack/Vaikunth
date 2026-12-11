@@ -185,6 +185,21 @@ def test_empty_folder_tree_can_be_exported_and_restored(api):
     encrypted_preview=api.post(P+'/import/encrypted/preview',json={'envelope':encrypted.json()['envelope'],'password':password})
     assert encrypted_preview.status_code==200 and encrypted_preview.json()['chat_count']==0
 
+def test_protected_empty_folder_encrypted_archive_v4_remains_importable(api):
+    protected=folder(api,'Synthetic protected empty archive folder')
+    assert api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic protected empty folder key'}).status_code==200
+    password='synthetic protected empty archive password'
+    exported=api.post(P+'/export/scope/encrypted',json={'scope':'folder','scope_id':protected['id'],'password':password})
+    assert exported.status_code==200,exported.text
+    envelope=exported.json()['envelope'];archive=sp.decrypt_chat_archive(envelope,password)
+    assert archive['version']==4 and archive['chats']==[] and archive['protected_folders']==[protected['id']],archive
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':envelope,'password':password})
+    assert preview.status_code==200 and preview.json()['chat_count']==0 and preview.json()['requires_destination_folder_passphrase']
+    imported=api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password,'folder_passphrase':'synthetic new empty folder passphrase','confirm':True})
+    assert imported.status_code==201 and imported.json()['folders_imported']==1 and imported.json()['protected_folders_imported']==1
+    copies=[item for item in api.get(P+'/library').json()['folders'] if item['name']=='Synthetic protected empty archive folder']
+    assert len(copies)==2 and len({item['id'] for item in copies})==2
+
 def test_private_chat_export_requires_password_archive(api):
     private=api.post(P+'/folders',json={'name':'Synthetic export privacy folder'})
     assert private.status_code==201,private.text
@@ -316,6 +331,74 @@ def test_encrypted_selected_chat_archive_includes_attachments_and_restores_as_co
     assert row['encrypted']==1 and stored.startswith(b'VAF1') and b'selected archive attachment payload' not in stored
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'selected archive attachment payload'
     assert api.post(P+'/export/encrypted',json={'chat_ids':[chat['id'],chat['id']],'password':password}).status_code==422
+
+def test_v4_encrypted_archive_rekeys_private_attachments_after_id_remap(api,monkeypatch):
+    root=folder(api,'Synthetic private archive folder')
+    assert api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':'source private folder passphrase'}).status_code==200
+    chat=create(api,'Synthetic protected archive chat',{'folder':root['id']})
+    content=b'protected synthetic archive payload'
+    uploaded=api.post('/api/setup/chat-private/chats/'+chat['id']+'/files',files={'file':('private-archive.txt',content,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    archive_password='synthetic archive transport password';destination_passphrase='separate destination folder passphrase'
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':archive_password})
+    assert exported.status_code==200,exported.text
+    envelope=exported.json()['envelope'];decoded=sp.decrypt_chat_archive(envelope,archive_password)
+    assert decoded['version']==4 and decoded['private_attachments'][0]['filename']=='private-archive.txt'
+    assert base64.b64decode(decoded['private_attachments'][0]['content'])==content
+    assert content.decode() not in envelope and 'private-archive.txt' not in envelope
+    source_key=chat_workspace.chat_private.cached_unlocked_key(root['id'])
+    assert source_key and base64.b64encode(source_key).decode() not in json.dumps(decoded)
+    assert 'folder_keys' not in decoded and 'private_folder_key' not in decoded
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':envelope,'password':archive_password})
+    assert preview.status_code==200,preview.text
+    assert preview.json()['private_attachment_count']==1 and preview.json()['requires_destination_folder_passphrase']
+    assert api.post(P+'/import/encrypted',json={'envelope':envelope,'password':archive_password,'confirm':True}).status_code==422
+    for change in (
+        lambda item:item.update(source_chat_id=str(uuid.uuid4())),
+        lambda item:item.update(source_folder_id=str(uuid.uuid4())),
+        lambda item:item.update(content=base64.b64encode(b'altered private bytes').decode()),
+    ):
+        tampered=json.loads(json.dumps(decoded));change(tampered['private_attachments'][0])
+        bad=sp.encrypt_chat_archive(json.dumps(tampered,separators=(',',':')).encode(),archive_password)
+        assert api.post(P+'/import/encrypted/preview',json={'envelope':bad,'password':archive_password}).status_code==422
+
+    created_destination_ids=[]
+    original_create=chat_workspace.chat_private.create_key_envelope
+    original_seal=chat_workspace.chat_private.seal_attachment
+    with monkeypatch.context() as patch:
+        def capture_key(folder_id,**kwargs):
+            result=original_create(folder_id,**kwargs);created_destination_ids.append(folder_id);return result
+        def fail_sealing(*args,**kwargs):raise RuntimeError('synthetic private archive write interruption')
+        patch.setattr(chat_workspace.chat_private,'create_key_envelope',capture_key)
+        patch.setattr(chat_workspace.chat_private,'seal_attachment',fail_sealing)
+        with pytest.raises(RuntimeError,match='synthetic private archive write interruption'):
+            api.post(P+'/import/encrypted',json={'envelope':envelope,'password':archive_password,'folder_passphrase':destination_passphrase,'confirm':True})
+    assert created_destination_ids and chat_workspace.chat_private.cached_unlocked_key(created_destination_ids[0]) is None
+    with sp.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM private_attachments').fetchone()[0]==1
+        assert db.execute('SELECT COUNT(*) FROM chat_folder_keys').fetchone()[0]==1
+
+    restored=api.post(P+'/import/encrypted',json={'envelope':envelope,'password':archive_password,'folder_passphrase':destination_passphrase,'confirm':True})
+    assert restored.status_code==201,restored.text
+    assert restored.json()['private_attachments_imported']==1 and restored.json()['protected_folders_imported']==1
+    restored_chat=api.get(P+'/chats/'+restored.json()['chats'][0]['id']).json()
+    assert restored_chat['id']!=chat['id'] and restored_chat['meta']['folder']!=root['id']
+    destination_folder=restored_chat['meta']['folder']
+    status=api.get(P+f'/folders/{destination_folder}/key-protection').json()
+    assert status['key_protection_configured'] and 'passphrase' in status['methods']
+    if os.name=='nt':assert 'dpapi' in status['methods']
+    files=api.get('/api/setup/chat-private/chats/'+restored_chat['id']+'/files')
+    assert files.status_code==200 and files.json()['files'][0]['filename']=='private-archive.txt'
+    restored_file=files.json()['files'][0]
+    row_id=restored_file['id']
+    with sp.db() as db:row=db.execute('SELECT folder_id,storage_name,metadata FROM private_attachments WHERE id=?',(row_id,)).fetchone()
+    stored=sp.attachment_path(row['storage_name']).read_bytes()
+    assert row['folder_id']==destination_folder and content not in stored and b'private-archive.txt' not in row['metadata'].encode()
+    assert api.get('/api/setup/chat-private/files/'+row_id+'/download').content==content
+    assert api.post(P+f'/folders/{destination_folder}/lock').status_code==200
+    unlocked=api.post(P+f'/folders/{destination_folder}/unlock',json={'method':'passphrase','passphrase':destination_passphrase})
+    assert unlocked.status_code==200,unlocked.text
+    assert api.get('/api/setup/chat-private/chats/'+restored_chat['id']+'/files').status_code==200
 
 def test_scoped_export_selects_project_and_task_conversations(api):
     project=link(api,'project','Export project');task=link(api,'task','Export task')

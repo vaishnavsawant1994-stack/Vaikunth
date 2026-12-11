@@ -5,6 +5,7 @@ import binascii
 import bisect
 import hashlib
 import html
+import hmac
 import io
 import math
 import os
@@ -191,6 +192,37 @@ class FolderTreeImport(Strict):
         if sum(item.size for item in v)>30_000_000:raise ValueError('Encrypted Chat archive attachment data exceeds the 30 MB limit.')
         return v
 
+class PrivateChatArchiveAttachment(Strict):
+    id:str=Field(min_length=1,max_length=64)
+    source_chat_id:str=Field(min_length=1,max_length=64)
+    source_folder_id:str=Field(min_length=1,max_length=64)
+    filename:str=Field(min_length=1,max_length=240)
+    media_type:str=Field(min_length=1,max_length=128)
+    size:int=Field(gt=0,le=25_000_000)
+    sha256:str=Field(pattern='^[a-f0-9]{64}$')
+    content:str=Field(min_length=4,max_length=34_000_000)
+
+class EncryptedArchiveV4Chat(ImportChat):
+    source_chat_id:str=Field(min_length=1,max_length=64)
+
+class EncryptedArchiveV4(Strict):
+    version:Literal[4]=4
+    folders:list[FolderBundleItem]=Field(default_factory=list,max_length=1000)
+    protected_folders:list[str]=Field(default_factory=list,max_length=1000)
+    chats:list[EncryptedArchiveV4Chat]=Field(default_factory=list,max_length=50)
+    attachments:list[ChatArchiveAttachment]=Field(default_factory=list,max_length=25)
+    private_attachments:list[PrivateChatArchiveAttachment]=Field(default_factory=list,max_length=25)
+    @field_validator('attachments')
+    @classmethod
+    def bounded_attachments(cls,v):
+        if sum(item.size for item in v)>30_000_000:raise ValueError('Encrypted Chat archive attachment data exceeds the 30 MB limit.')
+        return v
+    @field_validator('private_attachments')
+    @classmethod
+    def bounded_private_attachments(cls,v):
+        if sum(item.size for item in v)>30_000_000:raise ValueError('Encrypted Chat archive protected attachment data exceeds the 30 MB limit.')
+        return v
+
 class BatchExport(Strict):
     chat_ids: list[str]=Field(min_length=1,max_length=50)
     format: Literal['json','md','txt','pdf']='json'
@@ -222,6 +254,7 @@ class EncryptedBatchExport(Strict):
 class EncryptedChatImport(Strict):
     envelope: str=Field(min_length=20,max_length=66_000_000)
     password: str=Field(min_length=12,max_length=256)
+    folder_passphrase: str|None=Field(None,min_length=12,max_length=256)
     confirm: bool=False
 
 class MessageExport(Strict):
@@ -2381,6 +2414,9 @@ def export_chat_scope_data(p:ScopeExport,request:Request,*,allow_private=False):
                 protected_id=protected_folder_ancestor(c,folder_id) if folder_id else ''
                 if protected_id and chat_private.cached_unlocked_key(protected_id) is None:continue
                 if getattr(meta(c,row['id']),p.scope)==scope_id:ids.append(row['id'])
+    if not ids and folder_bundle is not None and allow_private and p.format=='json':
+        raw=json.dumps({'version':3,'folders':folder_bundle,'chats':[],'_source_chat_ids':[]},ensure_ascii=False,indent=2).encode('utf-8')
+        return Response(raw,media_type='application/json',headers={'Content-Disposition':'attachment; filename="vaikunth-chats.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
     if not ids and folder_bundle is not None:
         if p.format=='json':
             raw=json.dumps({'version':3,'folders':folder_bundle,'chats':[]},ensure_ascii=False,indent=2).encode('utf-8')
@@ -2428,8 +2464,10 @@ def export_chat_scope_data(p:ScopeExport,request:Request,*,allow_private=False):
     if len(ids)>50:
         raise HTTPException(413,'Scoped export is limited to 50 conversations; select a smaller folder or scope.')
     response=export_chats_data(BatchExport(chat_ids=ids,format=p.format),request,allow_private=allow_private)
-    if folder_bundle is not None and p.format=='json':
-        payload=json.loads(response.body);payload['version']=3;payload['folders']=folder_bundle
+    if p.format=='json' and (folder_bundle is not None or allow_private):
+        payload=json.loads(response.body)
+        if folder_bundle is not None:payload['version']=3;payload['folders']=folder_bundle
+        if allow_private:payload['_source_chat_ids']=ids
         raw=json.dumps(payload,ensure_ascii=False,indent=2).encode('utf-8')
         if len(raw)>8_000_000:raise HTTPException(413,'Folder export exceeds the 8 MB limit.')
         return Response(raw,media_type='application/json',headers={'Content-Disposition':'attachment; filename="vaikunth-chats.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
@@ -2447,7 +2485,8 @@ def export_encrypted_chat_scope(p:EncryptedScopeExport,request:Request):
         payload=json.loads(exported.body)
     except (ValueError,TypeError,AttributeError):
         raise HTTPException(500,'The scoped Chat archive could not be validated.')
-    return encrypted_chat_archive_response(payload,p.password)
+    source_ids=payload.pop('_source_chat_ids',[])
+    return encrypted_chat_archive_response(payload,p.password,source_ids=source_ids)
 
 @router.post('/export/encrypted')
 def export_encrypted_chat_batch(p:EncryptedBatchExport,request:Request):
@@ -2461,9 +2500,9 @@ def export_encrypted_chat_batch(p:EncryptedBatchExport,request:Request):
         payload=json.loads(exported.body)
     except (ValueError,TypeError,AttributeError):
         raise HTTPException(500,'The selected Chat archive could not be validated.')
-    return encrypted_chat_archive_response(payload,p.password)
+    return encrypted_chat_archive_response(payload,p.password,source_ids=p.chat_ids)
 
-def encrypted_chat_archive_response(payload:dict,password:str):
+def encrypted_chat_archive_response(payload:dict,password:str,*,source_ids:list[str]|None=None):
     from backend import setup_platform as sp
     count=len(payload.get('chats',[]))
     if count>50 or (count<1 and not payload.get('folders')):raise HTTPException(413,'Encrypted Chat archive must contain 1 to 50 conversations, or a folder tree with no conversations.')
@@ -2496,6 +2535,72 @@ def encrypted_chat_archive_response(payload:dict,password:str):
                     'filename':row['filename'],'media_type':row['media_type'],'size':row['size'],'sha256':row['sha256'],
                     'content':base64.b64encode(blob).decode('ascii')})
     if attachments:payload['attachments']=attachments
+    source_ids=list(source_ids or [])
+    private_attachments=[];protected_folder_ids=set()
+    if len(source_ids)!=len(payload.get('chats',[])):
+        raise HTTPException(409,'The encrypted archive could not bind each selected chat to its canonical identity.')
+    try:source_ids=[str(uuid.UUID(value)) for value in source_ids]
+    except (TypeError,ValueError):raise HTTPException(409,'The encrypted archive contains an invalid canonical chat identity.')
+    with store() as c:
+        folder_models={}
+        # A folder-tree export may already carry additional empty folders.
+        for item in payload.get('folders',[]):
+            ident=str(uuid.UUID(item['id']))
+            folder_models[ident]=Folder.model_validate(item['folder'])
+            if folder_is_key_protected(c,ident):protected_folder_ids.add(ident)
+        for source_id,chat_export in zip(source_ids,payload.get('chats',[])):
+            current=conversation(c,source_id)
+            if current['title']!=chat_export.get('title') or Meta.model_validate(current['meta']).model_dump(mode='json')!=Meta.model_validate(chat_export.get('meta',{})).model_dump(mode='json'):
+                raise HTTPException(409,'A selected conversation changed during encrypted export; refresh and retry.')
+            folder_id=Meta.model_validate(current['meta']).folder
+            if folder_id:
+                current_folder=folder_id;seen=set()
+                while current_folder:
+                    if current_folder in seen or len(seen)>=32:raise HTTPException(409,'Invalid folder ancestry during encrypted export.')
+                    seen.add(current_folder)
+                    if current_folder not in folder_models:
+                        folder_models[current_folder]=folder(c,current_folder)
+                    if folder_is_key_protected(c,current_folder):protected_folder_ids.add(current_folder)
+                    row=c.execute('SELECT payload FROM chat_folders WHERE id=?',(current_folder,)).fetchone()
+                    if not row:raise HTTPException(409,'A selected conversation folder disappeared during encrypted export.')
+                    current_folder=json.loads(row['payload']).get('parent','')
+            rows=c.execute('SELECT * FROM private_attachments WHERE chat_id=? ORDER BY created,id',(source_id,)).fetchall()
+            for row in rows:
+                key_folder_id=protected_folder_ancestor(c,folder_id) if folder_id else ''
+                key=private_folder_key(c,folder_id) if folder_id else None
+                if not key_folder_id or not key or key_folder_id!=row['folder_id']:
+                    raise HTTPException(423,'Unlock the protected folder before exporting its private attachments.')
+                try:
+                    metadata=sp.private_attachment_metadata(row,key)
+                    blob=sp.attachment_path(row['storage_name']).read_bytes()
+                    from backend import chat_private
+                    clear=chat_private.unseal_attachment(row['folder_id'],row['id'],blob,key)
+                except (OSError,ValueError,HTTPException) as exc:
+                    raise HTTPException(409,'A private attachment failed validation; repair or remove it before export.') from exc
+                if len(clear)!=row['size'] or not hmac.compare_digest(hashlib.sha256(clear).hexdigest(),metadata['sha256']):
+                    raise HTTPException(409,'A private attachment failed integrity validation; repair or remove it before export.')
+                private_attachments.append({'id':row['id'],'source_chat_id':source_id,'source_folder_id':row['folder_id'],
+                    'filename':metadata['filename'],'media_type':metadata['media_type'],'size':len(clear),
+                    'sha256':metadata['sha256'],'content':base64.b64encode(clear).decode('ascii')})
+        if len(private_attachments)>25 or sum(item['size'] for item in private_attachments)>30_000_000:
+            raise HTTPException(413,'Encrypted Chat export is limited to 25 private attachments and 30 MB of attachment data.')
+    if protected_folder_ids:
+        # V4 moves protected folder contents only inside the archive-password
+        # envelope. The destination receives a fresh key; source folder keys
+        # and DPAPI wrappers are never serialized.
+        payload['version']=4
+        for source_id,chat_export in zip(source_ids,payload.get('chats',[])):
+            chat_export['source_chat_id']=source_id
+        for ident in protected_folder_ids:
+            if ident not in folder_models:
+                raise HTTPException(409,'A protected folder disappeared during encrypted export.')
+        normalized_folders=[]
+        for ident,item in folder_models.items():
+            parent=item.parent if item.parent in folder_models else ''
+            normalized_folders.append({'id':ident,'folder':item.model_copy(update={'parent':parent}).model_dump(mode='json')})
+        payload['folders']=sorted(normalized_folders,key=lambda item:(item['folder']['parent'],item['folder']['name'].casefold(),item['id']))
+        payload['protected_folders']=sorted(protected_folder_ids)
+        payload['private_attachments']=private_attachments
     raw=json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode('utf-8')
     if len(raw)>sp.MAX_CHAT_ARCHIVE:raise HTTPException(413,'Encrypted Chat archive exceeds the 48 MB plaintext limit.')
     envelope=sp.encrypt_chat_archive(raw,password)
@@ -2506,6 +2611,8 @@ def parse_encrypted_chat_archive(p:EncryptedChatImport):
     payload=sp.decrypt_chat_archive(p.envelope,p.password)
     if not isinstance(payload,dict):raise HTTPException(422,'Encrypted Chat archive has an unsupported format.')
     try:
+        if payload.get('version')==4:
+            return 'v4',EncryptedArchiveV4.model_validate(payload)
         if payload.get('version')==3:
             if not isinstance(payload.get('folders'),list):raise ValueError('Missing folder tree.')
             return 'folder-tree',FolderTreeImport.model_validate(payload)
@@ -2516,6 +2623,46 @@ def parse_encrypted_chat_archive(p:EncryptedChatImport):
     except (ValueError,TypeError) as exc:
         raise HTTPException(422,'Encrypted Chat archive failed schema validation.') from exc
     raise HTTPException(422,'Encrypted Chat archive has an unsupported format.')
+
+def validate_v4_private_attachments(archive:EncryptedArchiveV4):
+    if not archive.chats and not archive.folders:raise HTTPException(422,'Encrypted Chat archive must contain a conversation or folder tree.')
+    folders,_,_=validate_folder_tree_import(FolderTreeImport(version=3,folders=archive.folders,chats=[ImportChat(title=chat.title,tags=chat.tags,messages=chat.messages,meta=chat.meta) for chat in archive.chats],attachments=archive.attachments))
+    try:protected={str(uuid.UUID(value)) for value in archive.protected_folders}
+    except (ValueError,TypeError):raise HTTPException(422,'Encrypted Chat archive contains invalid protected-folder references.')
+    if len(protected)!=len(archive.protected_folders) or not protected<=set(folders):raise HTTPException(422,'Encrypted Chat archive contains invalid protected-folder references.')
+    chats={}
+    for chat in archive.chats:
+        try:source_id=str(uuid.UUID(chat.source_chat_id))
+        except (ValueError,TypeError):raise HTTPException(422,'Encrypted Chat archive contains an invalid source conversation ID.')
+        if source_id in chats:raise HTTPException(422,'Encrypted Chat archive contains duplicate source conversation IDs.')
+        chats[source_id]=chat
+    seen=set();decoded=[];total=0
+    try:
+        from backend import setup_platform as sp
+        for item in archive.private_attachments:
+            ident=str(uuid.UUID(item.id));chat_id=str(uuid.UUID(item.source_chat_id));folder_id=str(uuid.UUID(item.source_folder_id))
+            if ident in seen or chat_id not in chats or folder_id not in protected:raise ValueError()
+            seen.add(ident)
+            chat=chats[chat_id]
+            current=chat.meta.folder;seen_folders=set();key_folder=''
+            while current:
+                if current in seen_folders or current not in folders or len(seen_folders)>=32:raise ValueError()
+                seen_folders.add(current)
+                if current in protected:key_folder=current;break
+                current=folders[current].parent
+            if not key_folder or key_folder!=folder_id:raise ValueError()
+            if '/' in item.filename or '\\' in item.filename or Path(item.filename).name!=item.filename:raise ValueError()
+            ext=Path(item.filename).suffix.casefold()
+            if ext not in sp.ATTACHMENT_TYPES or item.media_type not in sp.ATTACHMENT_TYPES[ext]:raise ValueError()
+            blob=base64.b64decode(item.content,validate=True);total+=len(blob)
+            if not blob or len(blob)!=item.size or len(blob)>chat_private.MAX_PRIVATE_ATTACHMENT_BYTES or hashlib.sha256(blob).hexdigest()!=item.sha256 or not sp.valid_attachment_content(ext,blob):raise ValueError()
+            decoded.append({'id':ident,'source_chat_id':chat_id,'source_folder_id':folder_id,'filename':item.filename,'media_type':item.media_type,'size':len(blob),'sha256':item.sha256,'blob':blob})
+        if set(chats) - {str(uuid.UUID(chat.source_chat_id)) for chat in archive.chats}:raise ValueError()
+    except (ValueError,TypeError,binascii.Error) as exc:
+        raise HTTPException(422,'Encrypted Chat archive contains invalid protected attachment data.') from exc
+    if total>30_000_000 or len(decoded)>25:raise HTTPException(413,'Encrypted Chat archive exceeds its protected attachment limits.')
+    if {item['id'] for item in decoded}&{item.id for item in archive.attachments}:raise HTTPException(422,'Encrypted Chat archive contains duplicate attachment IDs.')
+    return decoded
 
 def validate_archive_attachments(archive):
     attachments=getattr(archive,'attachments',[])
@@ -2546,21 +2693,32 @@ def preview_encrypted_chat_import(p:EncryptedChatImport,request:Request):
     voice.guard(request)
     kind,archive=parse_encrypted_chat_archive(p)
     files=validate_archive_attachments(archive)
-    if kind=='folder-tree':preview=preview_folder_tree_import(archive,request,allow_attachments=True)
+    if kind=='v4':
+        validate_v4_private_attachments(archive)
+        tree=FolderTreeImport(version=3,folders=archive.folders,chats=[ImportChat(title=chat.title,tags=chat.tags,messages=chat.messages,meta=chat.meta) for chat in archive.chats],attachments=archive.attachments)
+        preview=preview_folder_tree_import(tree,request,allow_attachments=True)
+    elif kind=='folder-tree':preview=preview_folder_tree_import(archive,request,allow_attachments=True)
     elif kind=='batch':preview=preview_batch_import(archive,request,allow_attachments=True)
     else:preview=preview_import(archive,request)
-    return {**preview,'attachment_count':len(files),'attachment_bytes':sum(len(item['blob']) for item in files),'encrypted':True,'requires_confirmation':True}
+    private_files=validate_v4_private_attachments(archive) if kind=='v4' else []
+    return {**preview,'attachment_count':len(files),'attachment_bytes':sum(len(item['blob']) for item in files),'private_attachment_count':len(private_files),'private_attachment_bytes':sum(item['size'] for item in private_files),'protected_folders_will_be_rekeyed':kind=='v4' and bool(archive.protected_folders),'requires_destination_folder_passphrase':kind=='v4' and bool(archive.protected_folders),'adds_current_account_dpapi_wrapper':kind=='v4' and bool(archive.protected_folders) and os.name=='nt','encrypted':True,'requires_confirmation':True}
 
 @router.post('/import/encrypted',status_code=201)
 def import_encrypted_chat_archive(p:EncryptedChatImport,request:Request):
     voice.guard(request)
     if not p.confirm:raise HTTPException(409,'Preview the encrypted archive and explicitly confirm the import.')
     kind,archive=parse_encrypted_chat_archive(p)
-    return restore_encrypted_archive(kind,archive,request)
+    if kind=='v4' and archive.protected_folders and not p.folder_passphrase:raise HTTPException(422,'Choose a separate destination folder passphrase to protect imported private folders.')
+    return restore_encrypted_archive(kind,archive,request,password=p.password,folder_passphrase=p.folder_passphrase or '')
 
-def restore_encrypted_archive(kind,archive,request):
+def restore_encrypted_archive(kind,archive,request,*,password='',folder_passphrase=''):
     attachments=validate_archive_attachments(archive)
-    if kind=='folder-tree':
+    private_attachments=validate_v4_private_attachments(archive) if kind=='v4' else []
+    if kind=='v4':
+        tree=FolderTreeImport(version=3,folders=archive.folders,chats=[ImportChat(title=chat.title,tags=chat.tags,messages=chat.messages,meta=chat.meta) for chat in archive.chats],attachments=archive.attachments)
+        preview_folder_tree_import(tree,request,allow_attachments=True)
+        folders,depths,_=validate_folder_tree_import(tree)
+    elif kind=='folder-tree':
         preview_folder_tree_import(archive,request,allow_attachments=True)
         folders,depths,_=validate_folder_tree_import(archive)
     elif kind=='batch':
@@ -2572,20 +2730,28 @@ def restore_encrypted_archive(kind,archive,request):
     source_folder_map={ident:str(uuid.uuid4()) for ident in folders}
     source_file_map={item['record_id']:str(uuid.uuid4()) for item in attachments}
     new_attachment_ids={item['id']:str(uuid.uuid4()) for item in attachments}
-    written=[];results=[]
+    new_private_ids={item['id']:str(uuid.uuid4()) for item in private_attachments}
+    written=[];results=[];source_chat_map={};destination_keys=[]
     try:
         with store(True) as c:
-            chats=archive.chats if kind in ('folder-tree','batch') else [archive]
+            chats=[ImportChat(title=chat.title,tags=chat.tags,messages=chat.messages,meta=chat.meta) for chat in archive.chats] if kind=='v4' else archive.chats if kind in ('folder-tree','batch') else [archive]
             if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]+len(attachments)+len(chats)>sp.MAX_RECORDS:
                 raise HTTPException(409,'Encrypted archive restore exceeds the local record limit.')
-            if attachments:
-                current=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
-                if current+sum(item['size'] for item in attachments)>sp.MAX_ATTACHMENT_STORAGE:
-                    raise HTTPException(409,'Encrypted archive restore exceeds the managed attachment storage quota.')
+            current=c.execute('SELECT COALESCE((SELECT SUM(size) FROM attachments),0)+COALESCE((SELECT SUM(size) FROM private_attachments),0)').fetchone()[0]
+            if current+sum(item['size'] for item in attachments)+sum(item['size'] for item in private_attachments)>sp.MAX_ATTACHMENT_STORAGE:
+                raise HTTPException(409,'Encrypted archive restore exceeds the managed attachment storage quota.')
             for source_id in sorted(folders,key=lambda ident:(depths[ident],ident)):
                 item=folders[source_id]
                 imported=item.model_copy(update={'parent':source_folder_map[item.parent] if item.parent else ''})
                 c.execute('INSERT INTO chat_folders VALUES (?,?)',(source_folder_map[source_id],imported.model_dump_json()))
+            if kind=='v4':
+                for source_id in archive.protected_folders:
+                    destination_id=source_folder_map[source_id]
+                    key,envelope=chat_private.create_key_envelope(destination_id,passphrase=folder_passphrase,dpapi=os.name=='nt')
+                    c.execute('INSERT INTO chat_folder_keys(folder_id,envelope,created) VALUES (?,?,?)',(destination_id,chat_private.envelope_json(envelope),sp.now()))
+                    chat_private.cache_unlocked_key(destination_id,key);destination_keys.append(destination_id)
+                    set_folder(c,destination_id,folders[source_id])
+                    c.execute('DELETE FROM chat_folder_fts WHERE folder_id=?',(destination_id,))
             for item in attachments:
                 record_id=source_file_map[item['record_id']]
                 record=item['record'];created=sp.now()
@@ -2602,11 +2768,28 @@ def restore_encrypted_archive(kind,archive,request):
             for item in chats:
                 saved=save(c,prepare_import(item,source_folder_map,source_file_map))
                 results.append({'id':saved['id'],'title':saved['title'],'message_count':saved['message_count'],'folder':saved['meta']['folder']})
-        return {'imported':len(results),'folders_imported':len(source_folder_map),'attachments_imported':len(attachments),'attachment_bytes':sum(item['size'] for item in attachments),'chats':results}
+                if kind=='v4':source_chat_map[archive.chats[len(results)-1].source_chat_id]=saved['id']
+            if private_attachments:
+                for item in private_attachments:
+                    chat_id=source_chat_map.get(item['source_chat_id'])
+                    folder_id=source_folder_map.get(item['source_folder_id'])
+                    if not chat_id or not folder_id:raise HTTPException(422,'Protected attachment destination references are missing.')
+                    key=private_folder_key(c,folder_id)
+                    ident=new_private_ids[item['id']]
+                    metadata=json.dumps({'filename':item['filename'],'media_type':item['media_type'],'sha256':item['sha256']},separators=(',',':'),ensure_ascii=False).encode('utf-8')
+                    sealed_metadata=chat_private.seal(folder_id,f'attachment-meta:{ident}',metadata,key)
+                    sealed_bytes=chat_private.seal_attachment(folder_id,ident,item['blob'],key)
+                    storage_name=str(uuid.uuid4())+'.vpa';target=sp.attachment_path(storage_name)
+                    target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+                    fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);written.append(target)
+                    with os.fdopen(fd,'wb') as output:output.write(sealed_bytes)
+                    c.execute('INSERT INTO private_attachments(id,chat_id,folder_id,storage_name,size,metadata,created) VALUES (?,?,?,?,?,?,?)',(ident,chat_id,folder_id,storage_name,item['size'],sealed_metadata,sp.now()))
+        return {'imported':len(results),'folders_imported':len(source_folder_map),'attachments_imported':len(attachments),'attachment_bytes':sum(item['size'] for item in attachments),'private_attachments_imported':len(private_attachments),'private_attachment_bytes':sum(item['size'] for item in private_attachments),'protected_folders_imported':len(destination_keys),'chats':results}
     except BaseException:
         for target in written:
             try:target.unlink(missing_ok=True)
             except OSError:pass
+        for folder_id in destination_keys:chat_private.lock_folder(folder_id)
         raise
 
 def render_message_pdf(title,message):

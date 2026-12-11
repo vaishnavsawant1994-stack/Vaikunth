@@ -74,6 +74,20 @@ def test_local_model_request(client,monkeypatch):
         return httpx.Response(200,json={'message':{'content':'Mock model reply'}})
     patch_http(monkeypatch,handler);r=call(client,'analyze',prompt='Read this',local_only_request=True);assert r.json()['reply']=='Mock model reply';assert seen==['/api/show','/api/chat']
 
+@pytest.mark.parametrize('url',['http://192.0.2.10:11434','https://ollama.example.test','http://127.0.0.1:11434/?target=remote'])
+def test_local_vision_refuses_non_loopback_ollama_before_sending_image(client,monkeypatch,url):
+    seen=[];patch_http(monkeypatch,lambda request:seen.append(str(request.url)) or httpx.Response(200,json={'capabilities':['vision']}))
+    monkeypatch.setenv('VAIKUNTH_OLLAMA_URL',url)
+    result=call(client,'analyze',local_only_request=True)
+    assert result.status_code==503
+    assert 'loopback URL' in result.json()['detail'] and 'No image was sent' in result.json()['detail']
+    assert seen==[]
+
+@pytest.mark.parametrize('url',['http://localhost:11434','http://127.4.5.6:11434','http://[::1]:11434'])
+def test_local_vision_accepts_only_explicit_loopback_ollama_hosts(monkeypatch,url):
+    monkeypatch.setattr(ai_setup,'ollama_url',lambda:url)
+    assert vision.local_ollama_url()==url
+
 def test_protected_visual_request_rejects_cloud_even_with_consent(client,monkeypatch):
     assert client.put('/api/vision/preferences',json={'provider':'openai','model':'fixture-model','local_only':False}).status_code==200
     seen=[];patch_http(monkeypatch,lambda request:seen.append(request.url.host) or httpx.Response(200,json={'choices':[]}))

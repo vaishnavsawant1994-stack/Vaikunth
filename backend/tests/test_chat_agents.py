@@ -1,5 +1,6 @@
 import json
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import HTTPException
@@ -85,6 +86,31 @@ def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkey
     second = api.post(P + f"/agent-runs/{run['run_id']}/steps/1/approve", json={'revision': chat['revision']})
     assert second.status_code == 200 and second.json()['status'] == 'completed'
     assert second.json()['completed_steps'] == 2
+
+
+def test_concurrent_duplicate_approvals_create_one_local_task(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'One synthetic task with a concurrent approval retry.',
+        'tasks': [{'title': 'Review concurrent acceptance', 'description': 'Record the result of the local concurrency check.'}],
+    }])
+    chat = saved(api)
+    run = plan(api, chat).json()
+    endpoint = P + f"/agent-runs/{run['run_id']}/steps/0/approve"
+
+    def approve():
+        return api.post(endpoint, json={'revision': chat['revision']})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: approve(), range(2)))
+    assert [response.status_code for response in responses] == [200, 200]
+    task_ids = {response.json()['steps'][0]['result']['task']['id'] for response in responses}
+    assert len(task_ids) == 1
+    with sp.db() as c:
+        tasks = c.execute("SELECT id,payload FROM records WHERE module='workspace'").fetchall()
+        assert len(tasks) == 1
+        assert tasks[0]['id'] in task_ids
+        assert json.loads(tasks[0]['payload'])['kind'] == 'task'
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created'").fetchone()[0] == 1
 
 
 def test_agent_mode_and_local_only_are_required(api, monkeypatch):

@@ -1,7 +1,8 @@
 """Read-only, user-initiated visual understanding. No automatic cloud fallback or image retention."""
-import base64, io, json, os, re, shutil, subprocess, tempfile, threading, time
+import base64, io, json, os, re, shutil, subprocess, tempfile, threading, time, ipaddress
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, SecretStr
@@ -68,6 +69,19 @@ def langs():
 
 def downloaded(lang):
     f=ROOT/'tessdata'/f'{lang}.traineddata';return f.is_file() and f.stat().st_size>0
+
+def local_ollama_url():
+    """Refuse to send an image to an Ollama host outside the local machine."""
+    value=ai_setup.ollama_url()
+    try:
+        parsed=urlsplit(value)
+        host=parsed.hostname or ''
+        loopback=host.casefold()=='localhost' or ipaddress.ip_address(host).is_loopback
+        if parsed.scheme not in ('http','https') or not loopback or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError()
+        return value
+    except (ValueError,TypeError):
+        raise HTTPException(503,'Local Vision requires Ollama to use a loopback URL such as http://127.0.0.1:11434. No image was sent.')
 
 @router.get('/status')
 def status(request:Request):
@@ -197,15 +211,16 @@ def recognize(data,language,size):
 def infer(data,p,options):
     b64=base64.b64encode(data).decode('ascii'); question=options.prompt.strip()
     if not question: raise HTTPException(422,'Enter a question.')
+    ollama_url=local_ollama_url() if p.provider=='local' else ''
     try:
         with httpx.Client(timeout=httpx.Timeout(120,connect=5),trust_env=False,follow_redirects=False) as c:
             if p.provider=='local':
-                show=c.post(ai_setup.ollama_url()+'/api/show',json={'model':p.model})
+                show=c.post(ollama_url+'/api/show',json={'model':p.model})
                 if show.status_code==404:
                     raise HTTPException(409,'The selected local vision model is not installed. Choose an installed model in the Vision model library or download it first.')
                 show.raise_for_status()
                 if 'vision' not in show.json().get('capabilities',[]): raise HTTPException(409,'This Ollama model did not report vision capability. Select an installed vision model or update Ollama.')
-                r=c.post(ai_setup.ollama_url()+'/api/chat',json={'model':p.model,'stream':False,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':question,'images':[b64]}]});r.raise_for_status();reply=r.json()['message']['content']
+                r=c.post(ollama_url+'/api/chat',json={'model':p.model,'stream':False,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':question,'images':[b64]}]});r.raise_for_status();reply=r.json()['message']['content']
             else:
                 if p.local_only or not options.cloud_consent: raise HTTPException(403,'Cloud image processing requires explicit consent for this request.')
                 key=vp.credential(p.provider)
