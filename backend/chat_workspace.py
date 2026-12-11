@@ -990,17 +990,31 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             serial+=1
             bisect.insort(ordered,key)
             if len(ordered)>page_end:ordered.pop()
-        rows=c.execute('''SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,m.model,m.provider,
-            snippet(chat_messages_fts,0,'[',']','…',22) AS excerpt,bm25(chat_messages_fts) AS rank,
+        unfiltered_search=not any((folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)) and view=='all'
+        message_filter="r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' AND COALESCE(json_extract(cm.payload,'$.archived'),0)=0 AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0"
+        message_select='''SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,m.model,m.provider,
+            snippet(chat_messages_fts,0,'[',']','...',22) AS excerpt,bm25(chat_messages_fts) AS rank,
             r.payload AS record,cm.payload AS metadata
             FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
             JOIN records r ON r.id=m.chat_id LEFT JOIN chat_meta cm ON cm.id=m.chat_id
-            WHERE chat_messages_fts MATCH ? ORDER BY rank,m.created DESC''',(match,))
+            WHERE chat_messages_fts MATCH ?'''
+        message_total=None
+        if unfiltered_search:
+            message_total=c.execute(f'''SELECT COUNT(*) FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
+                JOIN records r ON r.id=m.chat_id LEFT JOIN chat_meta cm ON cm.id=m.chat_id
+                WHERE chat_messages_fts MATCH ? AND {message_filter}''',(match,)).fetchone()[0]
+            matched_message_chats={row['chat_id'] for row in c.execute(f'''SELECT DISTINCT m.chat_id FROM chat_messages_fts
+                JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid JOIN records r ON r.id=m.chat_id
+                LEFT JOIN chat_meta cm ON cm.id=m.chat_id WHERE chat_messages_fts MATCH ? AND {message_filter}''',(match,))}
+            rows=c.execute(message_select+f''' AND {message_filter} ORDER BY rank,m.created DESC LIMIT ?''',(match,page_end))
+        else:
+            rows=c.execute(message_select+' ORDER BY rank,m.created DESC',(match,))
         for row in rows:
             raw,meta=record_and_meta(row)
             if not allowed(meta,raw,row['created'],row['model'],row['provider']):continue
             matched_message_chats.add(row['chat_id'])
             add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
+        if message_total is not None:total=message_total
         info_rows=c.execute('''SELECT f.chat_id,
             snippet(chat_info_fts,1,'[',']','…',18) AS title_excerpt,
             snippet(chat_info_fts,2,'[',']','…',18) AS tag_excerpt,

@@ -472,6 +472,15 @@ def test_fts_search_reuses_conversation_metadata_for_message_hits(api,monkeypatc
     assert {item['chat_id'] for item in page['results']}=={saved.json()['id']}
     assert len(parsed)==1
 
+def test_unfiltered_fts_search_counts_message_hits_without_duplicate_chat_title(api):
+    saved=api.post(P+'/chats',json={'title':'Needle conversation title','messages':[{'role':'user','content':'needle first message'},{'role':'assistant','content':'needle second message'}]})
+    assert saved.status_code==201,saved.text
+    result=api.get(P+'/search',params={'query':'needle','limit':1})
+    assert result.status_code==200,result.text
+    page=result.json()
+    assert page['total']==2 and len(page['results'])==1
+    assert page['results'][0]['kind']=='message' and page['results'][0]['chat_id']==saved.json()['id']
+
 def test_indexed_search_filter_matrix(api):
     target_folder=folder(api,'Search filter folder')['id']
     project=link(api,'project','Search filter project')
