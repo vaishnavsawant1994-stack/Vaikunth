@@ -594,13 +594,13 @@ def list_inference_requests(ident:str,request:Request):
     with store() as c:
         conversation(c,ident,include_messages=False)
         rows=c.execute('SELECT request_id,status,model,provider,result,error,created,updated,user_message_id,request_input FROM chat_inference_requests WHERE chat_id=? ORDER BY created DESC LIMIT 25',(ident,)).fetchall()
-        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(r['result']),'recoverable':bool(r['request_input'] and r['user_message_id'] and r['status']=='completed'),'retryable':bool(r['request_input'] and r['user_message_id'] and r['provider']=='local' and r['status'] in ('interrupted','failed','cancelled'))} for r in rows]}
+        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(r['result']),'recoverable':bool(r['request_input'] and r['user_message_id'] and r['status']=='completed'),'retryable':bool(r['request_input'] and r['user_message_id'] and r['provider'] and r['status'] in ('interrupted','failed','cancelled'))} for r in rows]}
 
-def prepare_local_inference_retry(request_id):
+def prepare_inference_retry(request_id):
     with store() as c:
         row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if not row:raise HTTPException(404,'Saved inference request was not found.')
-        if row['provider']!='local' or row['status'] not in ('interrupted','failed','cancelled'):raise HTTPException(409,'Only interrupted local requests can be retried here.')
+        if not row['provider'] or row['status'] not in ('interrupted','failed','cancelled'):raise HTTPException(409,'Only interrupted, failed, or cancelled requests can be retried.')
         if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request has no retained input; autosave was not enabled when it started.')
         item=conversation(c,row['chat_id'],include_messages=False)
         user=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(row['chat_id'],row['user_message_id'])).fetchone()
@@ -610,7 +610,13 @@ def prepare_local_inference_retry(request_id):
             tail=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 1',(row['chat_id'],)).fetchone()
             response_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'vaikunth-inference-response:'+request_id))
             if tail and tail['message_id'] not in (row['user_message_id'],response_id):raise HTTPException(409,'Newer messages exist; resolve them before retrying this request.')
-        return {'chat_id':row['chat_id'],'model':row['model'],'user_message_id':row['user_message_id'],'request_input':row['request_input'],'local_only':bool(item['meta']['local_only'] or item['meta']['folder'] or item['meta']['project'] or item['meta']['task'] or item['meta']['linked_files'] or item['meta']['linked_memories'])}
+        return {'chat_id':row['chat_id'],'model':row['model'],'provider':row['provider'],'user_message_id':row['user_message_id'],'request_input':row['request_input'],'local_only':bool(item['meta']['local_only'] or item['meta']['folder'] or item['meta']['project'] or item['meta']['task'] or item['meta']['linked_files'] or item['meta']['linked_memories'])}
+
+def prepare_local_inference_retry(request_id):
+    """Compatibility guard for callers that explicitly require a local retry."""
+    saved=prepare_inference_retry(request_id)
+    if saved['provider']!='local':raise HTTPException(409,'This request was not sent to a local model.')
+    return saved
 
 @router.post('/chats/{ident}/requests/{request_id}/recover')
 def recover_inference_request(ident:str,request_id:str,request:Request):

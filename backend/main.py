@@ -459,12 +459,22 @@ async def chat_request_status(request_id:str,http_request:Request):
     return result
 
 @app.post('/api/chat/requests/{request_id}/retry')
-async def retry_local_chat_request(request_id:str,http_request:Request):
+async def retry_chat_request(request_id:str,http_request:Request):
     voice.guard(http_request)
     try:request_id=str(uuid.UUID(request_id))
     except ValueError:raise HTTPException(422,'Request ID must be a UUID.')
-    saved=chat_workspace.prepare_local_inference_retry(request_id)
-    body=ChatRequest(workspace_chat_id=saved['chat_id'],local_only=saved['local_only'],local_model=saved['model'],request_id=request_id,user_message_id=saved['user_message_id'],messages=[Message(role='user',content=saved['request_input'])])
+    saved=chat_workspace.prepare_inference_retry(request_id)
+    if saved['provider']=='local':
+        body=ChatRequest(workspace_chat_id=saved['chat_id'],local_only=saved['local_only'],local_model=saved['model'],request_id=request_id,user_message_id=saved['user_message_id'],messages=[Message(role='user',content=saved['request_input'])])
+    else:
+        selected=ai_setup.selection()
+        if saved['local_only']:
+            raise HTTPException(403,'This conversation requires local AI and cannot retry through a cloud provider.')
+        if selected.provider!=saved['provider'] or selected.model!=saved['model']:
+            raise HTTPException(409,'The selected provider or model differs from the interrupted request. Restore the original selection before retrying.')
+        if not selected.cloud_allowed or not ai_setup.credential(selected.provider):
+            raise HTTPException(409,'Explicitly enable cloud use and reconnect the original provider before retrying.')
+        body=ChatRequest(workspace_chat_id=saved['chat_id'],request_id=request_id,user_message_id=saved['user_message_id'],messages=[Message(role='user',content=saved['request_input'])])
     return await chat(body,http_request)
 
 @app.post('/api/chat/requests/{request_id}/cancel')

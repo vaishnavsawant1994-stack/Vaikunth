@@ -1153,6 +1153,49 @@ def test_explicit_local_retry_after_restart_reuses_request_id_and_recovers_once(
     assert [m['content'] for m in messages[-2:]]==['retry this exact input','retried answer']
     assert api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover").json()['already_saved'] is True
 
+def test_cloud_request_retry_is_manual_provider_pinned_and_recovers_once(api,monkeypatch):
+    from backend.ai_setup import Selection
+    saved=create(api,'Retry cloud request',meta={'auto_save':'always','local_only':False})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'old-runtime','fixture-cloud-model','openai',user_id,'retry cloud prompt')
+    assert api.get('/api/chat/requests/'+request_id).json()['status']=='interrupted'
+    activity=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
+    assert activity['status']=='interrupted' and activity['retryable'] is True
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='openai',model='fixture-cloud-model',cloud_allowed=True))
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'fixture-only-credential' if provider=='openai' else None)
+    calls=[]
+    async def cloud_chat(selected,messages,system):
+        calls.append((selected,messages,system));assert messages[-1]['content']=='retry cloud prompt';return 'retried cloud answer'
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud_chat)
+    retried=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert retried.status_code==200,retried.text
+    assert retried.json()['provider']=='openai' and retried.json()['request_id']==request_id
+    assert len(calls)==1 and calls[0][0].model=='fixture-cloud-model'
+    recovered=api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover")
+    assert recovered.status_code==200,recovered.text
+    messages=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
+    assert [m['content'] for m in messages[-2:]]==['retry cloud prompt','retried cloud answer']
+    assert api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover").json()['already_saved'] is True
+
+def test_cloud_request_retry_refuses_changed_provider_or_local_only_scope(api,monkeypatch):
+    from backend.ai_setup import Selection
+    saved=create(api,'Changed provider retry',meta={'auto_save':'always','local_only':False})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'old-runtime','fixture-cloud-model','openai',user_id,'retry cloud prompt')
+    api.get('/api/chat/requests/'+request_id)
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='openai',model='different-cloud-model',cloud_allowed=True))
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'fixture-only-credential')
+    retried=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert retried.status_code==409 and 'differs' in retried.json()['detail']
+
+    protected=create(api,'Protected retry',meta={'auto_save':'always','local_only':True})
+    protected_request,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(protected_request,protected['id'],'old-runtime','fixture-cloud-model','openai',user_id,'protected prompt')
+    api.get('/api/chat/requests/'+protected_request)
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='openai',model='fixture-cloud-model',cloud_allowed=True))
+    protected_retry=api.post('/api/chat/requests/'+protected_request+'/retry')
+    assert protected_retry.status_code==403 and 'requires local AI' in protected_retry.json()['detail']
+
 def test_local_request_retry_refuses_conversation_revision_conflict(api,monkeypatch):
     saved=create(api,'Reject stale retry',meta={'auto_save':'always'})
     request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
