@@ -830,3 +830,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Windows CI run **48884017602** passed on implementation commit `11a52d32b6d1683d16f46a8375bb5a1ab29dd307`: backend tests, frontend TypeScript/Vite, Rust tests/build, desktop runtime authentication/lifecycle, Windows installer build, SHA-256 checksums and artifact upload all succeeded. The `vaikunth-windows-unsigned` artifact is present (117,827,787 bytes; not downloaded locally).
 - The earlier isolated-startup commit `930ad5e637b6a1be144c8f5be476a55ca10feec3` also passed Windows CI run **48882755610**, including installer build/checksum/artifact upload. The current implementation source is pushed on `main`; CHAT-C through CHAT-O remain partial and CHAT-P pending. v0.8 remains unqualified.
+
+### CHAT-E independent unsaved drafts in concurrent tabs (2026-12-12)
+
+- Current-source headed-browser acceptance used isolated `.local/qa-multitab-drafts-20261212` data. Entered distinct synthetic markers in two unsaved tabs, switched to the other tab and back, and verified each composer retained only its own draft. This verifies independent in-memory composer state across tabs.
+- Both drafts remained transient: browser localStorage was empty, and the isolated SQLite database passed `PRAGMA integrity_check` with zero conversation, message, draft, and inference-request rows. Screenshot of the second tab and its draft: `output/playwright/chat-independent-unsaved-drafts.png`. The temporary browser was closed and only the two manifest-identified QA server processes were stopped.
+- This does not verify crash recovery for unsaved tabs; that remains conditional on the opt-in draft-recovery preference. Packaged-native acceptance remains open. CHAT-E and v0.8 remain partial/unqualified.
