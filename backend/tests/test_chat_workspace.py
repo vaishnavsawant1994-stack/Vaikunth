@@ -1173,6 +1173,8 @@ def test_locked_private_folder_hides_chat_and_folder_metadata(api):
     assert not any(item['id']==saved['id'] or item['title']=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in locked['chats'])
     folder=next(item for item in locked['folders'] if item['id']==folder_id)
     assert folder['name']=='Private folder (locked)' and folder['instructions']==''
+    assert not any(item.get('chat_id')==saved['id'] or item.get('title')=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in api.get(P+'/search',params={'query':'SYNTHETIC_PRIVATE_TITLE_MARKER'}).json()['results'])
+    assert not any(item.get('folder_id')==folder_id or item.get('title')=='Synthetic private label' for item in api.get(P+'/search',params={'query':'Synthetic private label'}).json()['results'])
     assert api.get(P+f"/chats/{saved['id']}",params={'include_messages':'false'}).status_code==423
     assert api.get('/api/setup/records',params={'module':'memory','record_id':saved['id']}).status_code==423
     assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200

@@ -1187,6 +1187,8 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
     match=' AND '.join('"'+term.replace('"','""')+'"*' for term in terms)
     def allowed(meta,raw,created='',message_model='',message_provider=''):
         if raw.get('kind')!='conversation':return False
+        if meta.folder and folder_is_key_protected(c,meta.folder):
+            if chat_private.cached_unlocked_key(protected_folder_ancestor(c,meta.folder)) is None:return False
         if view=='archived':
             if not meta.archived or meta.deleted:return False
         elif meta.archived or meta.deleted:return False
@@ -1218,7 +1220,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             bisect.insort(ordered,key)
             if len(ordered)>page_end:ordered.pop()
         unfiltered_search=not any((folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)) and view=='all'
-        message_filter="r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' AND COALESCE(json_extract(cm.payload,'$.archived'),0)=0 AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0"
+        message_filter="r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' AND COALESCE(json_extract(cm.payload,'$.archived'),0)=0 AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0 AND NOT EXISTS(SELECT 1 FROM chat_folder_keys fk WHERE fk.folder_id=json_extract(cm.payload,'$.folder'))"
         message_select='''SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,m.model,m.provider,
             snippet(chat_messages_fts,0,'[',']','...',22) AS excerpt,bm25(chat_messages_fts) AS rank,
             r.payload AS record,cm.payload AS metadata
@@ -1280,6 +1282,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             for row in c.execute("SELECT folder_id,snippet(chat_folder_fts,1,'[',']','…',18) AS excerpt,bm25(chat_folder_fts) AS rank FROM chat_folder_fts WHERE chat_folder_fts MATCH ? ORDER BY rank LIMIT 500",(match,)):
                 folder_record=c.execute('SELECT payload FROM chat_folders WHERE id=?',(row['folder_id'],)).fetchone()
                 if not folder_record:continue
+                if folder_is_key_protected(c,row['folder_id']) and chat_private.cached_unlocked_key(protected_folder_ancestor(c,row['folder_id'])) is None:continue
                 folder_data=Folder.model_validate_json(folder_record['payload'])
                 add_result({'chat_id':'','folder_id':row['folder_id'],'title':folder_data.name,'tags':'','updated':'','meta':Meta().model_dump(),'message_id':'','ordinal':-1,'role':'folder','created':'','model':'','provider':'','excerpt':row['excerpt'] or folder_data.name,'kind':'folder','rank':row['rank']-0.5})
         page=[entry[3] for entry in ordered[offset:page_end]]
