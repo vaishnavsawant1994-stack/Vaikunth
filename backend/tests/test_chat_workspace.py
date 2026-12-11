@@ -162,7 +162,7 @@ def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(a
     assert invalid.status_code==404
 
 def test_empty_folder_tree_can_be_exported_and_restored(api):
-    empty=folder(api,'Empty export root');child=folder(api,'Empty nested folder',empty['id'])
+    empty=folder(api,'वाइकुंठ export root');child=folder(api,'資料 export folder',empty['id'])
     plain=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'json'})
     assert plain.status_code==200,plain.text
     bundle=plain.json()
@@ -170,8 +170,8 @@ def test_empty_folder_tree_can_be_exported_and_restored(api):
     text_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'txt'})
     markdown_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'md'})
     pdf_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'pdf'})
-    assert text_export.status_code==200 and b'Empty export root / Empty nested folder' in text_export.content
-    assert markdown_export.status_code==200 and b'Empty export root / Empty nested folder' in markdown_export.content
+    assert text_export.status_code==200 and 'वाइकुंठ export root / 資料 export folder'.encode() in text_export.content
+    assert markdown_export.status_code==200 and 'वाइकुंठ export root / 資料 export folder'.encode() in markdown_export.content
     assert pdf_export.status_code==200 and pdf_export.content.startswith(b'%PDF')
     preview=api.post(P+'/import/folder-tree/preview',json=bundle)
     assert preview.status_code==200 and preview.json()['chat_count']==0 and preview.json()['folder_count']==2

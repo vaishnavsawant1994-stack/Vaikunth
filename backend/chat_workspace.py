@@ -2382,10 +2382,26 @@ def export_chat_scope_data(p:ScopeExport,request:Request,*,allow_private=False):
         if p.format=='pdf':
             from reportlab.lib.pagesizes import letter
             from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
             from reportlab.platypus import Paragraph,SimpleDocTemplate,Spacer
-            styles=getSampleStyleSheet();story=[Paragraph(html.escape(root_name),styles['Title']),Spacer(1,12),Paragraph('Empty Vaikunth folder tree export',styles['Heading2'])]
+            font='Helvetica';windows=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts'
+            candidates=[(windows/'Nirmala.ttc',0),(windows/'arial.ttf',None),(Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'),None),(Path('/System/Library/Fonts/Supplemental/Arial.ttf'),None)]
+            for index,(path,subfont) in enumerate(candidates):
+                if path.is_file():
+                    try:font=f'VaikunthFolderExport{index}';pdfmetrics.registerFont(TTFont(font,str(path),subfontIndex=subfont));break
+                    except Exception:font='Helvetica'
+            styles=getSampleStyleSheet()
+            story=[Paragraph(html.escape(root_name),styles['Title']),Spacer(1,12),Paragraph('Empty Vaikunth folder tree export',styles['Heading2'])]
             story.extend(Paragraph(html.escape(path),styles['BodyText']) for path in paths)
-            output=io.BytesIO();SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
+            output=io.BytesIO()
+            try:SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
+            except (UnicodeEncodeError,ValueError):
+                output.seek(0);output.truncate(0)
+                def fallback(value):return html.escape(value.encode('cp1252','replace').decode('cp1252'))
+                story=[Paragraph(fallback(root_name),styles['Title']),Spacer(1,12),Paragraph('Empty Vaikunth folder tree export',styles['Heading2'])]
+                story.extend(Paragraph(fallback(path),styles['BodyText']) for path in paths)
+                SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
             raw=output.getvalue();media='application/pdf';ext='pdf'
         else:
             value=('# ' if p.format=='md' else '')+root_name+'\n\n'+('## Folder tree\n\n' if p.format=='md' else 'Folder tree:\n')+'\n'.join(('- ' if p.format=='md' else '  ') + path for path in paths)
