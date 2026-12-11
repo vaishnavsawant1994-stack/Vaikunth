@@ -441,13 +441,26 @@ def ensure_tables(c):
     # sensitive text from SQLite's FTS shadow tables.
     c.execute('''CREATE TRIGGER IF NOT EXISTS chat_private_key_fts_purge
         AFTER INSERT ON chat_folder_keys BEGIN
-        INSERT INTO chat_messages_fts(chat_messages_fts,rowid,content)
-            SELECT 'delete',m.rowid,m.content FROM chat_messages m
-            JOIN chat_meta cm ON cm.id=m.chat_id
-            WHERE json_extract(cm.payload,'$.folder')=new.folder_id;
-        DELETE FROM chat_info_fts WHERE chat_id IN
-            (SELECT id FROM chat_meta WHERE json_extract(payload,'$.folder')=new.folder_id);
-        DELETE FROM chat_folder_fts WHERE folder_id=new.folder_id;
+        INSERT INTO chat_messages_fts(chat_messages_fts) VALUES('delete-all');
+        INSERT INTO chat_messages_fts(rowid,content)
+            SELECT m.rowid,m.content FROM chat_messages m
+            WHERE NOT EXISTS(
+                SELECT 1 FROM chat_meta cm JOIN chat_folder_keys fk
+                    ON fk.folder_id=json_extract(cm.payload,'$.folder')
+                WHERE cm.id=m.chat_id
+            );
+        DELETE FROM chat_info_fts;
+        INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary)
+            SELECT r.id,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),
+                COALESCE(json_extract(cm.payload,'$.notes'),''),COALESCE(json_extract(cm.payload,'$.summary'),'')
+            FROM records r LEFT JOIN chat_meta cm ON cm.id=r.id
+            WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'
+                AND NOT EXISTS(SELECT 1 FROM chat_folder_keys fk
+                    WHERE fk.folder_id=json_extract(cm.payload,'$.folder'));
+        DELETE FROM chat_folder_fts;
+        INSERT INTO chat_folder_fts(folder_id,name)
+            SELECT f.id,json_extract(f.payload,'$.name') FROM chat_folders f
+            WHERE NOT EXISTS(SELECT 1 FROM chat_folder_keys fk WHERE fk.folder_id=f.id);
     END''')
     # Migration v1 copies legacy JSON arrays exactly once and preserves each conversation ID.
     c.execute('INSERT OR IGNORE INTO chat_schema VALUES (1,0)')

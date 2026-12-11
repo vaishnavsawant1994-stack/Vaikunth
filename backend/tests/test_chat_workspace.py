@@ -1632,6 +1632,27 @@ def test_provisioning_folder_key_purges_existing_plaintext_fts_rows(api):
         assert c.execute("SELECT COUNT(*) FROM chat_info_fts WHERE chat_info_fts MATCH 'SYNTHETIC_PRIVATE_TITLE_8172'").fetchone()[0]==0
         assert c.execute('SELECT COUNT(*) FROM chat_folder_fts WHERE folder_id=?',(protected['id'],)).fetchone()[0]==0
 
+def test_provisioning_folder_key_rebuilds_fts_if_message_is_already_ciphertext(api):
+    protected=folder(api,'Synthetic stale FTS folder')
+    chat=create(api,'SYNTHETIC_STALE_PRIVATE_TITLE_8194')
+    with chat_workspace.store(True) as c:
+        meta=json.loads(c.execute('SELECT payload FROM chat_meta WHERE id=?',(chat['id'],)).fetchone()['payload'])
+        meta['folder']=protected['id']
+        c.execute('UPDATE chat_meta SET payload=? WHERE id=?',(json.dumps(meta),chat['id']))
+        c.execute("UPDATE records SET payload=json_set(payload,'$.title',?) WHERE id=?",('SYNTHETIC_STALE_PRIVATE_TITLE_8194',chat['id']))
+        message_row=c.execute('SELECT rowid FROM chat_messages WHERE chat_id=? LIMIT 1',(chat['id'],)).fetchone()
+        c.execute("UPDATE chat_messages SET content='SYNTHETIC_STALE_PRIVATE_BODY_8194' WHERE rowid=?",(message_row['rowid'],))
+        assert c.execute("SELECT COUNT(*) FROM chat_messages_fts WHERE chat_messages_fts MATCH 'SYNTHETIC_STALE_PRIVATE_BODY_8194'").fetchone()[0]==1
+        # Simulate a legacy conversion that replaced canonical content without
+        # touching FTS; a delete command using the current ciphertext cannot
+        # remove the stale plaintext token, so key insertion must rebuild.
+        c.execute('DROP TRIGGER chat_messages_fts_update')
+        c.execute("UPDATE chat_messages SET content='private1.synthetic-ciphertext' WHERE rowid=?",(message_row['rowid'],))
+        assert c.execute("SELECT COUNT(*) FROM chat_messages_fts WHERE chat_messages_fts MATCH 'SYNTHETIC_STALE_PRIVATE_BODY_8194'").fetchone()[0]==1
+        c.execute('INSERT INTO chat_folder_keys(folder_id,envelope,created) VALUES (?,?,?)',(protected['id'],'{}',sp.now()))
+        assert c.execute("SELECT COUNT(*) FROM chat_messages_fts WHERE chat_messages_fts MATCH 'SYNTHETIC_STALE_PRIVATE_BODY_8194'").fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM chat_info_fts WHERE chat_info_fts MATCH 'SYNTHETIC_STALE_PRIVATE_TITLE_8194'").fetchone()[0]==0
+
 def test_private_folder_rejects_managed_attachment_links_until_folder_key_encryption(api):
     protected=api.post(P+'/folders',json={'name':'Synthetic attachment privacy folder'})
     assert protected.status_code==201,protected.text
