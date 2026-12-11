@@ -481,6 +481,22 @@ def test_unfiltered_fts_search_counts_message_hits_without_duplicate_chat_title(
     assert page['total']==2 and len(page['results'])==1
     assert page['results'][0]['kind']=='message' and page['results'][0]['chat_id']==saved.json()['id']
 
+def test_unfiltered_fts_bounded_prefetch_matches_final_conversation_update_order(api):
+    text='tie rank pagination marker 481516'
+    older_chat=api.post(P+'/chats',json={'title':'Older conversation','messages':[{'role':'user','content':text}]})
+    newer_chat=api.post(P+'/chats',json={'title':'Newer conversation','messages':[{'role':'user','content':text}]})
+    assert older_chat.status_code==newer_chat.status_code==201
+    # The first chat's message remains older, but its conversation is updated
+    # after the second chat. Equal-rank final ordering therefore prefers it.
+    reordered=api.put(P+f"/chats/{older_chat.json()['id']}/organize",json={
+        'title':'Recently updated conversation','tags':'','revision':older_chat.json()['revision'],
+        'meta':older_chat.json()['meta'],
+    })
+    assert reordered.status_code==200,reordered.text
+    result=api.get(P+'/search',params={'query':'481516','limit':1}).json()
+    assert result['total']==2 and len(result['results'])==1
+    assert result['results'][0]['chat_id']==older_chat.json()['id']
+
 def test_indexed_search_filter_matrix(api):
     target_folder=folder(api,'Search filter folder')['id']
     project=link(api,'project','Search filter project')

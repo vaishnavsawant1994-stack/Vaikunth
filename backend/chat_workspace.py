@@ -1006,7 +1006,10 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             matched_message_chats={row['chat_id'] for row in c.execute(f'''SELECT DISTINCT m.chat_id FROM chat_messages_fts
                 JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid JOIN records r ON r.id=m.chat_id
                 LEFT JOIN chat_meta cm ON cm.id=m.chat_id WHERE chat_messages_fts MATCH ? AND {message_filter}''',(match,))}
-            rows=c.execute(message_select+f''' AND {message_filter} ORDER BY rank,m.created DESC LIMIT ?''',(match,page_end))
+            # Keep SQL's bounded prefetch order identical to add_result's final
+            # tie-breaks. Otherwise an equal-ranked hit from a recently updated
+            # conversation can be omitted before Python merges title results.
+            rows=c.execute(message_select+f''' AND {message_filter} ORDER BY rank,r.updated DESC,m.created DESC LIMIT ?''',(match,page_end))
         else:
             rows=c.execute(message_select+' ORDER BY rank,m.created DESC',(match,))
         for row in rows:
