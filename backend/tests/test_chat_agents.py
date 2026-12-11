@@ -41,10 +41,10 @@ def fake_local_planner(monkeypatch, plans):
     monkeypatch.setattr(main, 'ollama_request', call)
 
 
-def plan(api, chat, request_id=None):
+def plan(api, chat, request_id=None, model='synthetic-local:latest'):
     return api.post(P + '/chats/' + chat['id'] + '/agent-runs/plan', json={
         'revision': chat['revision'], 'request_id': request_id or str(uuid.uuid4()),
-        'model': 'synthetic-local:latest',
+        'model': model,
     })
 
 
@@ -181,6 +181,36 @@ def test_agent_plan_rejects_duplicate_tasks_and_canonicalizes_request_id(api, mo
     assert response.status_code==502
     assert api.get(P+f"/chats/{chat['id']}/agent-runs").json()['runs']==[]
     with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==0
+
+
+def test_plan_request_id_cannot_be_reused_with_a_different_model(api, monkeypatch):
+    models={'synthetic-local:latest','synthetic-local:alternate'}
+
+    async def call(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':model} for model in sorted(models)]}
+        assert path=='/api/chat'
+        selected=kwargs['json']['model']
+        return {'message':{'content':json.dumps({
+            'summary':f'Plan from {selected}.',
+            'tasks':[{'title':'Review local model output','description':'Record the synthetic model selection check.'}],
+        })}}
+
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    monkeypatch.setattr(main,'ollama_request',call)
+    chat=saved(api)
+    request_id=str(uuid.uuid4())
+    first=plan(api,chat,request_id,'synthetic-local:latest')
+    assert first.status_code==200,first.text
+    assert first.json()['model']=='synthetic-local:latest'
+
+    conflicting=plan(api,chat,request_id,'synthetic-local:alternate')
+    assert conflicting.status_code==409
+    assert conflicting.json()['detail']=='Agent request ID is already used by another plan.'
+    assert api.get(P+f"/chats/{chat['id']}/agent-runs").json()['runs']==[first.json()]
+    with sp.db() as c:
+        rows=c.execute('SELECT request_id,model FROM chat_agent_runs').fetchall()
+        assert [tuple(row) for row in rows]==[(request_id,'synthetic-local:latest')]
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==0
 
 

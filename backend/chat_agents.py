@@ -158,9 +158,9 @@ def _run(c, run_id):
 def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
     with cw.store(True) as c:
         ensure_tables(c)
-        old = c.execute('SELECT run_id,chat_id,revision FROM chat_agent_runs WHERE request_id=?', (request_id,)).fetchone()
+        old = c.execute('SELECT run_id,chat_id,revision,model FROM chat_agent_runs WHERE request_id=?', (request_id,)).fetchone()
         if old:
-            if old['chat_id'] != chat_id or old['revision'] != revision:
+            if old['chat_id'] != chat_id or old['revision'] != revision or old['model'] != model:
                 raise HTTPException(409, 'Agent request ID is already used by another plan.')
             return _run(c, old['run_id'])
         item = cw.conversation(c, chat_id, include_messages=False)

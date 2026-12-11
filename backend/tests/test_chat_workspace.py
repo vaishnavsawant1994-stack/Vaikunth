@@ -645,6 +645,8 @@ def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_
     assert updated.json()['messages'][10]['id']==chat['messages'][10]['id']
     branch=api.post(P+f'/chats/{ident}/fork',json={'title':'Long branch','through':1001})
     assert branch.status_code==201 and len(branch.json()['messages'])==1001
+    bounded_branch=api.post(P+f'/chats/{ident}/fork',params={'include_messages':'false'},json={'title':'Bounded long branch','through':1001})
+    assert bounded_branch.status_code==201 and bounded_branch.json()['message_count']==1001 and bounded_branch.json()['messages']==[]
     monkeypatch.setattr(sp,'ROOT',tmp_path/'data')
     restarted=TestClient(main.app)
     recovered=restarted.get(P+f'/chats/{ident}/messages',params={'offset':1000,'limit':10})
@@ -654,6 +656,10 @@ def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_
         row=sp.get_record(c,ident)
         assert row['content']=='[]'
         assert c.execute('SELECT COUNT(*) FROM chat_messages WHERE chat_id=?',(ident,)).fetchone()[0]==1001
+    version_id=api.get(P+f'/chats/{ident}/versions').json()['versions'][0]['id']
+    current=api.get(P+f'/chats/{ident}',params={'include_messages':'false'}).json()
+    restored=api.post(P+f'/chats/{ident}/versions/{version_id}/restore',params={'include_messages':'false'},json={'revision':current['revision']})
+    assert restored.status_code==200 and restored.json()['message_count']==1000 and restored.json()['messages']==[]
 
 def test_chat_create_retry_is_idempotent(api):
     key='request-retry-123';payload={'title':'Retry-safe','messages':[{'role':'user','content':'once'}],'idempotency_key':key}
@@ -1205,9 +1211,10 @@ def test_semantic_candidates_decrypt_only_unlocked_private_chat_content(api):
     configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':phrase})
     assert configured.status_code==200,configured.text
     current=create(api,'Synthetic protected retrieval current',{'folder':folder_id})
+    private_content='SYNTHETIC_PRIVATE_RETRIEVAL_MARKER verified in the private source. '+'x'*1800
     source=api.post(P+'/chats',json={'title':'Synthetic protected retrieval source','meta':{'folder':folder_id},'messages':[
         {'role':'user','content':'A separate synthetic prompt.'},
-        {'role':'assistant','content':'SYNTHETIC_PRIVATE_RETRIEVAL_MARKER verified in the private source.'},
+        {'role':'assistant','content':private_content},
     ]})
     assert source.status_code==201,source.text
     with sp.db() as c:
@@ -1216,7 +1223,8 @@ def test_semantic_candidates_decrypt_only_unlocked_private_chat_content(api):
     candidates=related_context_candidates(current['id'],query='unmatched retrieval words')
     source_candidates=[candidate for candidate in candidates if candidate['chat_id']==source.json()['id']]
     assert source_candidates and all(candidate['title']=='Synthetic protected retrieval source' for candidate in source_candidates)
-    assert any('SYNTHETIC_PRIVATE_RETRIEVAL_MARKER' in candidate['content'] for candidate in source_candidates)
+    recovered=next(candidate['content'] for candidate in source_candidates if 'SYNTHETIC_PRIVATE_RETRIEVAL_MARKER' in candidate['content'])
+    assert recovered==private_content[:900] and len(recovered)==900
     assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
     with pytest.raises(chat_workspace.HTTPException) as locked:
         related_context_candidates(current['id'],query='unmatched retrieval words')

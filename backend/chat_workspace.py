@@ -1724,14 +1724,15 @@ def organize(ident:str,p:Rename,request:Request,include_messages:bool=True):
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),sp.now(),ident));sp.audit(c,'chat_organized','memory',ident);return conversation(c,ident,include_messages=include_messages)
 
 @router.post('/chats/{ident}/fork',status_code=201)
-def fork(ident:str,p:Fork,request:Request):
+def fork(ident:str,p:Fork,request:Request,include_messages:bool=True):
     voice.guard(request)
     with store(True) as c:
         old=conversation(c,ident)
         if old['meta']['deleted'] or old['meta']['archived'] or p.through>len(old['messages']):raise HTTPException(422,'Invalid branch point.')
         branch=old['messages'][:p.through];live_ids={x['id'] for x in branch}
         m=Meta.model_validate(old['meta']);m.pinned=False;m.favorite=False;m.archived=False;m.notes='';m.summary='';m.bookmarks=[i for i in m.bookmarks if i<p.through];m.bookmark_ids=[i for i in m.bookmark_ids if i in live_ids];m.provenance={i:v for i,v in m.provenance.items() if i<p.through}
-        return save(c,Save(title=p.title,messages=branch,tags=old['tags'],meta=m))
+        created=save(c,Save(title=p.title,messages=branch,tags=old['tags'],meta=m))
+        return conversation(c,created['id'],include_messages=include_messages)
 
 @router.delete('/chats/{ident}')
 def purge(ident:str,request:Request,confirm:bool=False):
@@ -1816,7 +1817,7 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
             match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
             rows=c.execute(f'''WITH matches AS (
                 SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,
-                    substr(m.content,1,900) AS content,r.payload AS record,
+                    m.content AS content,r.payload AS record,
                     bm25(chat_messages_fts) AS rank
                 FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
                 JOIN records r ON r.id=m.chat_id JOIN chat_meta cm ON cm.id=m.chat_id
@@ -1845,7 +1846,7 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
                 AND COALESCE(json_extract(cm.payload,'$.deleted'),0)=0
                 AND json_extract(cm.payload,'$.{scope_key}')=?
             ORDER BY r.updated DESC LIMIT 30
-        ) SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,substr(m.content,1,900) AS content,e.record
+        ) SELECT m.chat_id,m.message_id,m.ordinal,m.created,m.role,m.content AS content,e.record
             FROM eligible e JOIN chat_messages m ON m.chat_id=e.chat_id
                 AND m.ordinal>=COALESCE((SELECT MAX(last.ordinal)-1 FROM chat_messages last WHERE last.chat_id=e.chat_id),0)
             ORDER BY m.created DESC LIMIT 60''',(ident,scope_id)).fetchall()
@@ -1859,7 +1860,7 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
         for row in selected[:60]:
             try:
                 source_meta=meta(c,row['chat_id'])
-                content=reveal_chat_content(c,source_meta.folder,row['message_id'],row['content'])
+                content=reveal_chat_content(c,source_meta.folder,row['message_id'],row['content'])[:900]
                 record_payload=reveal_private_record_metadata(c,row['chat_id'],json.loads(row['record']))
                 title=sp.Record.model_validate(record_payload).title
             except HTTPException as exc:
@@ -2210,14 +2211,15 @@ def versions(ident:str,request:Request):
         return {'versions':[{'id':r['id'],'created':r['created'],'messages':len(VersionContent.model_validate_json(reveal_private_json(c,item['meta']['folder'],r['id'],r['payload'])).messages)} for r in c.execute('SELECT * FROM chat_versions WHERE chat_id=? ORDER BY created DESC',(ident,))]}
 
 @router.post('/chats/{ident}/versions/{version}/restore')
-def restore_version(ident:str,version:str,p:VersionRestore,request:Request):
+def restore_version(ident:str,version:str,p:VersionRestore,request:Request,include_messages:bool=True):
     voice.guard(request)
     with store(True) as c:
         old=conversation(c,ident)
         r=c.execute('SELECT payload FROM chat_versions WHERE id=? AND chat_id=?',(version,ident)).fetchone()
         if not r:raise HTTPException(404,'Version not found.')
         v=VersionContent.model_validate_json(reveal_private_json(c,old['meta']['folder'],version,r[0]));m=Meta.model_validate(old['meta']);m.bookmarks=v.bookmarks;m.bookmark_ids=v.bookmark_ids;m.provenance=v.provenance
-        return save(c,Save(title=old['title'],tags=old['tags'],messages=v.messages,meta=m,revision=p.revision),ident)
+        save(c,Save(title=old['title'],tags=old['tags'],messages=v.messages,meta=m,revision=p.revision),ident)
+        return conversation(c,ident,include_messages=include_messages)
 
 @router.post('/import',status_code=201)
 def import_chat(p:ImportChat,request:Request):
