@@ -902,6 +902,33 @@ def test_backup_folders_links_and_versions(api,monkeypatch,tmp_path):
     assert restore.json()['messages']==c['messages']
     assert len(api.get(P+'/chats/'+i+'/versions').json()['versions'])==2
 
+def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch,tmp_path):
+    created=api.post(P+'/folders',json={'name':'Synthetic key backup folder'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    phrase='synthetic portable folder phrase'
+    configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':phrase})
+    assert configured.status_code==200,configured.text
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
+    password='synthetic encrypted backup password'
+    exported=api.post('/api/setup/backup/export',json={'password':password})
+    assert exported.status_code==200,exported.text
+    snapshot=sp.decrypt(exported.json()['envelope'],password)
+    stored=snapshot['chat_workspace']['folder_keys'][folder_id]
+    assert set(stored['envelope']['wrappers'])=={'passphrase'}
+    assert phrase not in json.dumps(snapshot)
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'restored-private-key')
+    restore_data={'password':password,'envelope':exported.json()['envelope'],'confirm':False}
+    preview=api.post('/api/setup/backup/restore',json=restore_data)
+    assert preview.status_code==200,preview.text
+    assert preview.json()['new_folder_keys']==1
+    restored=api.post('/api/setup/backup/restore',json={**restore_data,'confirm':True})
+    assert restored.status_code==200,restored.text
+    status=api.get(P+f'/folders/{folder_id}/key-protection').json()
+    assert status['key_protection_configured'] and not status['unlocked']
+    unlocked=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':phrase})
+    assert unlocked.status_code==200,unlocked.text
+
 def test_version_restore_conflict_and_bookmark_bounds(api):
     c=create(api);i=c['id'];assert organize(api,c,bookmarks=[99]).status_code==422
     r=api.put(P+'/chats/'+i,json={'title':c['title'],'messages':[{'role':'user','content':'new message'}],'revision':c['revision'],'meta':c['meta']});assert r.status_code==200
