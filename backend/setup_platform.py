@@ -369,7 +369,7 @@ def local_context(query):
         if not p.context_enabled:raise HTTPException(403,'Enable local context in Setup Memory first.')
         records=search_records(c,['memory','knowledge'],query,5,True)
         # Bounds are per record, and raw content is clearly distinguished from instructions.
-        ctx=[{'source':r['id'],'title':r['title'],'content':r['content'][:1800]} for r in records]
+        ctx=[{'source':r['id'],'title':r['title'],'kind':r['kind'],'content':r['content'][:1800]} for r in records]
         profile={'name':p.owner_name,'language':p.language,'preferences':p.personalization,'style':p.personality,'custom_instructions':p.custom_instructions}
         audit(c,'local_context','memory')
         return json.dumps({'profile':profile,'references':ctx},ensure_ascii=False), [r['id'] for r in records]

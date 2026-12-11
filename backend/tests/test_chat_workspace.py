@@ -1063,10 +1063,12 @@ def test_scope_model_override_and_cloud_rejection(api,monkeypatch):
     assert api.post('/api/chat',json=p).status_code==403
     r=api.post('/api/chat',json={**p,'local_model':'local:3b'});assert r.status_code==200,r.text
     assert r.json()['provider']=='local' and r.json()['model']=='local:3b' and r.json()['context_sources']==[f['id']]
+    assert r.json()['context_citations']==[{'id':f['id'],'title':'Allowed','kind':'folder_instructions'}]
     assert 'Project Allowed' in seen[-1]['messages'][0]['content'] and 'Forbidden' not in seen[-1]['messages'][0]['content']
     assert api.post('/api/chat',json={**p,'local_model':'not-installed'}).status_code==409
     assert api.post('/api/chat',json={'messages':p['messages'],'local_only':True}).status_code==403
     r=api.post('/api/chat',json={'messages':p['messages'],'workspace_folder_id':f['id'],'local_model':'local:3b','use_local_context':True});assert r.status_code==200 and r.json()['context_sources']==[f['id']]
+    assert r.json()['context_citations']==[{'id':f['id'],'title':'Allowed','kind':'folder_instructions'}]
 
 def test_preferences_import_merge_and_unlink(api):
     assert api.get(P+'/preferences').json()=={'auto_save':False,'draft_recovery':False,'restore_tabs':False}
