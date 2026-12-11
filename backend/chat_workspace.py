@@ -972,7 +972,16 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
     with store() as c:
         # Count every authorized match but retain only the requested prefix.
         # Common terms can match every message in a long conversation.
-        page_end=offset+limit;ordered=[];total=0;serial=0;matched_message_chats=set()
+        page_end=offset+limit;ordered=[];total=0;serial=0;matched_message_chats=set();record_meta_cache={}
+        def record_and_meta(row):
+            chat_id=row['chat_id']
+            cached=record_meta_cache.get(chat_id)
+            if cached is None:
+                raw=json.loads(row['record'])
+                metadata=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
+                cached=(raw,metadata)
+                record_meta_cache[chat_id]=cached
+            return cached
         def add_result(item):
             nonlocal total,serial
             total+=1
@@ -988,7 +997,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             JOIN records r ON r.id=m.chat_id LEFT JOIN chat_meta cm ON cm.id=m.chat_id
             WHERE chat_messages_fts MATCH ? ORDER BY rank,m.created DESC''',(match,))
         for row in rows:
-            raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
+            raw,meta=record_and_meta(row)
             if not allowed(meta,raw,row['created'],row['model'],row['provider']):continue
             matched_message_chats.add(row['chat_id'])
             add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
@@ -1002,7 +1011,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             WHERE chat_info_fts MATCH ? ORDER BY rank''',(match,))
         for row in info_rows:
             if row['chat_id'] in matched_message_chats:continue
-            raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
+            raw,meta=record_and_meta(row)
             if not allowed(meta,raw):continue
             excerpt=next((row[k] for k in ('title_excerpt','tag_excerpt','notes_excerpt','summary_excerpt') if '[' in (row[k] or '')),(row['title_excerpt'] or raw.get('title','')))
             add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
@@ -1020,7 +1029,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
                     JOIN records r ON r.id=cm.id
                     WHERE chat_attachment_fts MATCH ? ORDER BY rank'''
             for row in c.execute(sql,(match,)):
-                raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata'])
+                raw,meta=record_and_meta(row)
                 if not allowed(meta,raw,row['created']):continue
                 add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'attachment','created':row['created'],'model':meta.preferred_model,'provider':'','excerpt':row['excerpt'] or row['filename']+' · '+(row['file_title'] or '')+' · '+row['media_type'],'kind':'attachment','rank':row['rank']})
         if not any((folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)) and view=='all':

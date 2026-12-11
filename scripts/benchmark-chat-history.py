@@ -86,9 +86,10 @@ def main_benchmark():
             sp.ROOT = Path(temporary) / "setup"
             with TestClient(main.app) as client:
                 for count in (100, 1_000, 5_000, 10_000):
+                    search_term = {100: "probealpha", 1_000: "probebeta", 5_000: "probeingamma", 10_000: "probedelta"}[count]
                     messages = [
                         {"id": str(uuid.uuid4()), "role": "user" if i % 2 == 0 else "assistant",
-                         "content": f"Synthetic history message {i}: " + ("x" * 80)}
+                         "content": f"Synthetic {search_term} history message {i}: " + ("x" * 80)}
                         for i in range(count)
                     ]
                     # The app's normal JSON request cap is 350 KB. Larger histories
@@ -106,6 +107,10 @@ def main_benchmark():
                     opened, open_metrics = timed(client, "GET", f"{base}/chats/{ident}?include_messages=false")
                     latest, latest_metrics = timed(client, "GET", f"{base}/chats/{ident}/messages?offset={max(0, count-50)}&limit=50")
                     older, older_metrics = timed(client, "GET", f"{base}/chats/{ident}/messages?offset={max(0, count-100)}&limit=50")
+                    search, search_metrics = timed(
+                        client, "GET", base + "/search",
+                        params={"query": search_term, "limit": 30},
+                    )
                     _, append_metrics = timed(
                         client, "POST", f"{base}/chats/{ident}/messages/append",
                         json={"revision": opened.json()["revision"], "expected_count": count,
@@ -116,6 +121,8 @@ def main_benchmark():
                     assert opened.json()["message_count"] == count
                     assert len(latest.json()["messages"]) == min(50, count)
                     assert len(older.json()["messages"]) == min(50, count)
+                    assert search.json()["total"] == count
+                    assert len(search.json()["results"]) == min(30, count)
                     db_size = (Path(temporary) / "setup" / "platform.sqlite3").stat().st_size
                     results.append({
                         "messages": count,
@@ -123,6 +130,9 @@ def main_benchmark():
                         "open_metadata": open_metrics,
                         "latest_page": latest_metrics,
                         "older_page": older_metrics,
+                        "indexed_search": search_metrics,
+                        "search_total": search.json()["total"],
+                        "search_returned": len(search.json()["results"]),
                         "incremental_append": append_metrics,
                         "loaded_message_count": len(latest.json()["messages"]),
                         "database_bytes": db_size,
