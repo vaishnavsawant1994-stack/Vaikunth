@@ -394,3 +394,8 @@ Starting baseline: e56627dd35c06efe9b04da5201b64e509a85f724; native paging accep
 
 - Windows CI runs **48682928329** (`4646492`) and **48683644620** (`e24ba9a`) both completed successfully, including backend/frontend checks, Rust/runtime security checks, Windows installer generation, checksum generation, and artifact upload.
 - On the same current source, `scripts/test-all.ps1` passed **221 backend tests**, **16 frontend tests**, TypeScript checking, and Vite production build (**444.72 KB JS / 130.64 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and runtime/security tests **3/3**. These regression results do not close remaining phase acceptance gates; CHAT-O and CHAT-P remain partial/unqualified.
+
+### CHAT-C abrupt-process migration recovery (working slice, 2026-12-11)
+
+- Added a disposable-database integration regression that starts a subprocess with a legacy conversation, forces an uncommitted normalized-message write, and exits abruptly with `os._exit` during migration. Reopening the SQLite database rolled back the partial row; retry migrated the original messages successfully with the same conversation ID and schema version 5.
+- Focused Windows test passed: **1/1**. Current full verification passed **222 backend tests**, **16 frontend tests**, TypeScript/Vite (**444.72 KB JS / 130.64 KB gzip**), Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. This strengthens migration recovery evidence but does not by itself close CHAT-C or v0.8 qualification.

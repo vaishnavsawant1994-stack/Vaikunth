@@ -1,7 +1,11 @@
 import json
 import base64
 import io
+import os
+import subprocess
+import sys
 import uuid
+from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from backend import main, setup_platform as sp, chat_workspace
@@ -279,6 +283,35 @@ def test_operational_v1_backup_restore_then_migration_retry_in_disposable_databa
     migrated=api.get(P+'/chats/'+ident)
     assert migrated.status_code==200 and migrated.json()['id']==ident
     assert [m['content'] for m in migrated.json()['messages']]==['pre-migration prompt','pre-migration reply']
+
+def test_process_crash_during_legacy_migration_rolls_back_and_retries(tmp_path,monkeypatch):
+    """Exercise SQLite recovery after abrupt process exit, without touching owner data."""
+    root=tmp_path/'abrupt-migration-db';monkeypatch.setattr(sp,'ROOT',root)
+    ident=str(uuid.uuid4());messages=[{'role':'user','content':'crash drill prompt'},{'role':'assistant','content':'crash drill reply'}]
+    record=sp.Record(module='memory',kind='conversation',title='Abrupt migration drill',content=json.dumps(messages))
+    with sp.db() as c:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,'memory',record.model_dump_json(),sp.now(),sp.now()))
+    crash_script='''
+import os, uuid
+from backend import chat_workspace as cw, setup_platform as sp
+def crash_after_partial_write(c, identifiers=None):
+    c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',
+        (os.environ['VAIKUNTH_CRASH_DRILL_ID'],str(uuid.uuid4()),0,'user','uncommitted partial migration',sp.now()))
+    os._exit(73)
+cw.migrate_legacy_records=crash_after_partial_write
+with sp.db() as c:
+    cw.ensure_tables(c)
+'''
+    env=os.environ.copy();env['VAIKUNTH_SETUP_DIR']=str(root);env['VAIKUNTH_CRASH_DRILL_ID']=ident
+    crashed=subprocess.run([sys.executable,'-c',crash_script],cwd=str(Path(__file__).resolve().parents[2]),env=env,check=False,timeout=30)
+    assert crashed.returncode==73
+    with sp.db() as c:
+        assert json.loads(sp.get_record(c,ident)['content'])==messages
+        assert c.execute('SELECT COUNT(*) FROM chat_messages').fetchone()[0]==0
+    with chat_workspace.store() as c:
+        recovered=chat_workspace.conversation(c,ident)
+        assert recovered['id']==ident
+        assert [m['content'] for m in recovered['messages']]==['crash drill prompt','crash drill reply']
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
 
 def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_path,monkeypatch):
     payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
