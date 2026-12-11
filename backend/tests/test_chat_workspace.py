@@ -115,6 +115,23 @@ def folder(api,name,parent=''):
     assert r.status_code==201,r.text
     return r.json()
 
+def test_folder_move_cannot_strand_content_encrypted_by_inherited_key(api):
+    root=folder(api,'Synthetic protected parent')
+    phrase='synthetic protected ancestor recovery phrase'
+    assert api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':phrase}).status_code==200
+    child_id=str(uuid.uuid4())
+    child=chat_workspace.Folder(name='Synthetic imported child',parent=root['id'],color='blue')
+    with chat_workspace.store(True) as c:
+        c.execute('INSERT INTO chat_folders VALUES (?,?)',(child_id,child.model_dump_json()))
+    saved=create(api,'Synthetic inherited-key chat',{'folder':child_id})
+    with chat_workspace.store() as c:
+        stored=c.execute('SELECT content FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT 1',(saved['id'],)).fetchone()['content']
+        assert 'hello there' not in stored
+    moved=api.put(P+f'/folders/{child_id}',json={**child.model_dump(),'parent':''})
+    assert moved.status_code==409 and 'protected-content migration workflow' in moved.json()['detail']
+    reopened=api.get(P+f"/chats/{saved['id']}")
+    assert reopened.status_code==200 and reopened.json()['messages'][0]['content']=='hello there'
+
 def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(api):
     root=folder(api,'Export root');child=folder(api,'Nested export',root['id']);other=folder(api,'Outside export')
     create(api,'Root chat',{'folder':root['id']});create(api,'Nested chat',{'folder':child['id']});create(api,'Outside chat',{'folder':other['id']})

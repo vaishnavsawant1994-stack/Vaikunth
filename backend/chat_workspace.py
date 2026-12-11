@@ -1386,6 +1386,20 @@ def update_folder(ident:str,p:Folder,request:Request):
     with store(True) as c:
         folder(c,ident);parent=p.parent;seen={ident}
         if p.parent and folder_is_key_protected(c,p.parent):raise HTTPException(409,'Folders cannot be moved under a key-protected folder until protected folder inheritance is implemented.')
+        protected_ancestor=protected_folder_ancestor(c,ident)
+        own_key=bool(c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone())
+        target_protected=protected_folder_ancestor(c,p.parent) if p.parent else ''
+        if protected_ancestor and protected_ancestor!=ident and not own_key and target_protected!=protected_ancestor:
+            rows=[(r['id'],json.loads(r['payload']).get('parent','')) for r in c.execute('SELECT id,payload FROM chat_folders')]
+            subtree={ident};pending=[ident]
+            while pending:
+                current=pending.pop()
+                for child,parent_id in rows:
+                    if parent_id==current and child not in subtree:subtree.add(child);pending.append(child)
+            marks=','.join('?' for _ in subtree)
+            has_chats=c.execute(f"SELECT 1 FROM chat_meta WHERE json_extract(payload,'$.folder') IN ({marks}) LIMIT 1",tuple(subtree)).fetchone()
+            has_drafts=c.execute(f'SELECT 1 FROM chat_drafts WHERE folder_id IN ({marks}) LIMIT 1',tuple(subtree)).fetchone()
+            if has_chats or has_drafts:raise HTTPException(409,'This folder contains protected chats or recoverable drafts. Moving it outside its protected ancestor requires the protected-content migration workflow.')
         while parent:
             if parent in seen or len(seen)>=32: raise HTTPException(409,'Folder cycle or depth limit.')
             seen.add(parent);parent=folder(c,parent).parent
