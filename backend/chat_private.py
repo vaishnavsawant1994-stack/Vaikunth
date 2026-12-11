@@ -60,6 +60,12 @@ def _draft_entropy(draft_id: str) -> bytes:
     return b'Vaikunth recovery draft v1:' + draft_id.encode('utf-8')
 
 
+def _request_entropy(request_id: str) -> bytes:
+    if not isinstance(request_id, str) or not request_id or len(request_id) > 64:
+        raise ValueError('Invalid inference recovery request ID.')
+    return b'Vaikunth inference recovery input v1:' + request_id.encode('utf-8')
+
+
 def protect_recovery_draft(draft_id: str, content: str) -> str:
     """Protect a durable draft with Windows account DPAPI where available.
 
@@ -91,6 +97,39 @@ def unprotect_recovery_draft(draft_id: str, stored: str) -> str:
     result = decoded.decode('utf-8')
     if len(result) > 12_000:
         raise ValueError('Recovery draft exceeds the composer limit.')
+    return result
+
+
+def protect_inference_recovery_input(request_id: str, content: str) -> str:
+    """Protect retained, opt-in inference input with a request-bound Windows key.
+
+    Legacy request rows remain readable by ``unprotect_inference_recovery_input``.
+    Other platforms store an explicit plaintext marker, not encrypted content.
+    """
+    entropy = _request_entropy(request_id)
+    if not isinstance(content, str) or len(content) > 12_000:
+        raise ValueError('Inference recovery input exceeds the message limit.')
+    raw = content.encode('utf-8')
+    if os.name == 'nt':
+        return 'dpapiq1.' + _b64(_dpapi_protect(raw, entropy))
+    return 'plainq1.' + _b64(raw)
+
+
+def unprotect_inference_recovery_input(request_id: str, stored: str) -> str:
+    """Read current DPAPI/plain-marker values and older plaintext request rows."""
+    entropy = _request_entropy(request_id)
+    if not isinstance(stored, str):
+        raise ValueError('Invalid inference recovery input.')
+    if stored.startswith('dpapiq1.'):
+        decoded = _dpapi_unprotect(_unb64(stored[8:], max_bytes=64_000), entropy)
+    elif stored.startswith('plainq1.'):
+        decoded = _unb64(stored[8:], max_bytes=48_000)
+    else:
+        # Previous versions wrote the retained request input directly as UTF-8.
+        decoded = stored.encode('utf-8')
+    result = decoded.decode('utf-8')
+    if len(result) > 12_000:
+        raise ValueError('Inference recovery input exceeds the message limit.')
     return result
 
 

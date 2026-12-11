@@ -1206,7 +1206,9 @@ def test_per_chat_autosave_changes_persist_and_control_recovery_input(api):
     request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
     chat_workspace.begin_inference_request(request_id,always['id'],'runtime-a','llama3.2:latest','local',user_id,'opted in prompt')
     with chat_workspace.store() as c:
-        assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]=='opted in prompt'
+        stored=c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]
+        assert 'opted in prompt' not in stored
+        assert chat_workspace.chat_private.unprotect_inference_recovery_input(request_id,stored)=='opted in prompt'
     manual_response=organize(api,always,auto_save='manual')
     assert manual_response.status_code==200,manual_response.text
     manual=manual_response.json()
@@ -1231,7 +1233,10 @@ def test_disabling_global_autosave_clears_inherited_recovery_input(api):
     saved=create(api,'Clear opt-out recovery input')
     request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
     chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,'clear me on opt-out')
-    with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]=='clear me on opt-out'
+    with chat_workspace.store() as c:
+        stored=c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]
+        assert 'clear me on opt-out' not in stored
+        assert chat_workspace.chat_private.unprotect_inference_recovery_input(request_id,stored)=='clear me on opt-out'
     assert api.put(P+'/preferences',json={'auto_save':False}).status_code==200
     activity=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
     assert activity['retryable'] is False and activity['recoverable'] is False

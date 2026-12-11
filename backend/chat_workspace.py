@@ -621,7 +621,8 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
             try:uuid.UUID(user_message_id)
             except ValueError:raise HTTPException(422,'User message ID must be a UUID.')
         now=sp.now()
-        c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?,?,?,?,?,\'{}\',\'\',?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=\'{}\',error=\'\',updated=excluded.updated,user_message_id=excluded.user_message_id,request_input=excluded.request_input,base_revision=excluded.base_revision',(request_id,chat_id,'running',runtime_id,model,provider,now,now,user_message_id if retain_input else '',request_input if retain_input else '',item['revision']))
+        stored_input=chat_private.protect_inference_recovery_input(request_id,request_input) if retain_input else ''
+        c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?,?,?,?,?,\'{}\',\'\',?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=\'{}\',error=\'\',updated=excluded.updated,user_message_id=excluded.user_message_id,request_input=excluded.request_input,base_revision=excluded.base_revision',(request_id,chat_id,'running',runtime_id,model,provider,now,now,user_message_id if retain_input else '',stored_input,item['revision']))
         return {'status':'running'}
 
 def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
@@ -657,15 +658,17 @@ def prepare_inference_retry(request_id):
         if not row:raise HTTPException(404,'Saved inference request was not found.')
         if not row['provider'] or row['status'] not in ('interrupted','failed','cancelled'):raise HTTPException(409,'Only interrupted, failed, or cancelled requests can be retried.')
         if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request has no retained input; autosave was not enabled when it started.')
+        try:request_input=chat_private.unprotect_inference_recovery_input(request_id,row['request_input'])
+        except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
         item=conversation(c,row['chat_id'],include_messages=False)
         user=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(row['chat_id'],row['user_message_id'])).fetchone()
-        if user and (user['role']!='user' or user['content']!=row['request_input']):raise HTTPException(409,'The stable user message ID points to different content.')
+        if user and (user['role']!='user' or user['content']!=request_input):raise HTTPException(409,'The stable user message ID points to different content.')
         if not user and item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after the request. Reload and resolve the revision before retrying.')
         if user:
             tail=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 1',(row['chat_id'],)).fetchone()
             response_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'vaikunth-inference-response:'+request_id))
             if tail and tail['message_id'] not in (row['user_message_id'],response_id):raise HTTPException(409,'Newer messages exist; resolve them before retrying this request.')
-        return {'chat_id':row['chat_id'],'model':row['model'],'provider':row['provider'],'user_message_id':row['user_message_id'],'request_input':row['request_input'],'local_only':bool(item['meta']['local_only'] or item['meta']['folder'] or item['meta']['project'] or item['meta']['task'] or item['meta']['linked_files'] or item['meta']['linked_memories'])}
+        return {'chat_id':row['chat_id'],'model':row['model'],'provider':row['provider'],'user_message_id':row['user_message_id'],'request_input':request_input,'local_only':bool(item['meta']['local_only'] or item['meta']['folder'] or item['meta']['project'] or item['meta']['task'] or item['meta']['linked_files'] or item['meta']['linked_memories'])}
 
 def prepare_local_inference_retry(request_id):
     """Compatibility guard for callers that explicitly require a local retry."""
@@ -689,12 +692,14 @@ def recover_inference_request(ident:str,request_id:str,request:Request):
         assistant=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,response_id)).fetchone()
         if assistant:return {'recovered':True,'already_saved':True,'conversation':conversation(c,ident,include_messages=False)}
         if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request did not retain recovery input because autosave was not enabled when it started.')
+        try:request_input=chat_private.unprotect_inference_recovery_input(request_id,row['request_input'])
+        except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
         existing_append=c.execute('SELECT result FROM chat_append_idempotency WHERE key=? AND chat_id=?',(request_id,ident)).fetchone()
         if existing_append:
             c.execute("UPDATE chat_inference_requests SET request_input='' WHERE request_id=?",(request_id,))
             return {'recovered':True,'already_saved':True,'conversation':conversation(c,ident,include_messages=False)}
         user=c.execute('SELECT ordinal,role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,row['user_message_id'])).fetchone()
-        if user and (user['role']!='user' or user['content']!=row['request_input']):raise HTTPException(409,'The stable user message ID points to different content.')
+        if user and (user['role']!='user' or user['content']!=request_input):raise HTTPException(409,'The stable user message ID points to different content.')
         if not user and item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after the request. Reload and resolve the revision before recovery.')
         if user:
             tail=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 1',(ident,)).fetchone()
@@ -702,7 +707,7 @@ def recover_inference_request(ident:str,request_id:str,request:Request):
         count=item['message_count'];now=sp.now()
         if count+(0 if user else 1)+(0 if assistant else 1)>10000:raise HTTPException(409,'Conversation message limit reached; export or branch before recovering.')
         if not user:
-            c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',(ident,row['user_message_id'],count,'user',row['request_input'],now));count+=1
+            c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',(ident,row['user_message_id'],count,'user',request_input,now));count+=1
         if not assistant:
             c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created,parent_id,provider,model) VALUES (?,?,?,?,?,?,?,?,?)',(ident,response_id,count,'assistant',reply,now,row['user_message_id'],row['provider'],row['model']));m=Meta.model_validate(item['meta']);m.provenance[count]=Provenance(provider=row['provider'] or 'unknown',model=row['model'] or 'unknown');set_meta(c,ident,m)
         raw=sp.get_record(c,ident);record=sp.Record(module='memory',kind='conversation',title=raw['title'],content='[]',tags=raw['tags'],status='active');revision=sp.now();c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),revision,ident));c.execute("UPDATE chat_inference_requests SET request_input='',updated=? WHERE request_id=?",(revision,request_id));sp.audit(c,'chat_inference_recovered','memory',ident)
