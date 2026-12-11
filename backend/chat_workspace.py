@@ -2366,9 +2366,32 @@ def export_chat_scope_data(p:ScopeExport,request:Request,*,allow_private=False):
                 protected_id=protected_folder_ancestor(c,folder_id) if folder_id else ''
                 if protected_id and chat_private.cached_unlocked_key(protected_id) is None:continue
                 if getattr(meta(c,row['id']),p.scope)==scope_id:ids.append(row['id'])
-    if not ids and folder_bundle is not None and p.format=='json':
-        raw=json.dumps({'version':3,'folders':folder_bundle,'chats':[]},ensure_ascii=False,indent=2).encode('utf-8')
-        return Response(raw,media_type='application/json',headers={'Content-Disposition':'attachment; filename="vaikunth-chats.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+    if not ids and folder_bundle is not None:
+        if p.format=='json':
+            raw=json.dumps({'version':3,'folders':folder_bundle,'chats':[]},ensure_ascii=False,indent=2).encode('utf-8')
+            return Response(raw,media_type='application/json',headers={'Content-Disposition':'attachment; filename="vaikunth-chats.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+        names={item['id']:item['folder']['name'] for item in folder_bundle}
+        parents={item['id']:item['folder'].get('parent','') for item in folder_bundle}
+        root_name=names[root]
+        paths=[]
+        for ident in sorted(names,key=lambda value:(depths[value],names[value].casefold(),value)):
+            parts=[];current=ident;seen=set()
+            while current in names and current not in seen:
+                seen.add(current);parts.append(names[current]);current=parents[current]
+            paths.append(' / '.join(reversed(parts)))
+        if p.format=='pdf':
+            from reportlab.lib.pagesizes import letter
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import Paragraph,SimpleDocTemplate,Spacer
+            styles=getSampleStyleSheet();story=[Paragraph(html.escape(root_name),styles['Title']),Spacer(1,12),Paragraph('Empty Vaikunth folder tree export',styles['Heading2'])]
+            story.extend(Paragraph(html.escape(path),styles['BodyText']) for path in paths)
+            output=io.BytesIO();SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
+            raw=output.getvalue();media='application/pdf';ext='pdf'
+        else:
+            value=('# ' if p.format=='md' else '')+root_name+'\n\n'+('## Folder tree\n\n' if p.format=='md' else 'Folder tree:\n')+'\n'.join(('- ' if p.format=='md' else '  ') + path for path in paths)
+            raw=value.encode('utf-8');media='text/markdown' if p.format=='md' else 'text/plain;charset=utf-8';ext=p.format
+        if len(raw)>8_000_000:raise HTTPException(413,'Folder export exceeds the 8 MB limit.')
+        return Response(raw,media_type=media,headers={'Content-Disposition':f'attachment; filename="vaikunth-folder.{ext}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
     if not ids:
         raise HTTPException(404,'No conversations match this export scope.')
     if len(ids)>50:

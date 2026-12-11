@@ -167,6 +167,12 @@ def test_empty_folder_tree_can_be_exported_and_restored(api):
     assert plain.status_code==200,plain.text
     bundle=plain.json()
     assert bundle['version']==3 and bundle['chats']==[] and len(bundle['folders'])==2
+    text_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'txt'})
+    markdown_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'md'})
+    pdf_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'pdf'})
+    assert text_export.status_code==200 and b'Empty export root / Empty nested folder' in text_export.content
+    assert markdown_export.status_code==200 and b'Empty export root / Empty nested folder' in markdown_export.content
+    assert pdf_export.status_code==200 and pdf_export.content.startswith(b'%PDF')
     preview=api.post(P+'/import/folder-tree/preview',json=bundle)
     assert preview.status_code==200 and preview.json()['chat_count']==0 and preview.json()['folder_count']==2
     imported=api.post(P+'/import/folder-tree',json=bundle)

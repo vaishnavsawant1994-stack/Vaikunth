@@ -708,3 +708,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Ran the current `49ab869` web application against an isolated backend profile at `.local/qa-49ab869-browser`. Uploaded two synthetic text files in one selection from My Files; both appeared in the managed file list as encrypted at rest, the UI reported 2 files uploaded, and the browser recorded 0 console/page errors. The first attempt was correctly denied because the isolated API had not been started with the matching custom origin; rerunning with `VAIKUNTH_ALLOWED_ORIGIN=http://127.0.0.1:19164` passed.
 - Evidence screenshot: `.local/qa-49ab869-browser/multi-upload.png` (ignored local artifact). This verifies one web batch upload; drop interaction, partial failure, native acceptance, attachment key rotation/private-folder encryption, and broader file lifecycle remain open. CHAT-J and v0.8 remain partial/unqualified.
+
+### CHAT-K empty-folder document exports (2026-12-11)
+
+- Folder-scope exports now support empty folder trees in TXT, Markdown and PDF as well as the existing JSON tree bundle. Document exports include the full root-to-child folder paths, retain download safety headers and remain subject to the existing private-folder export restrictions and size limit.
+- Added regression coverage for all three document formats. Exact-source `scripts/test-all.ps1` passed **265 backend tests and 38 frontend tests**, TypeScript checking, and Vite production build (**461.68 KB JS / 135.77 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check and desktop runtime/security **3/3**. CI run **263** passed for source commit `49ab869` including installer generation; the tracker-only successor CI is still running.
+- This closes only empty-folder document export. CHAT-K attachment-aware archive transfer, broad folder/project/task export conflict handling and native export acceptance remain open; CHAT-K and v0.8 remain partial/unqualified.
