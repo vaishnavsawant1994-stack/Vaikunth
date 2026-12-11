@@ -1419,6 +1419,21 @@ def test_search_index_rebuild_repairs_attachment_fts_rows(api):
     hits=[item for item in api.get(P+'/search',params={'query':query}).json()['results'] if item['kind']=='attachment']
     assert len(hits)==1 and hits[0]['chat_id']==chat['id']
 
+def test_private_folder_rejects_managed_attachment_links_until_folder_key_encryption(api):
+    protected=api.post(P+'/folders',json={'name':'Synthetic attachment privacy folder'})
+    assert protected.status_code==201,protected.text
+    folder_id=protected.json()['id']
+    configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic folder attachment passphrase'})
+    assert configured.status_code==200,configured.text
+    uploaded=api.post('/api/setup/files',files={'file':('private_link_guard_91473.txt',b'synthetic attachment payload','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    before=api.get(P+'/library').json()
+    response=api.post(P+'/chats',json={'title':'Synthetic private attachment guard','meta':{'folder':folder_id,'linked_files':[item['record_id']]},'messages':[{'role':'user','content':'Synthetic private message.'}]})
+    assert response.status_code==409 and 'not yet encrypted with the private-folder key' in response.json()['detail']
+    after=api.get(P+'/library').json()
+    assert len(after['chats'])==len(before['chats'])
+
 def test_search_index_tracks_edit_branch_import_and_delete(api):
     chat=create(api,'Search lifecycle fixture')
     first=chat['messages'][0]

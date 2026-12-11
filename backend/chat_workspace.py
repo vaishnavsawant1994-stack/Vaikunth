@@ -1046,6 +1046,12 @@ def validate_links(c,m):
         from backend.ai_setup import valid_model
         valid_model(m.preferred_model)
     if m.folder: folder(c,m.folder)
+    # Managed file bytes and extracted record text are protected by the
+    # application attachment key, not by a private folder key. Do not let a
+    # private chat create a plaintext cross-reference to those records until
+    # folder-key attachment encryption and migration are available.
+    if m.linked_files and m.folder and folder_is_key_protected(c,m.folder):
+        raise HTTPException(409,'Managed attachments are not yet encrypted with the private-folder key. Remove linked files or use an unprotected folder.')
     for key,kind in [('project','project'),('task','task')]:
         i=getattr(m,key)
         if i:
