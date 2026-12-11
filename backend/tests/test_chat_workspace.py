@@ -1,4 +1,4 @@
-import json
+﻿import json
 import base64
 import io
 import os
@@ -258,7 +258,7 @@ def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
     monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
     recovered=api.get(P+f'/chats/{ident}');assert recovered.status_code==200
     assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
-    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
+    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
 
 def test_operational_v1_backup_restore_then_migration_retry_in_disposable_database(api,tmp_path,monkeypatch):
     ident=str(uuid.uuid4());messages=[{'role':'user','content':'pre-migration prompt'},{'role':'assistant','content':'pre-migration reply'}]
@@ -311,7 +311,7 @@ with sp.db() as c:
         recovered=chat_workspace.conversation(c,ident)
         assert recovered['id']==ident
         assert [m['content'] for m in recovered['messages']]==['crash drill prompt','crash drill reply']
-        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
 
 def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_path,monkeypatch):
     payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
@@ -615,7 +615,7 @@ def test_schema_v3_suggestion_migration_preserves_summary_provenance(api):
         chat_workspace.ensure_tables(c)
         migrated=c.execute('SELECT summary_applied FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()
         assert migrated['summary_applied']==0
-        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
     listed=api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']
     assert listed[0]['id']==suggestion['id'] and listed[0]['summary_applied'] is False
 
@@ -630,7 +630,7 @@ def test_schema_v4_summary_history_migrates_source_fingerprint(api):
         chat_workspace.ensure_tables(c)
         row=c.execute('SELECT source_fingerprint FROM chat_summary_versions WHERE id=?',(ident,)).fetchone()
         assert row['source_fingerprint']==''
-        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==5
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
     history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
     assert history[0]['id']==ident and history[0]['outdated'] is False
 
@@ -668,6 +668,9 @@ def test_search_includes_only_metadata_for_files_linked_to_conversation(api):
     upload=api.post('/api/setup/files',files={'file':('vaikunth_attachment_marker_7314.txt',b'private synthetic file','text/plain')})
     assert upload.status_code==201,upload.text
     file=upload.json()
+    knowledge=next(item for item in api.get('/api/setup/records',params={'module':'knowledge'}).json()['records'] if item['id']==file['record_id'])
+    knowledge['title']='initial_attachment_title_unique_7314'
+    assert api.put('/api/setup/records/'+file['record_id'],json={k:v for k,v in knowledge.items() if k in sp.Record.model_fields}).status_code==200
     detail=api.get(P+f"/chats/{linked['id']}").json()
     meta={**detail['meta'],'linked_files':[file['record_id']]}
     saved=api.put(P+f"/chats/{linked['id']}/organize",json={'title':detail['title'],'tags':detail['tags'],'revision':detail['revision'],'meta':meta})
@@ -679,6 +682,15 @@ def test_search_includes_only_metadata_for_files_linked_to_conversation(api):
     assert unrelated['id'] not in [item['chat_id'] for item in matches]
     outside_date=api.get(P+'/search',params={'query':'vaikunth_attachment_marker_7314','date_from':'2100-01-01'}).json()
     assert not [item for item in outside_date['results'] if item['kind']=='attachment']
+    knowledge=next(item for item in api.get('/api/setup/records',params={'module':'knowledge'}).json()['records'] if item['id']==file['record_id'])
+    knowledge.update(title='renamed attachment metadata marker 7314',tags='reindexed metadata')
+    updated=api.put('/api/setup/records/'+file['record_id'],json={k:v for k,v in knowledge.items() if k in sp.Record.model_fields})
+    assert updated.status_code==200,updated.text
+    renamed=api.get(P+'/search',params={'query':'renamed attachment metadata marker'}).json()
+    assert len([item for item in renamed['results'] if item['kind']=='attachment'])==1
+    assert not [item for item in api.get(P+'/search',params={'query':'initial_attachment_title_unique_7314'}).json()['results'] if item['kind']=='attachment']
+    assert api.delete('/api/setup/records/'+file['record_id']).status_code==200
+    assert not [item for item in api.get(P+'/search',params={'query':'renamed attachment metadata marker'}).json()['results'] if item['kind']=='attachment']
 
 def test_ai_analysis_rejects_stale_revisions_and_does_not_fallback_to_cloud(api,monkeypatch):
     from backend.ai_setup import Selection
@@ -1034,11 +1046,27 @@ def test_search_index_rebuild_repairs_missing_fts_rows(api):
     assert api.get(P+'/search',params={'query':'message recovery unique 69172'}).json()['total']==0
     rebuilt=api.post(P+'/search/rebuild')
     assert rebuilt.status_code==200,rebuilt.text
-    assert rebuilt.json()=={'message_indexed':3,'conversation_indexed':1,'folder_indexed':1}
+    assert rebuilt.json()=={'message_indexed':3,'conversation_indexed':1,'folder_indexed':1,'attachment_indexed':0}
     result=api.get(P+'/search',params={'query':'message recovery unique 69172'}).json()
     assert result['total']==1 and result['results'][0]['kind']=='message'
     folder_result=api.get(P+'/search',params={'query':'folder recovery lexical'}).json()
     assert folder_result['total']==1 and folder_result['results'][0]['kind']=='folder'
+
+def test_search_index_rebuild_repairs_attachment_fts_rows(api):
+    chat=create(api,'Attachment FTS rebuild fixture')
+    upload=api.post('/api/setup/files',files={'file':('attachment_rebuild_marker_81623.txt',b'synthetic searchable attachment','text/plain')})
+    assert upload.status_code==201,upload.text
+    file=upload.json();detail=api.get(P+f"/chats/{chat['id']}").json()
+    linked={**detail['meta'],'linked_files':[file['record_id']]}
+    assert api.put(P+f"/chats/{chat['id']}/organize",json={'title':detail['title'],'tags':detail['tags'],'revision':detail['revision'],'meta':linked}).status_code==200
+    with chat_workspace.store(True) as c:c.execute('DELETE FROM chat_attachment_fts')
+    query='attachment rebuild marker 81623'
+    assert not [item for item in api.get(P+'/search',params={'query':query}).json()['results'] if item['kind']=='attachment']
+    rebuilt=api.post(P+'/search/rebuild')
+    assert rebuilt.status_code==200,rebuilt.text
+    assert rebuilt.json()['attachment_indexed']==1
+    hits=[item for item in api.get(P+'/search',params={'query':query}).json()['results'] if item['kind']=='attachment']
+    assert len(hits)==1 and hits[0]['chat_id']==chat['id']
 
 def test_search_index_tracks_edit_branch_import_and_delete(api):
     chat=create(api,'Search lifecycle fixture')

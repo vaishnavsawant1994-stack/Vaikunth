@@ -356,6 +356,7 @@ def ensure_tables(c):
     c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chat_messages_fts USING fts5(content,content='chat_messages',content_rowid='rowid',tokenize='unicode61')")
     c.execute('CREATE VIRTUAL TABLE IF NOT EXISTS chat_info_fts USING fts5(chat_id UNINDEXED,title,tags,notes,summary,tokenize=\'unicode61\')')
     c.execute('CREATE VIRTUAL TABLE IF NOT EXISTS chat_folder_fts USING fts5(folder_id UNINDEXED,name,tokenize=\'unicode61\')')
+    c.execute('CREATE VIRTUAL TABLE IF NOT EXISTS chat_attachment_fts USING fts5(attachment_id UNINDEXED,record_id UNINDEXED,filename,title,tags,media_type,tokenize=\'unicode61\')')
     c.execute('''CREATE TRIGGER IF NOT EXISTS chat_folder_fts_insert AFTER INSERT ON chat_folders BEGIN
         INSERT INTO chat_folder_fts(folder_id,name) VALUES(new.id,json_extract(new.payload,'$.name'));
     END''')
@@ -378,6 +379,10 @@ def ensure_tables(c):
         "CREATE TRIGGER IF NOT EXISTS chat_records_fts_delete AFTER DELETE ON records WHEN old.module='memory' AND json_extract(old.payload,'$.kind')='conversation' BEGIN DELETE FROM chat_info_fts WHERE chat_id=old.id; END",
         "CREATE TRIGGER IF NOT EXISTS chat_meta_fts_insert AFTER INSERT ON chat_meta BEGIN DELETE FROM chat_info_fts WHERE chat_id=new.id; INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) SELECT r.id,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),json_extract(new.payload,'$.notes'),json_extract(new.payload,'$.summary') FROM records r WHERE r.id=new.id AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'; END",
         "CREATE TRIGGER IF NOT EXISTS chat_meta_fts_update AFTER UPDATE OF payload ON chat_meta BEGIN DELETE FROM chat_info_fts WHERE chat_id=new.id; INSERT INTO chat_info_fts(chat_id,title,tags,notes,summary) SELECT r.id,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),json_extract(new.payload,'$.notes'),json_extract(new.payload,'$.summary') FROM records r WHERE r.id=new.id AND r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'; END",
+        "CREATE TRIGGER IF NOT EXISTS chat_attachment_fts_insert AFTER INSERT ON attachments BEGIN INSERT INTO chat_attachment_fts(attachment_id,record_id,filename,title,tags,media_type) SELECT new.id,new.record_id,new.filename,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),new.media_type FROM records r WHERE r.id=new.record_id; END",
+        "CREATE TRIGGER IF NOT EXISTS chat_attachment_fts_delete AFTER DELETE ON attachments BEGIN DELETE FROM chat_attachment_fts WHERE attachment_id=old.id; END",
+        "CREATE TRIGGER IF NOT EXISTS chat_attachment_fts_update AFTER UPDATE OF record_id,filename,media_type ON attachments BEGIN DELETE FROM chat_attachment_fts WHERE attachment_id=old.id; INSERT INTO chat_attachment_fts(attachment_id,record_id,filename,title,tags,media_type) SELECT new.id,new.record_id,new.filename,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),new.media_type FROM records r WHERE r.id=new.record_id; END",
+        "CREATE TRIGGER IF NOT EXISTS chat_attachment_record_fts_update AFTER UPDATE OF payload ON records WHEN EXISTS(SELECT 1 FROM attachments WHERE record_id=new.id) BEGIN DELETE FROM chat_attachment_fts WHERE record_id=new.id; INSERT INTO chat_attachment_fts(attachment_id,record_id,filename,title,tags,media_type) SELECT a.id,a.record_id,a.filename,json_extract(new.payload,'$.title'),json_extract(new.payload,'$.tags'),a.media_type FROM attachments a WHERE a.record_id=new.id; END",
     )
     for trigger in triggers:c.execute(trigger)
     # Migration v1 copies legacy JSON arrays exactly once and preserves each conversation ID.
@@ -407,6 +412,14 @@ def ensure_tables(c):
     if version<5:
         # v5 fingerprints the stable message sources used by generated summaries.
         c.execute('UPDATE chat_schema SET version=5 WHERE id=1')
+        version=5
+    if version<6:
+        # v6 indexes supported attachment metadata for conversation-scoped FTS search.
+        c.execute('DELETE FROM chat_attachment_fts')
+        c.execute('''INSERT INTO chat_attachment_fts(attachment_id,record_id,filename,title,tags,media_type)
+            SELECT a.id,a.record_id,a.filename,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),a.media_type
+            FROM attachments a JOIN records r ON r.id=a.record_id''')
+        c.execute('UPDATE chat_schema SET version=6 WHERE id=1')
 
 @contextmanager
 def store(write=False):
@@ -918,9 +931,14 @@ def rebuild_search_indexes(request:Request):
             WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation'""")
         c.execute('DELETE FROM chat_folder_fts')
         c.execute("INSERT INTO chat_folder_fts(folder_id,name) SELECT id,json_extract(payload,'$.name') FROM chat_folders")
+        c.execute('DELETE FROM chat_attachment_fts')
+        c.execute('''INSERT INTO chat_attachment_fts(attachment_id,record_id,filename,title,tags,media_type)
+            SELECT a.id,a.record_id,a.filename,json_extract(r.payload,'$.title'),json_extract(r.payload,'$.tags'),a.media_type
+            FROM attachments a JOIN records r ON r.id=a.record_id''')
         return {'message_indexed':c.execute('SELECT COUNT(*) FROM chat_messages').fetchone()[0],
                 'conversation_indexed':c.execute("SELECT COUNT(*) FROM records WHERE module='memory' AND json_extract(payload,'$.kind')='conversation'").fetchone()[0],
-                'folder_indexed':c.execute('SELECT COUNT(*) FROM chat_folders').fetchone()[0]}
+                'folder_indexed':c.execute('SELECT COUNT(*) FROM chat_folders').fetchone()[0],
+                'attachment_indexed':c.execute('SELECT COUNT(*) FROM chat_attachment_fts').fetchone()[0]}
 
 @router.get('/search')
 def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',project_id:str='',task_id:str='',tag:str='',mode:str='',model:str='',provider:str='',date_from:str='',date_to:str='',view:Literal['all','pinned','favorites','bookmarked','archived']='all'):
@@ -988,26 +1006,19 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
         # their knowledge record. Do not expose unrelated attachment metadata.
         has_attachments=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachments'").fetchone()
         if has_attachments:
-            clauses=[];params=[]
-            for term in terms:
-                escaped=term.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
-                clauses.append("(lower(a.filename || ' ' || json_extract(ar.payload,'$.title') || ' ' || json_extract(ar.payload,'$.tags')) LIKE ? ESCAPE '\\')")
-                params.append('%'+escaped.casefold()+'%')
             sql='''SELECT DISTINCT cm.id AS chat_id,r.payload AS record,cm.payload AS metadata,
-                    a.filename,json_extract(ar.payload,'$.title') AS file_title,a.media_type,a.created
-                    FROM attachments a JOIN records ar ON ar.id=a.record_id
+                    a.filename,json_extract(ar.payload,'$.title') AS file_title,a.media_type,a.created,
+                    snippet(chat_attachment_fts,2,'[',']','…',22) AS excerpt,
+                    bm25(chat_attachment_fts) AS rank
+                    FROM chat_attachment_fts JOIN attachments a ON a.id=chat_attachment_fts.attachment_id
+                    JOIN records ar ON ar.id=a.record_id
                     JOIN chat_meta cm ON EXISTS(SELECT 1 FROM json_each(cm.payload,'$.linked_files') lf WHERE lf.value=a.record_id)
                     JOIN records r ON r.id=cm.id
-                    WHERE '''+' AND '.join(clauses)
-            for row in c.execute(sql,params):
+                    WHERE chat_attachment_fts MATCH ? ORDER BY rank'''
+            for row in c.execute(sql,(match,)):
                 raw=json.loads(row['record']);meta=Meta.model_validate_json(row['metadata'])
                 if not allowed(meta,raw,row['created']):continue
-                label=row['filename']+' · '+(row['file_title'] or '')+' · '+row['media_type']
-                excerpt=label
-                for term in terms:
-                    at=excerpt.casefold().find(term.casefold())
-                    if at>=0:excerpt=excerpt[:at]+'['+excerpt[at:at+len(term)]+']'+excerpt[at+len(term):]
-                add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'attachment','created':row['created'],'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'attachment','rank':-0.25})
+                add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'attachment','created':row['created'],'model':meta.preferred_model,'provider':'','excerpt':row['excerpt'] or row['filename']+' · '+(row['file_title'] or '')+' · '+row['media_type'],'kind':'attachment','rank':row['rank']})
         if not any((folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)) and view=='all':
             for row in c.execute("SELECT folder_id,snippet(chat_folder_fts,1,'[',']','…',18) AS excerpt,bm25(chat_folder_fts) AS rank FROM chat_folder_fts WHERE chat_folder_fts MATCH ? ORDER BY rank LIMIT 500",(match,)):
                 folder_record=c.execute('SELECT payload FROM chat_folders WHERE id=?',(row['folder_id'],)).fetchone()
