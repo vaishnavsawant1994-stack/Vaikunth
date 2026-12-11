@@ -551,12 +551,17 @@ def summary_source_fingerprint(c,chat_id,message_ids):
         values.append({'id':message_id,'role':row['role'],'content':reveal_chat_content(c,chat_meta.folder,message_id,row['content'])})
     return hashlib.sha256(json.dumps(values,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
 
-def summary_version_is_outdated(c,chat_id,row):
+def summary_version_is_outdated(c,chat_id,row,current_revision=None):
     """Compare a saved summary with its source messages, independent of chat metadata revisions."""
     source_ids=json.loads(row['source_message_ids'])
     fingerprint=summary_source_fingerprint(c,chat_id,source_ids)
     latest_ordinal=c.execute('SELECT MAX(ordinal) FROM chat_messages WHERE chat_id=?',(chat_id,)).fetchone()[0]
-    return not fingerprint or bool(row['source_fingerprint'] and fingerprint!=row['source_fingerprint']) or (latest_ordinal is not None and row['source_last']<latest_ordinal)
+    if not fingerprint:return True
+    if not row['source_fingerprint']:
+        # Legacy summaries lack enough data to distinguish a metadata edit from a
+        # source-message edit, so retain the conservative revision-based status.
+        return current_revision is not None and row['revision']!=current_revision
+    return fingerprint!=row['source_fingerprint'] or (latest_ordinal is not None and row['source_last']<latest_ordinal)
 
 @router.get('/chats/{ident}/analysis')
 def list_ai_suggestions(ident:str,request:Request):
@@ -569,7 +574,7 @@ def list_ai_suggestions(ident:str,request:Request):
             summary_outdated=False
             if r['summary_applied']:
                 version=c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? AND revision=? AND model=? AND source_first=? AND source_last=? AND summary=? ORDER BY created DESC LIMIT 1',(ident,r['revision'],r['model'],r['source_first'],r['source_last'],analysis.get('summary',''))).fetchone()
-                summary_outdated=summary_version_is_outdated(c,ident,version) if version else r['revision']!=item['revision']
+                summary_outdated=summary_version_is_outdated(c,ident,version,item['revision']) if version else r['revision']!=item['revision']
             actions=[]
             for action in c.execute('SELECT a.task_index,a.record_id FROM chat_ai_task_actions a WHERE a.suggestion_id=? ORDER BY a.task_index',(r['id'],)):
                 task_record=sp.unpack(c.execute('SELECT * FROM records WHERE id=?',(action['record_id'],)).fetchone())
@@ -588,7 +593,7 @@ def list_summary_versions(ident:str,request:Request):
         item=conversation(c,ident,include_messages=False)
         versions=[]
         for r in c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? ORDER BY created DESC LIMIT 50',(ident,)):
-            outdated=summary_version_is_outdated(c,ident,r)
+            outdated=summary_version_is_outdated(c,ident,r,item['revision'])
             versions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'summary':r['summary'],'created':r['created'],'outdated':outdated})
         return {'revision':item['revision'],'current_summary':item['meta']['summary'],'versions':versions}
 

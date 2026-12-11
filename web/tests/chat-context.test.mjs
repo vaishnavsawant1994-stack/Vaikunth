@@ -27,3 +27,18 @@ test('context citation normalization keeps bounded string fields only',()=>{
     {id:undefined,title:undefined,kind:'related_conversation'},
   ]);
 });
+
+test('context citation normalization removes duplicate stable source links',()=>{
+  assert.deepEqual(contextCitations([
+    {id:`${chatId}:${messageId}`,title:'Source · Message 1',kind:'related_conversation'},
+    {id:`${chatId}:${messageId}`,title:'Source · Message 1',kind:'related_conversation'},
+    {id:`${chatId}:74bb7c73-516c-4e72-a09f-00c06b27ad0e`,title:'Source · Message 2',kind:'related_conversation'},
+    {title:'Unidentified reference',kind:'knowledge'},
+    {title:'Unidentified reference',kind:'knowledge'},
+  ]),[
+    {id:`${chatId}:${messageId}`,title:'Source · Message 1',kind:'related_conversation'},
+    {id:`${chatId}:74bb7c73-516c-4e72-a09f-00c06b27ad0e`,title:'Source · Message 2',kind:'related_conversation'},
+    {id:undefined,title:'Unidentified reference',kind:'knowledge'},
+    {id:undefined,title:'Unidentified reference',kind:'knowledge'},
+  ]);
+});

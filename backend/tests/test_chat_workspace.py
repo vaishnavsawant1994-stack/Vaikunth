@@ -773,6 +773,12 @@ def test_schema_v4_summary_history_migrates_source_fingerprint(api):
         assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==7
     history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
     assert history[0]['id']==ident and history[0]['outdated'] is False
+    renamed=api.put(P+f"/chats/{chat['id']}",json={'title':'Renamed legacy summary','messages':chat['messages'],'revision':chat['revision'],'tags':chat['tags'],'meta':chat['meta']})
+    assert renamed.status_code==200,renamed.text
+    # Legacy summary rows have no source fingerprint, so metadata changes stay
+    # conservatively outdated rather than risking a false-current badge.
+    history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
+    assert history[0]['id']==ident and history[0]['outdated'] is True
 
 def test_summary_history_becomes_outdated_when_new_messages_are_appended(api):
     chat=create(api,'Summary coverage freshness')

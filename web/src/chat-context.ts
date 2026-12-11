@@ -15,5 +15,15 @@ export function relatedMessageTarget(citation:ContextCitation):RelatedMessageTar
 
 export function contextCitations(value:unknown):ContextCitation[]{
   if(!Array.isArray(value))return[];
-  return value.filter((item):item is ContextCitation=>!!item&&typeof item==='object'&&('id' in item||'title' in item||'kind' in item)).map(item=>({id:typeof item.id==='string'?item.id:undefined,title:typeof item.title==='string'?item.title:undefined,kind:typeof item.kind==='string'?item.kind:undefined}));
+  const seen=new Set<string>();
+  return value.filter((item):item is ContextCitation=>!!item&&typeof item==='object'&&('id' in item||'title' in item||'kind' in item)).map(item=>({id:typeof item.id==='string'?item.id:undefined,title:typeof item.title==='string'?item.title:undefined,kind:typeof item.kind==='string'?item.kind:undefined})).filter(item=>{
+    // Retrieval can surface the same stable source through more than one authorized
+    // context path. Keep one navigable citation per source while retaining entries
+    // without IDs, which cannot be safely compared.
+    if(!item.id)return true;
+    const key=`${item.kind||''}\u0000${item.id}`;
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
 }
