@@ -1824,8 +1824,20 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
             if key not in seen and per_chat.get(row['chat_id'],0)<5:
                 selected.append(row);seen.add(key);per_chat[row['chat_id']]=per_chat.get(row['chat_id'],0)+1
                 if len(selected)>=60:break
-        return [{'id':r['chat_id']+':'+r['message_id'],'chat_id':r['chat_id'],'title':sp.Record.model_validate_json(r['record']).title,
-            'ordinal':r['ordinal'],'role':r['role'],'content':r['content'],'created':r['created']} for r in selected[:60]]
+        candidates=[]
+        for row in selected[:60]:
+            try:
+                source_meta=meta(c,row['chat_id'])
+                content=reveal_chat_content(c,source_meta.folder,row['message_id'],row['content'])
+                record_payload=reveal_private_record_metadata(c,row['chat_id'],json.loads(row['record']))
+                title=sp.Record.model_validate(record_payload).title
+            except HTTPException as exc:
+                # A protected candidate is never made usable without its key.
+                if exc.status_code==423:continue
+                raise
+            candidates.append({'id':row['chat_id']+':'+row['message_id'],'chat_id':row['chat_id'],'title':title,
+                'ordinal':row['ordinal'],'role':row['role'],'content':content,'created':row['created']})
+        return candidates
 
 async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
     """Rank at most 60 authorized messages with local-only transient embeddings."""

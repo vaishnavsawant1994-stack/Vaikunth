@@ -365,6 +365,15 @@ def cleanup_attachment_migration(c):
             continue
         c.execute('DELETE FROM attachment_migration_cleanup WHERE id=?',(row['id'],))
 
+def cleanup_deleted_attachments(c):
+    """Retry ordinary managed-file deletion after a committed record removal."""
+    for row in c.execute('SELECT id,storage_name FROM attachment_delete_cleanup').fetchall():
+        if c.execute('SELECT 1 FROM attachments WHERE storage_name=?',(row['storage_name'],)).fetchone():
+            continue
+        try:attachment_path(row['storage_name']).unlink(missing_ok=True)
+        except (OSError,ValueError):continue
+        c.execute('DELETE FROM attachment_delete_cleanup WHERE id=?',(row['id'],))
+
 def validate_record(r):
     if r.kind not in KINDS.get(r.module,()): raise HTTPException(422,'Unknown record type.')
     if r.module=='browser':
@@ -401,6 +410,7 @@ def db():
             c.execute('ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1))')
         c.execute('CREATE INDEX IF NOT EXISTS attachment_record_index ON attachments(record_id)')
         c.execute('CREATE TABLE IF NOT EXISTS attachment_migration_cleanup(id TEXT PRIMARY KEY,storage_name TEXT NOT NULL UNIQUE,created TEXT NOT NULL)')
+        c.execute('CREATE TABLE IF NOT EXISTS attachment_delete_cleanup(id TEXT PRIMARY KEY,storage_name TEXT NOT NULL UNIQUE,created TEXT NOT NULL)')
         # Additive private-file store: never creates a Knowledge record or FTS row.
         # Chat/folder IDs are routing references; descriptive metadata is sealed.
         c.execute('CREATE TABLE IF NOT EXISTS private_attachments(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,folder_id TEXT NOT NULL,storage_name TEXT NOT NULL UNIQUE,size INTEGER NOT NULL,metadata TEXT NOT NULL,created TEXT NOT NULL)')
@@ -409,6 +419,7 @@ def db():
         c.execute("CREATE TRIGGER IF NOT EXISTS private_attachment_blob_cleanup BEFORE DELETE ON private_attachments BEGIN INSERT OR IGNORE INTO private_attachment_cleanup(id,storage_name,created) VALUES (OLD.id,OLD.storage_name,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END")
         cleanup_private_attachment_files(c)
         cleanup_attachment_migration(c)
+        cleanup_deleted_attachments(c)
         yield c;c.commit()
     except BaseException:
         c.rollback();raise
@@ -540,10 +551,12 @@ def delete_record(ident:str,request:Request):
         if r['module'] in ('workspace','knowledge','memory'):
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
-        attachment=c.execute('SELECT storage_name FROM attachments WHERE record_id=?',(ident,)).fetchone()
+        attachment=c.execute('SELECT id,storage_name FROM attachments WHERE record_id=?',(ident,)).fetchone()
+        if attachment:
+            c.execute('INSERT OR IGNORE INTO attachment_delete_cleanup(id,storage_name,created) VALUES (?,?,?)',(attachment['id'],attachment['storage_name'],now()))
         c.execute('DELETE FROM records WHERE id=?',(ident,));audit(c,'deleted',r['module'],ident)
     if attachment:
-        try:(ROOT/'attachments'/attachment['storage_name']).unlink(missing_ok=True)
+        try:attachment_path(attachment['storage_name']).unlink(missing_ok=True)
         except OSError: pass
     return {'deleted':True}
 

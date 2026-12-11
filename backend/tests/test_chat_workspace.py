@@ -1050,6 +1050,32 @@ def test_semantic_candidates_diversify_matches_across_conversations(api):
     assert sum(candidate['chat_id']==crowded.json()['id'] for candidate in candidates)<=5
     assert any(candidate['chat_id']==other.json()['id'] for candidate in candidates)
 
+def test_semantic_candidates_decrypt_only_unlocked_private_chat_content(api):
+    from backend.chat_workspace import related_context_candidates
+    created=api.post(P+'/folders',json={'name':'Synthetic protected retrieval scope'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    phrase='synthetic protected retrieval phrase'
+    configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':phrase})
+    assert configured.status_code==200,configured.text
+    current=create(api,'Synthetic protected retrieval current',{'folder':folder_id})
+    source=api.post(P+'/chats',json={'title':'Synthetic protected retrieval source','meta':{'folder':folder_id},'messages':[
+        {'role':'user','content':'A separate synthetic prompt.'},
+        {'role':'assistant','content':'SYNTHETIC_PRIVATE_RETRIEVAL_MARKER verified in the private source.'},
+    ]})
+    assert source.status_code==201,source.text
+    with sp.db() as c:
+        stored=c.execute('SELECT content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 1',(source.json()['id'],)).fetchone()['content']
+        assert 'SYNTHETIC_PRIVATE_RETRIEVAL_MARKER' not in stored
+    candidates=related_context_candidates(current['id'],query='unmatched retrieval words')
+    source_candidates=[candidate for candidate in candidates if candidate['chat_id']==source.json()['id']]
+    assert source_candidates and all(candidate['title']=='Synthetic protected retrieval source' for candidate in source_candidates)
+    assert any('SYNTHETIC_PRIVATE_RETRIEVAL_MARKER' in candidate['content'] for candidate in source_candidates)
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
+    with pytest.raises(chat_workspace.HTTPException) as locked:
+        related_context_candidates(current['id'],query='unmatched retrieval words')
+    assert locked.value.status_code==423
+
 def test_branch_and_duplicate(api):
     c=create(api);r=api.post(P+'/chats/'+c['id']+'/fork',json={'title':'Branch','through':1});assert r.status_code==201,r.text
     assert r.json()['id']!=c['id'] and len(r.json()['messages'])==1

@@ -1,6 +1,7 @@
 import base64
 import json
 import io
+import sqlite3
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -64,6 +65,27 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert path.read_bytes().startswith(b'VAF1') and b'local attachment text' not in path.read_bytes()
     assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
     assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
+
+def test_record_delete_retries_managed_attachment_blob_cleanup_after_unlink_failure(c,monkeypatch):
+    uploaded=c.post('/api/setup/files',files={'file':('retry-delete.txt',b'retry encrypted delete','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    with s.db() as db:storage=db.execute('SELECT storage_name FROM attachments WHERE id=?',(item['id'],)).fetchone()['storage_name']
+    path=s.ROOT/'attachments'/storage
+    real_unlink=Path.unlink
+    def fail_target(self,*args,**kwargs):
+        if self==path:raise OSError('synthetic temporary filesystem failure')
+        return real_unlink(self,*args,**kwargs)
+    monkeypatch.setattr(Path,'unlink',fail_target)
+    deleted=c.delete('/api/setup/records/'+item['record_id'])
+    assert deleted.status_code==200 and path.exists()
+    with sqlite3.connect(s.ROOT/'platform.sqlite3') as db:
+        assert db.execute('SELECT COUNT(*) FROM attachment_delete_cleanup WHERE id=?',(item['id'],)).fetchone()[0]==1
+        assert db.execute('SELECT COUNT(*) FROM attachments WHERE id=?',(item['id'],)).fetchone()[0]==0
+    monkeypatch.setattr(Path,'unlink',real_unlink)
+    with s.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM attachment_delete_cleanup WHERE id=?',(item['id'],)).fetchone()[0]==0
+    assert not path.exists()
 
 def test_managed_attachment_upload_removes_partial_file_after_write_failure(c,monkeypatch):
     real_fdopen=s.os.fdopen
@@ -178,6 +200,7 @@ def test_private_attachment_store_migrates_additively_for_existing_setup_databas
         assert db.execute("SELECT filename FROM attachments WHERE id='legacy-attachment'").fetchone()[0]=='legacy.txt'
         columns={row['name'] for row in db.execute('PRAGMA table_info(private_attachments)')}
         assert {'id','chat_id','folder_id','storage_name','size','metadata','created'}<=columns
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachment_delete_cleanup'").fetchone()
         assert db.execute('SELECT COUNT(*) FROM private_attachments').fetchone()[0]==0
         foreign_keys=db.execute('PRAGMA foreign_key_list(private_attachments)').fetchall()
         assert any(row['table']=='records' and row['from']=='chat_id' and row['to']=='id' and row['on_delete'].upper()=='CASCADE' for row in foreign_keys)
