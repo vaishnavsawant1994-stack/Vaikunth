@@ -97,6 +97,22 @@ def test_collaborative_synthesis_skips_when_fewer_than_two_models_succeed(monkey
     assert calls==['ok:latest','fail:latest']
     assert response.json()['synthesis']['ok'] is False
 
+def test_collaborative_synthesis_bounds_oversized_reply_and_marks_truncation(monkeypatch):
+    calls=0
+    async def fake(method,path,**kwargs):
+        nonlocal calls
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        calls+=1
+        if calls<3:return {'message':{'content':f'Candidate {calls}.'}}
+        return {'message':{'content':'synthesis '+('x'*(main.MAX_COMPARE_RESPONSE_CHARS+500))}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'collaborate':True,'messages':[{'role':'user','content':'Compare.'}]})
+    assert response.status_code==200,response.text
+    synthesis=response.json()['synthesis']
+    assert synthesis['ok'] is True and synthesis['truncated'] is True
+    assert synthesis['reply'].startswith('synthesis '+'x'*(main.MAX_COMPARE_RESPONSE_CHARS-len('synthesis ')))
+    assert synthesis['reply'].endswith('[Response shortened after 12,000 characters for bounded comparison.]')
+
 def test_local_model_comparison_rejects_duplicate_or_uninstalled_models(monkeypatch):
     async def fake(method,path,**kwargs):return {'models':[{'name':'qwen2.5:3b','capabilities':['completion']},{'name':'nomic-embed-text:latest','capabilities':['embedding']}]}
     monkeypatch.setattr(main,'ollama_request',fake)

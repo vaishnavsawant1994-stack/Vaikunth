@@ -307,6 +307,10 @@ def test_encrypted_folder_archive_deduplicates_shared_attachment_and_preserves_l
     uploaded=api.post('/api/setup/files',files={'file':('shared-note.txt',b'shared synthetic archive bytes','text/plain')})
     assert uploaded.status_code==201,uploaded.text
     attachment=uploaded.json()
+    record=next(item for item in api.get('/api/setup/records',params={'module':'knowledge'}).json()['records'] if item['id']==attachment['record_id'])
+    record['title']='Friendly shared attachment title'
+    updated=api.put('/api/setup/records/'+attachment['record_id'],json={key:value for key,value in record.items() if key in sp.Record.model_fields})
+    assert updated.status_code==200,updated.text
     create(api,'First linked archive chat',{'folder':root['id'],'linked_files':[attachment['record_id']]})
     create(api,'Second linked archive chat',{'folder':child['id'],'linked_files':[attachment['record_id']]})
     password='synthetic shared attachment archive passphrase'
@@ -315,6 +319,7 @@ def test_encrypted_folder_archive_deduplicates_shared_attachment_and_preserves_l
     assert exported.status_code==200,exported.text
     archive=sp.decrypt_chat_archive(exported.json()['envelope'],password)
     assert len(archive['chats'])==2 and len(archive['attachments'])==1
+    assert archive['attachments'][0]['record']['title']=='Friendly shared attachment title'
     assert {chat['meta']['linked_files'][0] for chat in archive['chats']}=={attachment['record_id']}
     assert base64.b64decode(archive['attachments'][0]['content'])==b'shared synthetic archive bytes'
 
@@ -326,6 +331,7 @@ def test_encrypted_folder_archive_deduplicates_shared_attachment_and_preserves_l
     assert len(linked_ids)==1 and attachment['record_id'] not in linked_ids
     restored_record_id=next(iter(linked_ids))
     restored_file=next(item for item in api.get('/api/setup/files').json()['files'] if item['record_id']==restored_record_id)
+    assert restored_file['filename']=='shared-note.txt' and restored_file['title']=='Friendly shared attachment title'
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'shared synthetic archive bytes'
     restored_folder_ids={chat['meta']['folder'] for chat in restored_chats}
     original_folder_ids={root['id'],child['id']}
@@ -852,6 +858,27 @@ def test_indexed_search_filter_matrix(api):
     assert ids()=={target['id']}
     assert ids(view='archived')=={other['id']}
 
+def test_message_model_filter_does_not_attribute_unstamped_messages_to_preference(api):
+    marker='messageprovenancefilter92173'
+    saved=api.post(P+'/chats',json={
+        'title':'Message provenance filter fixture',
+        'messages':[
+            {'id':'unattributed-model-hit','role':'user','content':marker},
+            {'id':'qwen-model-hit','role':'assistant','content':marker,'model':'qwen2.5:3b','provider':'local'},
+        ],
+        'meta':{'preferred_model':'llama3.2:latest'},
+    })
+    assert saved.status_code==201,saved.text
+    chat_id=saved.json()['id']
+
+    def ids(model):
+        result=api.get(P+'/search',params={'query':marker,'model':model})
+        assert result.status_code==200,result.text
+        return {item['message_id'] for item in result.json()['results'] if item['kind']=='message'}
+
+    assert ids('qwen2.5:3b')=={'qwen-model-hit'}
+    assert ids('llama3.2:latest')==set()
+
 def test_search_rejects_invalid_or_reversed_date_filters(api):
     for params in (
         {'date_from':'2025-02-30'},
@@ -1235,6 +1262,19 @@ def test_branch_and_duplicate(api):
     assert r.json()['id']!=c['id'] and len(r.json()['messages'])==1
     assert len(api.get(P+'/chats/'+c['id']).json()['messages'])==2
     assert api.post(P+'/chats/'+c['id']+'/fork',json={'title':'Bad','through':3}).status_code==422
+
+def test_large_history_fork_selects_only_requested_prefix_and_can_return_metadata_only(api):
+    messages=[{'id':str(uuid.uuid4()),'role':'user' if i%2==0 else 'assistant','content':f'bounded fork message {i}'} for i in range(1001)]
+    source=api.post(P+'/chats',json={'title':'Large bounded fork source','messages':messages})
+    assert source.status_code==201,source.text
+    forked=api.post(P+f"/chats/{source.json()['id']}/fork?include_messages=false",json={'title':'Small bounded fork','through':7})
+    assert forked.status_code==201,forked.text
+    result=forked.json()
+    assert result['message_count']==7 and result['messages']==[]
+    with chat_workspace.store() as c:
+        rows=c.execute('SELECT message_id,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal',(result['id'],)).fetchall()
+    assert [row['message_id'] for row in rows]==[message['id'] for message in messages[:7]]
+    assert [row['content'] for row in rows]==[message['content'] for message in messages[:7]]
 
 def test_origin_and_validation(api):
     assert api.get(P+'/library',headers={'Origin':'https://example.com'}).status_code==403

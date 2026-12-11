@@ -100,6 +100,11 @@ class CompareRequest(BaseModel):
 MAX_COMPARE_RESPONSE_CHARS=12_000
 MAX_COMPARE_RESPONSE_TOKENS=1_024
 
+def bound_comparison_reply(reply:str):
+    truncated=len(reply)>MAX_COMPARE_RESPONSE_CHARS
+    if truncated:reply=reply[:MAX_COMPARE_RESPONSE_CHARS].rstrip()+'\n\n[Response shortened after 12,000 characters for bounded comparison.]'
+    return reply,truncated
+
 @app.post('/api/chat-workspace/chats/{chat_id}/analyze')
 async def analyze_chat(chat_id:str,body:chat_workspace.AnalyzeRequest,http_request:Request):
     voice.guard(http_request)
@@ -343,9 +348,7 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
             if not isinstance(reply,str) or not reply.strip():
                 results.append({'model':model,'provider':'local','ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':'The model returned an empty response.'})
                 continue
-            reply=reply.strip()
-            truncated=len(reply)>MAX_COMPARE_RESPONSE_CHARS
-            if truncated:reply=reply[:MAX_COMPARE_RESPONSE_CHARS].rstrip()+'\n\n[Response shortened after 12,000 characters for bounded comparison.]'
+            reply,truncated=bound_comparison_reply(reply.strip())
             results.append({'model':model,'provider':'local','ok':True,'reply':reply,'duration_ms':round((time.perf_counter()-started)*1000,1),
                 'truncated':truncated,
                 'usage':{k:data[k] for k in ('prompt_eval_count','eval_count') if isinstance(data,dict) and isinstance(data.get(k),int)}})
@@ -368,7 +371,9 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
                 data=await ollama_request('POST','/api/chat',json={'model':model,'stream':False,'options':{'num_predict':512,'num_ctx':8192},
                     'messages':[{'role':'system','content':synthesis_system},{'role':'user','content':synthesis_input}]})
                 reply=data.get('message',{}).get('content') if isinstance(data,dict) and isinstance(data.get('message'),dict) else None
-                synthesis={'model':model,'provider':'local','ok':isinstance(reply,str) and bool(reply.strip()),'reply':reply if isinstance(reply,str) else '',
+                if isinstance(reply,str):reply,truncated=bound_comparison_reply(reply.strip())
+                else:reply,truncated='',False
+                synthesis={'model':model,'provider':'local','ok':bool(reply.strip()),'reply':reply,'truncated':truncated,
                     'duration_ms':round((time.perf_counter()-started)*1000,1),
                     'usage':{k:data[k] for k in ('prompt_eval_count','eval_count') if isinstance(data,dict) and isinstance(data.get(k),int)}}
                 if not synthesis['ok']:synthesis['error']='The collaboration model returned an empty response.'

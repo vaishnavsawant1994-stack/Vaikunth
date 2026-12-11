@@ -66,6 +66,27 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
     assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
 
+def test_managed_attachment_filename_and_type_are_separate_from_record_metadata(c):
+    uploaded=c.post('/api/setup/files',files={'file':('identity.txt',b'original managed attachment bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json();record_path='/api/setup/records/'+item['record_id']
+    renamed=c.put(record_path,json={'module':'knowledge','kind':'document','title':'Friendly attachment title','content':'renamed metadata','tags':'synthetic'})
+    assert renamed.status_code==200,renamed.text
+    reclassified=c.put(record_path,json={'module':'knowledge','kind':'note','title':item['filename'],'content':'changed record kind','tags':'synthetic'})
+    assert reclassified.status_code==409 and 'controlled by the Files manager' in reclassified.json()['detail']
+
+    updated=c.put(record_path,json={'module':'knowledge','kind':'document','title':'Friendly attachment title','content':'edited extracted text','tags':'synthetic'})
+    assert updated.status_code==200,updated.text
+    listed=c.get('/api/setup/files').json()['files']
+    listed_item=next(value for value in listed if value['id']==item['id'])
+    assert listed_item['filename']==item['filename'] and listed_item['title']=='Friendly attachment title'
+    assert c.get('/api/setup/files/'+item['id']+'/content').content==b'original managed attachment bytes'
+    with s.db() as db:
+        row=db.execute('SELECT r.payload,a.filename FROM records r JOIN attachments a ON a.record_id=r.id WHERE r.id=?',(item['record_id'],)).fetchone()
+        payload=json.loads(row['payload'])
+        assert payload['kind']=='document' and payload['title']=='Friendly attachment title' and row['filename']==item['filename']
+        assert payload['content']=='edited extracted text'
+
 def test_record_delete_retries_managed_attachment_blob_cleanup_after_unlink_failure(c,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('retry-delete.txt',b'retry encrypted delete','text/plain')})
     assert uploaded.status_code==201,uploaded.text

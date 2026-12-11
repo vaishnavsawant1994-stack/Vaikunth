@@ -1358,7 +1358,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
     terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)
     if not terms:raise HTTPException(422,'Search query must contain a word or number.')
     match=' AND '.join('"'+term.replace('"','""')+'"*' for term in terms)
-    def allowed(meta,raw,created='',message_model='',message_provider=''):
+    def allowed(meta,raw,created='',message_model='',message_provider='',is_message=False):
         if raw.get('kind')!='conversation':return False
         if meta.folder and folder_is_key_protected(c,meta.folder):
             if chat_private.cached_unlocked_key(protected_folder_ancestor(c,meta.folder)) is None:return False
@@ -1368,7 +1368,8 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
         if view=='pinned' and not meta.pinned or view=='favorites' and not meta.favorite or view=='bookmarked' and not (meta.bookmarks or meta.bookmark_ids):return False
         if folder_id and meta.folder!=folder_id or project_id and meta.project!=project_id or task_id and meta.task!=task_id or mode and meta.mode!=mode:return False
         if tag and tag.casefold() not in {v.strip().casefold() for v in raw.get('tags','').split(',')}:return False
-        if model and model.casefold() not in (message_model or meta.preferred_model).casefold() or provider and provider.casefold() not in message_provider.casefold():return False
+        selected_model=message_model if is_message else meta.preferred_model
+        if model and model.casefold() not in (selected_model or '').casefold() or provider and provider.casefold() not in message_provider.casefold():return False
         if date_from and (not created or created[:10]<date_from) or date_to and (not created or created[:10]>date_to):return False
         return True
     with store() as c:
@@ -1416,7 +1417,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             rows=c.execute(message_select+' ORDER BY rank,m.created DESC',(match,))
         for row in rows:
             raw,chat_meta=record_and_meta(row)
-            if not allowed(chat_meta,raw,row['created'],row['model'],row['provider']):continue
+            if not allowed(chat_meta,raw,row['created'],row['model'],row['provider'],is_message=True):continue
             matched_message_chats.add(row['chat_id'])
             add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':chat_meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
         if message_total is not None:total=message_total
@@ -1727,9 +1728,12 @@ def organize(ident:str,p:Rename,request:Request,include_messages:bool=True):
 def fork(ident:str,p:Fork,request:Request,include_messages:bool=True):
     voice.guard(request)
     with store(True) as c:
-        old=conversation(c,ident)
-        if old['meta']['deleted'] or old['meta']['archived'] or p.through>len(old['messages']):raise HTTPException(422,'Invalid branch point.')
-        branch=old['messages'][:p.through];live_ids={x['id'] for x in branch}
+        old=conversation(c,ident,include_messages=False)
+        if old['meta']['deleted'] or old['meta']['archived'] or p.through>old['message_count']:raise HTTPException(422,'Invalid branch point.')
+        branch=[]
+        for row in c.execute('SELECT message_id,created,role,content,parent_id,provider,model FROM chat_messages WHERE chat_id=? AND ordinal<? ORDER BY ordinal',(ident,p.through)):
+            branch.append({'id':row['message_id'],'created':row['created'],'role':row['role'],'content':reveal_chat_content(c,old['meta']['folder'],row['message_id'],row['content']),'parent_id':row['parent_id'],'provider':row['provider'],'model':row['model']})
+        live_ids={x['id'] for x in branch}
         m=Meta.model_validate(old['meta']);m.pinned=False;m.favorite=False;m.archived=False;m.notes='';m.summary='';m.bookmarks=[i for i in m.bookmarks if i<p.through];m.bookmark_ids=[i for i in m.bookmark_ids if i in live_ids];m.provenance={i:v for i,v in m.provenance.items() if i<p.through}
         created=save(c,Save(title=p.title,messages=branch,tags=old['tags'],meta=m))
         return conversation(c,created['id'],include_messages=include_messages)
@@ -2720,7 +2724,7 @@ def validate_archive_attachments(archive):
             ident=str(uuid.UUID(item.id));record_id=str(uuid.UUID(item.record_id))
             record=sp.validate_record(item.record)
             ext=Path(item.filename).suffix.casefold()
-            if '/' in item.filename or '\\' in item.filename or Path(item.filename).name!=item.filename or record.module!='knowledge' or record.kind!='document' or record.title!=item.filename or ext not in sp.ATTACHMENT_TYPES or item.media_type not in sp.ATTACHMENT_TYPES[ext]:raise ValueError()
+            if '/' in item.filename or '\\' in item.filename or Path(item.filename).name!=item.filename or record.module!='knowledge' or record.kind!='document' or ext not in sp.ATTACHMENT_TYPES or item.media_type not in sp.ATTACHMENT_TYPES[ext]:raise ValueError()
             blob=base64.b64decode(item.content,validate=True)
             total+=len(blob)
             if len(blob)!=item.size or len(blob)>sp.MAX_ATTACHMENT or hashlib.sha256(blob).hexdigest()!=item.sha256 or not sp.valid_attachment_content(ext,blob):raise ValueError()

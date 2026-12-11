@@ -537,6 +537,9 @@ def update_record(ident:str,r:Record,request:Request):
         c.execute('BEGIN IMMEDIATE');old=get_record(c,ident)
         if old['module']!=r.module:raise HTTPException(422,'Module cannot be changed.')
         if old['kind']=='conversation' or r.kind=='conversation':raise HTTPException(409,'Use Chat workspace to modify conversations.')
+        attachment=c.execute('SELECT 1 FROM attachments WHERE record_id=?',(ident,)).fetchone()
+        if attachment and r.kind!='document':
+            raise HTTPException(409,'Managed attachment document type is controlled by the Files manager.')
         if old['kind']!=r.kind or r.status=='archived':
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
