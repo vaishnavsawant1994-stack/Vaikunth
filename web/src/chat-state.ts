@@ -32,3 +32,8 @@ export function clearLastChatFolder(storage: Pick<Storage, 'removeItem'>): void 
 export function isBookmarkJumpDisabled(messageId: string, locked: boolean, navigationLocked: boolean): boolean {
   return locked || navigationLocked || messageId.trim().length === 0;
 }
+
+/** A split pane needs a different saved conversation and an available workspace. */
+export function canOpenSplitConversation(primaryId: string, splitId: string, navigationLocked: boolean): boolean {
+  return !navigationLocked && primaryId.length > 0 && splitId.length > 0 && primaryId !== splitId;
+}

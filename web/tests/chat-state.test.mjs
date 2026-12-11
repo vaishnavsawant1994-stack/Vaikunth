@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clearLastChatFolder,hasConversationChanges,isBookmarkJumpDisabled,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
+import {canOpenSplitConversation,clearLastChatFolder,hasConversationChanges,isBookmarkJumpDisabled,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
 const meta = {folder:'',summary:'',favorite:false};
@@ -43,4 +43,12 @@ test('bookmark jumps require a stable message ID and an available workspace',()=
   assert.equal(isBookmarkJumpDisabled(' ',false,false),true);
   assert.equal(isBookmarkJumpDisabled('message-42',true,false),true);
   assert.equal(isBookmarkJumpDisabled('message-42',false,true),true);
+});
+
+test('split pane opens only for a different saved conversation when navigation is available',()=>{
+  assert.equal(canOpenSplitConversation('chat-a','chat-b',false),true);
+  assert.equal(canOpenSplitConversation('chat-a','chat-a',false),false);
+  assert.equal(canOpenSplitConversation('','chat-b',false),false);
+  assert.equal(canOpenSplitConversation('chat-a','',false),false);
+  assert.equal(canOpenSplitConversation('chat-a','chat-b',true),false);
 });
