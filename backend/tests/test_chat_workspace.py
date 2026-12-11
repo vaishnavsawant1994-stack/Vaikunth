@@ -909,7 +909,7 @@ def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch
     phrase='synthetic portable folder phrase'
     configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':phrase})
     assert configured.status_code==200,configured.text
-    chat=create(api,'Synthetic protected backup conversation',{'folder':folder_id})
+    chat=create(api,'Synthetic protected backup conversation',{'folder':folder_id,'notes':'SYNTHETIC_PRIVATE_NOTE_MARKER','summary':'Synthetic private summary','preferred_model':'llama3.2','mode':'research'})
     edited=api.patch(P+f"/chats/{chat['id']}/messages/{chat['messages'][0]['id']}",json={'revision':chat['revision'],'content':'synthetic protected version phrase','idempotency_key':str(uuid.uuid4())})
     assert edited.status_code==200,edited.text
     assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
@@ -919,6 +919,10 @@ def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch
     snapshot=sp.decrypt(exported.json()['envelope'],password)
     stored=snapshot['chat_workspace']['folder_keys'][folder_id]
     assert set(stored['envelope']['wrappers'])=={'passphrase'}
+    metadata=snapshot['chat_workspace']['meta'][chat['id']]
+    assert set(metadata)<= {'folder','archived','deleted'}
+    protected_meta=snapshot['chat_workspace']['private_meta'][chat['id']]
+    assert protected_meta.startswith('private1.') and 'SYNTHETIC_PRIVATE_NOTE_MARKER' not in protected_meta
     protected_record=snapshot['chat_workspace']['private_records'][chat['id']]
     assert isinstance(protected_record,str) and protected_record.startswith('private1.')
     assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':phrase}).status_code==200
@@ -942,6 +946,9 @@ def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch
     assert unlocked.status_code==200,unlocked.text
     restored_chat=api.get(P+f"/chats/{chat['id']}")
     assert restored_chat.status_code==200 and restored_chat.json()['title']=='Synthetic protected backup conversation' and restored_chat.json()['messages'][0]['content']=='synthetic protected version phrase'
+    assert restored_chat.json()['meta']['notes']=='SYNTHETIC_PRIVATE_NOTE_MARKER'
+    assert restored_chat.json()['meta']['summary']=='Synthetic private summary'
+    assert restored_chat.json()['meta']['preferred_model']=='llama3.2'
     restored_versions=api.get(P+f"/chats/{chat['id']}/versions")
     assert restored_versions.status_code==200 and restored_versions.json()['versions'][0]['messages']==2
 
@@ -1148,7 +1155,7 @@ def test_folder_key_protection_lifecycle_is_explicit_and_empty_folder_only(api):
     assert configured.status_code==200,configured.text
     assert configured.json()['methods']==['passphrase']
     assert configured.json()['message_body_encryption'].startswith('AES-256-GCM')
-    assert configured.json()['metadata_encryption']=='not_yet_enabled'
+    assert 'per-chat settings' in configured.json()['metadata_encryption']
     status=api.get(P+f'/folders/{folder_id}/key-protection').json()
     assert status['key_protection_configured'] and status['unlocked']
     assert api.post(P+f'/folders/{folder_id}/lock').json()['locked']

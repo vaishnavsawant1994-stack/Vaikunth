@@ -485,6 +485,18 @@ def store(write=False):
                 # A locked folder stays inaccessible; malformed rows are not
                 # rewritten here and remain subject to normal recovery checks.
                 continue
+        # Keep only routing flags in plaintext; all other per-chat metadata is
+        # encrypted under the same folder key as its canonical messages.
+        for row in c.execute('SELECT id,payload FROM chat_meta').fetchall():
+            try:
+                payload=json.loads(row['payload']);folder_id=payload.get('folder','')
+                if 'private_payload' in payload or not folder_id or not folder_is_key_protected(c,folder_id) or chat_private.cached_unlocked_key(protected_folder_ancestor(c,folder_id)) is None:continue
+                public={key:payload.get(key,default) for key,default in (('folder',''),('archived',False),('deleted',False))}
+                secret={key:value for key,value in payload.items() if key not in public}
+                public['private_payload']=protect_private_json(c,folder_id,f'chat-meta:{row["id"]}',json.dumps(secret,ensure_ascii=False))
+                c.execute('UPDATE chat_meta SET payload=? WHERE id=?',(json.dumps(public,ensure_ascii=False),row['id']))
+            except (ValueError,TypeError,HTTPException):
+                continue
 
 def reveal_private_record_metadata(c,ident,payload):
     if 'private_metadata' not in payload:return payload
@@ -849,9 +861,8 @@ def put_preferences(p:ChatPreferences,request:Request):
         if not p.auto_save:
             chats=c.execute('SELECT DISTINCT chat_id FROM chat_inference_requests').fetchall()
             for row in chats:
-                meta_row=c.execute('SELECT payload FROM chat_meta WHERE id=?',(row['chat_id'],)).fetchone()
-                meta=Meta.model_validate_json(meta_row['payload']) if meta_row else Meta()
-                if not auto_save_enabled(c,meta):clear_request_recovery_content(c,row['chat_id'])
+                chat_settings=meta(c,row['chat_id'])
+                if not auto_save_enabled(c,chat_settings):clear_request_recovery_content(c,row['chat_id'])
     return p
 
 @router.get('/drafts/{draft_id}')
@@ -914,7 +925,16 @@ def folder(c,i):
 
 def meta(c,i):
     r=c.execute('SELECT payload FROM chat_meta WHERE id=?',(i,)).fetchone()
-    return Meta.model_validate_json(r[0]) if r else Meta(archived=sp.get_record(c,i)['status']=='archived')
+    if not r:return Meta(archived=sp.get_record(c,i)['status']=='archived')
+    payload=json.loads(r[0]);envelope=payload.pop('private_payload',None)
+    if envelope:
+        folder_id=payload.get('folder','')
+        encoded=reveal_private_json(c,folder_id,f'chat-meta:{i}',envelope)
+        try:secret=json.loads(encoded)
+        except (ValueError,TypeError) as exc:raise HTTPException(409,'Protected conversation metadata failed validation.') from exc
+        if not isinstance(secret,dict) or any(key in secret for key in ('folder','archived','deleted')):raise HTTPException(409,'Protected conversation metadata failed validation.')
+        payload.update(secret)
+    return Meta.model_validate_json(json.dumps(payload,ensure_ascii=False))
 
 def protected_folder_ancestor(c,folder_id):
     current=folder_id;seen=set()
@@ -1077,7 +1097,13 @@ def clear_request_recovery_content(c,chat_id):
 
 def set_meta(c,i,m):
     validate_links(c,m)
-    c.execute('INSERT INTO chat_meta VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(i,m.model_dump_json()))
+    payload=m.model_dump(mode='json')
+    if m.folder and folder_is_key_protected(c,m.folder):
+        public={key:payload[key] for key in ('folder','archived','deleted')}
+        secret={key:value for key,value in payload.items() if key not in public}
+        public['private_payload']=protect_private_json(c,m.folder,f'chat-meta:{i}',json.dumps(secret,ensure_ascii=False))
+        payload=public
+    c.execute('INSERT INTO chat_meta VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(i,json.dumps(payload,ensure_ascii=False)))
     if not auto_save_enabled(c,m):clear_request_recovery_content(c,i)
 
 def save(c,p,i=None):
@@ -1235,8 +1261,8 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             cached=record_meta_cache.get(chat_id)
             if cached is None:
                 raw=json.loads(row['record'])
-                metadata=Meta.model_validate_json(row['metadata']) if row['metadata'] else Meta()
-                cached=(raw,metadata)
+                chat_metadata=meta(c,chat_id) if row['metadata'] else Meta()
+                cached=(raw,chat_metadata)
                 record_meta_cache[chat_id]=cached
             return cached
         def add_result(item):
@@ -1270,10 +1296,10 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
         else:
             rows=c.execute(message_select+' ORDER BY rank,m.created DESC',(match,))
         for row in rows:
-            raw,meta=record_and_meta(row)
-            if not allowed(meta,raw,row['created'],row['model'],row['provider']):continue
+            raw,chat_meta=record_and_meta(row)
+            if not allowed(chat_meta,raw,row['created'],row['model'],row['provider']):continue
             matched_message_chats.add(row['chat_id'])
-            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
+            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':chat_meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
         if message_total is not None:total=message_total
         info_rows=c.execute('''SELECT f.chat_id,
             snippet(chat_info_fts,1,'[',']','…',18) AS title_excerpt,
@@ -1285,10 +1311,10 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             WHERE chat_info_fts MATCH ? ORDER BY rank''',(match,))
         for row in info_rows:
             if row['chat_id'] in matched_message_chats:continue
-            raw,meta=record_and_meta(row)
-            if not allowed(meta,raw):continue
+            raw,chat_meta=record_and_meta(row)
+            if not allowed(chat_meta,raw):continue
             excerpt=next((row[k] for k in ('title_excerpt','tag_excerpt','notes_excerpt','summary_excerpt') if '[' in (row[k] or '')),(row['title_excerpt'] or raw.get('title','')))
-            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
+            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':chat_meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':chat_meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
         # Managed files are searchable only from conversations that explicitly link
         # their knowledge record. Do not expose unrelated attachment metadata.
         has_attachments=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachments'").fetchone()
@@ -1303,9 +1329,9 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
                     JOIN records r ON r.id=cm.id
                     WHERE chat_attachment_fts MATCH ? ORDER BY rank'''
             for row in c.execute(sql,(match,)):
-                raw,meta=record_and_meta(row)
-                if not allowed(meta,raw,row['created']):continue
-                add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':meta.model_dump(),'message_id':'','ordinal':-1,'role':'attachment','created':row['created'],'model':meta.preferred_model,'provider':'','excerpt':row['excerpt'] or row['filename']+' · '+(row['file_title'] or '')+' · '+row['media_type'],'kind':'attachment','rank':row['rank']})
+                raw,chat_meta=record_and_meta(row)
+                if not allowed(chat_meta,raw,row['created']):continue
+                add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':chat_meta.model_dump(),'message_id':'','ordinal':-1,'role':'attachment','created':row['created'],'model':chat_meta.preferred_model,'provider':'','excerpt':row['excerpt'] or row['filename']+' · '+(row['file_title'] or '')+' · '+row['media_type'],'kind':'attachment','rank':row['rank']})
         if not any((folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)) and view=='all':
             for row in c.execute("SELECT folder_id,snippet(chat_folder_fts,1,'[',']','…',18) AS excerpt,bm25(chat_folder_fts) AS rank FROM chat_folder_fts WHERE chat_folder_fts MATCH ? ORDER BY rank LIMIT 500",(match,)):
                 folder_record=c.execute('SELECT payload FROM chat_folders WHERE id=?',(row['folder_id'],)).fetchone()
@@ -1351,7 +1377,7 @@ def delete_folder(ident:str,request:Request):
     voice.guard(request)
     with store(True) as c:
         folder(c,ident)
-        if any(Folder.model_validate_json(r[0]).parent==ident for r in c.execute('SELECT payload FROM chat_folders')) or any(Meta.model_validate_json(r[0]).folder==ident for r in c.execute('SELECT payload FROM chat_meta')):raise HTTPException(409,'Move chats and subfolders before deleting this folder.')
+        if any(Folder.model_validate_json(r[0]).parent==ident for r in c.execute('SELECT payload FROM chat_folders')) or any(json.loads(r[0]).get('folder','')==ident for r in c.execute('SELECT payload FROM chat_meta')):raise HTTPException(409,'Move chats and subfolders before deleting this folder.')
         if c.execute('SELECT 1 FROM chat_drafts WHERE folder_id=? LIMIT 1',(ident,)).fetchone():raise HTTPException(409,'Clear or move recoverable drafts before deleting this folder.')
         c.execute('DELETE FROM chat_folders WHERE id=?',(ident,));return {'deleted':True}
 
@@ -1379,7 +1405,7 @@ def configure_folder_key_protection(ident:str,p:FolderProtection,request:Request
         c.execute('INSERT INTO chat_folder_keys(folder_id,envelope,created) VALUES (?,?,?)',(ident,encoded,sp.now()))
         c.execute('DELETE FROM chat_folder_fts WHERE folder_id=?',(ident,))
         chat_private.cache_unlocked_key(ident,key)
-        return {'folder_id':ident,'key_protection_configured':True,'methods':sorted(envelope['wrappers'].keys()),'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'not_yet_enabled','attachments_encrypted':False}
+        return {'folder_id':ident,'key_protection_configured':True,'methods':sorted(envelope['wrappers'].keys()),'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'AES-256-GCM for conversation title/tags and per-chat settings; routing flags remain plaintext','attachments_encrypted':False}
 
 @router.post('/folders/{ident}/unlock')
 def unlock_folder(ident:str,p:FolderProtection,request:Request):
@@ -1394,7 +1420,7 @@ def unlock_folder(ident:str,p:FolderProtection,request:Request):
         except (ValueError,RuntimeError,TypeError) as exc:
             raise HTTPException(403,str(exc)) from exc
         chat_private.cache_unlocked_key(ident,key)
-        return {'folder_id':ident,'unlocked':True,'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'not_yet_enabled','attachments_encrypted':False}
+        return {'folder_id':ident,'unlocked':True,'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'AES-256-GCM for conversation title/tags and per-chat settings; routing flags remain plaintext','attachments_encrypted':False}
 
 @router.post('/folders/{ident}/lock')
 def lock_folder(ident:str,request:Request):
@@ -1411,7 +1437,7 @@ def folder_key_protection_status(ident:str,request:Request):
         row=c.execute('SELECT envelope FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone()
         if not row:return {'folder_id':ident,'key_protection_configured':False,'unlocked':False,'message_body_encryption':'not_enabled','metadata_encryption':'not_enabled','attachments_encrypted':False}
         envelope=json.loads(row['envelope'])
-        return {'folder_id':ident,'key_protection_configured':True,'methods':sorted(envelope.get('wrappers',{})),'unlocked':chat_private.cached_unlocked_key(ident) is not None,'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'not_yet_enabled','attachments_encrypted':False}
+        return {'folder_id':ident,'key_protection_configured':True,'methods':sorted(envelope.get('wrappers',{})),'unlocked':chat_private.cached_unlocked_key(ident) is not None,'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'AES-256-GCM for conversation title/tags and per-chat settings; routing flags remain plaintext','attachments_encrypted':False}
 
 @router.post('/chats',status_code=201)
 def create_chat(p:Save,request:Request):
@@ -1771,14 +1797,20 @@ def backup_snapshot(c):
     for row in c.execute("SELECT id,payload FROM records WHERE module='memory'"):
         payload=json.loads(row['payload'])
         if 'private_metadata' in payload:private_records[row['id']]=payload['private_metadata']
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'folder_keys':{r['folder_id']:{'envelope':json.loads(r['envelope']),'created':r['created']} for r in c.execute('SELECT * FROM chat_folder_keys')},'meta':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_meta')},'versions':versions,'messages':messages,'private_records':private_records,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'summary_versions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'source_message_ids':json.loads(r['source_message_ids']),'summary':r['summary'],'created':r['created'],'source_fingerprint':r['source_fingerprint']} for r in c.execute('SELECT * FROM chat_summary_versions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'ai_record_actions':record_actions,'agent_runs':agent_runs}
+    meta_data={};private_meta={}
+    for row in c.execute('SELECT id,payload FROM chat_meta'):
+        payload=json.loads(row['payload'])
+        envelope=payload.pop('private_payload',None)
+        meta_data[row['id']]=payload
+        if envelope:private_meta[row['id']]=envelope
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_folders')},'folder_keys':{r['folder_id']:{'envelope':json.loads(r['envelope']),'created':r['created']} for r in c.execute('SELECT * FROM chat_folder_keys')},'meta':meta_data,'private_meta':private_meta,'versions':versions,'messages':messages,'private_records':private_records,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'summary_versions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'source_message_ids':json.loads(r['source_message_ids']),'summary':r['summary'],'created':r['created'],'source_fingerprint':r['source_fingerprint']} for r in c.execute('SELECT * FROM chat_summary_versions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'ai_record_actions':record_actions,'agent_runs':agent_runs}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
     from pydantic import ValidationError
     ensure_tables(c)
     try:
-        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','folder_keys','meta','versions','collections','messages','private_records','ai_suggestions','summary_versions','ai_task_actions','ai_record_actions','agent_runs'}:raise ValueError()
+        if not isinstance(snapshot,dict) or not {'folders','meta'}<=set(snapshot)<= {'folders','folder_keys','meta','private_meta','versions','collections','messages','private_records','ai_suggestions','summary_versions','ai_task_actions','ai_record_actions','agent_runs'}:raise ValueError()
         fs={str(uuid.UUID(k)):Folder.model_validate(v) for k,v in snapshot['folders'].items()}
         folder_keys={}
         for key,value in snapshot.get('folder_keys',{}).items():
@@ -1790,6 +1822,13 @@ def restore_snapshot(c,snapshot,validated,confirm):
             folder_keys[folder_id]={'envelope':json.loads(encoded),'created':created}
         ms={str(uuid.UUID(k)):Meta.model_validate(v) for k,v in snapshot['meta'].items()}
         rec=dict(validated)
+        private_meta={}
+        for key,envelope in snapshot.get('private_meta',{}).items():
+            chat_id=str(uuid.UUID(key));chat_meta=ms.get(chat_id)
+            if chat_id not in rec or rec[chat_id].module!='memory' or rec[chat_id].kind!='conversation' or not chat_meta or not chat_meta.folder or chat_meta.folder not in folder_keys or not isinstance(envelope,str) or not envelope.startswith('private1.') or len(envelope)>32_000:raise ValueError()
+            raw_meta=snapshot['meta'].get(key,{})
+            if any(name in raw_meta for name in ('notes','summary','model','context','linked_files','linked_memories','project','task','bookmarks','bookmark_ids','provenance')):raise ValueError()
+            private_meta[chat_id]=envelope
         private_records={}
         for key,envelope in snapshot.get('private_records',{}).items():
             chat_id=str(uuid.UUID(key));chat_meta=ms.get(chat_id)
@@ -1893,9 +1932,18 @@ def restore_snapshot(c,snapshot,validated,confirm):
                 if x and (x not in rec or rec[x].module!='workspace' or rec[x].kind!=kind or rec[x].status=='archived'):raise ValueError()
     except (ValueError,TypeError,AttributeError,KeyError,ValidationError):raise HTTPException(422,'Backup contains invalid chat folders or links.')
     existing=backup_snapshot(c)
-    for key,items in [('folders',fs),('meta',ms),('collections',cs)]:
+    for key,items in [('folders',fs),('collections',cs)]:
         if any(k in existing[key] and existing[key][k]!=v.model_dump(mode='json') for k,v in items.items()):raise HTTPException(409,'Backup conflicts with existing chat organization; no records changed.')
+    for chat_id,value in ms.items():
+        if chat_id in existing['meta']:
+            current_public=existing['meta'][chat_id]
+            expected_public={name:getattr(value,name) for name in ('folder','archived','deleted')}
+            if any(current_public.get(name,default)!=expected_public[name] for name,default in (('folder',''),('archived',False),('deleted',False))):
+                raise HTTPException(409,'Backup conflicts with existing chat organization; no records changed.')
+            if chat_id not in private_meta and chat_id not in existing.get('private_meta',{}) and current_public!=value.model_dump(mode='json'):
+                raise HTTPException(409,'Backup conflicts with existing chat organization; no records changed.')
     if any(k in existing['folder_keys'] and existing['folder_keys'][k]!=v for k,v in folder_keys.items()):raise HTTPException(409,'Backup conflicts with existing private-folder key wrappers; no records changed.')
+    if any(k in existing.get('private_meta',{}) and existing['private_meta'][k]!=v for k,v in private_meta.items()):raise HTTPException(409,'Backup conflicts with existing protected conversation metadata; no records changed.')
     if len(set(existing['folders'])|set(fs))>1000 or len(set(existing['collections'])|set(cs))>200:raise HTTPException(409,'Restore exceeds organization limit.')
     if any(k in existing['versions'] and existing['versions'][k]!=v for k,v in versions.items()):raise HTTPException(409,'Backup conflicts with conversation versions.')
     if any(k in existing['ai_suggestions'] and existing['ai_suggestions'][k]!=v for k,v in suggestions.items()):raise HTTPException(409,'Backup conflicts with AI conversation suggestions.')
@@ -1934,7 +1982,10 @@ def restore_snapshot(c,snapshot,validated,confirm):
     if confirm:
         for key,items,table in [('folders',fs,'chat_folders'),('meta',ms,'chat_meta'),('collections',cs,'chat_collections')]:
             for k,v in items.items():
-                if k not in existing[key]:c.execute(f'INSERT INTO {table} VALUES (?,?)',(k,v.model_dump_json()))
+                if k not in existing[key]:
+                    payload=v.model_dump(mode='json')
+                    if table=='chat_meta' and k in private_meta:payload['private_payload']=private_meta[k]
+                    c.execute(f'INSERT INTO {table} VALUES (?,?)',(k,json.dumps(payload,ensure_ascii=False)))
         for k,v in folder_keys.items():
             if k not in existing['folder_keys']:c.execute('INSERT INTO chat_folder_keys(folder_id,envelope,created) VALUES (?,?,?)',(k,chat_private.envelope_json(v['envelope']),v['created']))
         for chat_id,envelope in private_records.items():
@@ -1976,13 +2027,13 @@ def restore_snapshot(c,snapshot,validated,confirm):
 def unlink_workspace_record(c,ident):
     ensure_tables(c)
     for row in c.execute('SELECT * FROM chat_meta').fetchall():
-        m=Meta.model_validate_json(row['payload']);changed=False
+        m=meta(c,row['id']);changed=False
         for key in ('project','task'):
             if getattr(m,key)==ident:setattr(m,key,'');changed=True
         for key in ('linked_files','linked_memories'):
             if ident in getattr(m,key):setattr(m,key,[i for i in getattr(m,key) if i!=ident]);changed=True
         if changed:
-            c.execute('UPDATE chat_meta SET payload=? WHERE id=?',(m.model_dump_json(),row['id']))
+            set_meta(c,row['id'],m)
             c.execute('UPDATE records SET updated=? WHERE id=?',(sp.now(),row['id']))
 
 
@@ -2201,7 +2252,7 @@ def export_chat_scope(p:ScopeExport,request:Request):
                 depths[ident]=depth
             folder_bundle=[{'id':ident,'folder':folders[ident].model_copy(update={'parent':''}) .model_dump(mode='json') if ident==root else folders[ident].model_dump(mode='json')} for ident in sorted(included,key=lambda value:(depths[value],value))]
             rows=c.execute("SELECT r.id,r.updated,cm.payload FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' ORDER BY r.updated DESC,r.id").fetchall()
-            ids=[row['id'] for row in rows if (Meta.model_validate_json(row['payload']).folder in included)]
+            ids=[row['id'] for row in rows if (meta(c,row['id']).folder in included)]
     else:
         try: scope_id=str(uuid.UUID(p.scope_id))
         except ValueError: raise HTTPException(422,'Invalid workspace record ID.')
@@ -2211,7 +2262,7 @@ def export_chat_scope(p:ScopeExport,request:Request):
             if linked['module']!='workspace' or linked['kind']!=expected:
                 raise HTTPException(404,f'{expected.title()} not found.')
             rows=c.execute("SELECT r.id,cm.payload FROM records r JOIN chat_meta cm ON cm.id=r.id WHERE r.module='memory' AND json_extract(r.payload,'$.kind')='conversation' ORDER BY r.updated DESC,r.id").fetchall()
-            ids=[row['id'] for row in rows if getattr(Meta.model_validate_json(row['payload']),p.scope)==scope_id]
+            ids=[row['id'] for row in rows if getattr(meta(c,row['id']),p.scope)==scope_id]
     if not ids:
         raise HTTPException(404,'No conversations match this export scope.')
     if len(ids)>50:
