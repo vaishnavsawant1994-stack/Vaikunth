@@ -491,6 +491,16 @@ def test_indexed_search_filter_matrix(api):
     assert ids()=={target['id']}
     assert ids(view='archived')=={other['id']}
 
+def test_search_rejects_invalid_or_reversed_date_filters(api):
+    for params in (
+        {'date_from':'2025-02-30'},
+        {'date_to':'not-a-date'},
+        {'date_from':'2025-W01-1'},
+        {'date_from':'2025-03-12','date_to':'2025-03-11'},
+    ):
+        response=api.get(P+'/search',params={'query':'validsearchterm',**params})
+        assert response.status_code==422,response.text
+
 def test_organize_metadata_uses_bounded_message_reads(api,monkeypatch):
     chat=create(api,'bounded metadata save')
     meta=chat['meta'];meta['bookmark_ids']=[chat['messages'][0]['id']]

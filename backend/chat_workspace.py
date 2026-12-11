@@ -10,6 +10,7 @@ import math
 import os
 import re
 import uuid
+from datetime import date
 from contextlib import contextmanager
 from typing import Literal
 from pathlib import Path
@@ -926,6 +927,12 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
     voice.guard(request)
     if not query.strip() or len(query)>500 or offset<0 or offset>100000 or limit<1 or limit>100 or any(len(x)>64 for x in (folder_id,project_id,task_id,tag,mode,model,provider,date_from,date_to)):
         raise HTTPException(422,'Invalid search query or filter.')
+    try:
+        if date_from and (not re.fullmatch(r'\d{4}-\d{2}-\d{2}',date_from) or date.fromisoformat(date_from).isoformat()!=date_from):raise ValueError()
+        if date_to and (not re.fullmatch(r'\d{4}-\d{2}-\d{2}',date_to) or date.fromisoformat(date_to).isoformat()!=date_to):raise ValueError()
+        if date_from and date_to and date_from>date_to:raise ValueError()
+    except ValueError as exc:
+        raise HTTPException(422,'Date filters must be valid YYYY-MM-DD dates, with the start on or before the end.') from exc
     terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)
     if not terms:raise HTTPException(422,'Search query must contain a word or number.')
     match=' AND '.join('"'+term.replace('"','""')+'"*' for term in terms)
