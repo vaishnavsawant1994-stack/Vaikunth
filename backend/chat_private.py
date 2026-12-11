@@ -66,6 +66,12 @@ def _request_entropy(request_id: str) -> bytes:
     return b'Vaikunth inference recovery input v1:' + request_id.encode('utf-8')
 
 
+def _response_entropy(request_id: str) -> bytes:
+    if not isinstance(request_id, str) or not request_id or len(request_id) > 64:
+        raise ValueError('Invalid inference recovery request ID.')
+    return b'Vaikunth inference recovery response v1:' + request_id.encode('utf-8')
+
+
 def protect_recovery_draft(draft_id: str, content: str) -> str:
     """Protect a durable draft with Windows account DPAPI where available.
 
@@ -130,6 +136,35 @@ def unprotect_inference_recovery_input(request_id: str, stored: str) -> str:
     result = decoded.decode('utf-8')
     if len(result) > 12_000:
         raise ValueError('Inference recovery input exceeds the message limit.')
+    return result
+
+
+def protect_inference_recovery_result(request_id: str, content: str) -> str:
+    """Protect opt-in completed response JSON with request-bound Windows DPAPI."""
+    entropy = _response_entropy(request_id)
+    if not isinstance(content, str) or len(content.encode('utf-8')) > MAX_PRIVATE_VALUE_BYTES:
+        raise ValueError('Inference recovery result exceeds the size limit.')
+    raw = content.encode('utf-8')
+    if os.name == 'nt':
+        return 'dpapir1.' + _b64(_dpapi_protect(raw, entropy))
+    return 'plainr1.' + _b64(raw)
+
+
+def unprotect_inference_recovery_result(request_id: str, stored: str) -> str:
+    """Read protected results and legacy JSON values without rewriting old rows."""
+    entropy = _response_entropy(request_id)
+    if not isinstance(stored, str):
+        raise ValueError('Invalid inference recovery result.')
+    if stored.startswith('dpapir1.'):
+        decoded = _dpapi_unprotect(_unb64(stored[8:], max_bytes=MAX_PRIVATE_VALUE_BYTES), entropy)
+    elif stored.startswith('plainr1.'):
+        decoded = _unb64(stored[8:], max_bytes=MAX_PRIVATE_VALUE_BYTES)
+    else:
+        # Earlier versions stored response metadata and opt-in reply JSON directly.
+        decoded = stored.encode('utf-8')
+    result = decoded.decode('utf-8')
+    if len(result.encode('utf-8')) > MAX_PRIVATE_VALUE_BYTES:
+        raise ValueError('Inference recovery result exceeds the size limit.')
     return result
 
 

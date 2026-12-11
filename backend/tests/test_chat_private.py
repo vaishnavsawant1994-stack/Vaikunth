@@ -101,6 +101,27 @@ def test_inference_recovery_input_is_explicitly_marked_and_legacy_rows_remain_re
     assert private.unprotect_inference_recovery_input(request_id,'legacy plaintext input')=='legacy plaintext input'
 
 
+def test_inference_recovery_result_is_explicitly_marked_and_legacy_rows_remain_readable(monkeypatch):
+    monkeypatch.setattr(private.os, 'name', 'posix')
+    request_id='synthetic-inference-result'
+    content='{"reply":"synthetic response"}'
+    stored=private.protect_inference_recovery_result(request_id,content)
+    assert stored.startswith('plainr1.') and content not in stored
+    assert private.unprotect_inference_recovery_result(request_id,stored)==content
+    assert private.unprotect_inference_recovery_result(request_id,'{"legacy":true}')=='{"legacy":true}'
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows DPAPI acceptance requires Windows.')
+def test_windows_dpapi_protects_inference_recovery_result_and_binds_it_to_request_id():
+    request_id='synthetic-inference-result-1'
+    content='{"reply":"synthetic Windows response"}'
+    stored=private.protect_inference_recovery_result(request_id,content)
+    assert stored.startswith('dpapir1.') and content not in stored
+    assert private.unprotect_inference_recovery_result(request_id,stored)==content
+    with pytest.raises(ValueError, match='Windows account key protection failed'):
+        private.unprotect_inference_recovery_result('synthetic-inference-result-2',stored)
+
+
 @pytest.mark.skipif(os.name != 'nt', reason='Windows DPAPI acceptance requires Windows.')
 def test_windows_dpapi_protects_inference_recovery_input_and_binds_it_to_request_id():
     request_id='synthetic-inference-request-1'

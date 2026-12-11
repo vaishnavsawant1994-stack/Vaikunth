@@ -1432,14 +1432,16 @@ def test_autosave_opt_out_clears_request_payload_and_volatile_reply(api):
     assert chat_workspace.finish_inference_request(request_id,'runtime-a','completed',reply)
     chat_workspace.remember_completed_response(request_id,saved['id'],reply)
     with chat_workspace.store() as c:
-        stored=json.loads(c.execute('SELECT result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0])
+        raw=c.execute('SELECT result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]
+        assert raw.startswith('dpapir1.' if os.name=='nt' else 'plainr1.') and 'volatile answer' not in raw
+        stored=json.loads(chat_workspace.reveal_inference_result(c,'',request_id,raw))
         assert stored['reply']=='volatile answer'
     response=organize(api,saved,auto_save='manual')
     assert response.status_code==200,response.text
     with chat_workspace.store() as c:
         row=c.execute('SELECT request_input,result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         assert row['request_input']==''
-        stored=json.loads(row['result'])
+        stored=json.loads(chat_workspace.reveal_inference_result(c,'',request_id,row['result']))
         assert stored['content_retained'] is False and 'reply' not in stored
     assert chat_workspace.completed_response_in_memory(request_id,saved['id']) is None
 
@@ -1458,8 +1460,8 @@ def test_global_autosave_opt_out_clears_only_non_always_requests(api):
     with chat_workspace.store() as c:
         inherited_row=c.execute('SELECT request_input,result FROM chat_inference_requests WHERE request_id=?',(request_ids[0],)).fetchone()
         always_row=c.execute('SELECT request_input,result FROM chat_inference_requests WHERE request_id=?',(request_ids[1],)).fetchone()
-        assert inherited_row['request_input']=='' and 'reply' not in json.loads(inherited_row['result'])
-        assert always_row['request_input'] and 'reply' in json.loads(always_row['result'])
+        assert inherited_row['request_input']=='' and 'reply' not in json.loads(chat_workspace.reveal_inference_result(c,'',request_ids[0],inherited_row['result']))
+        assert always_row['request_input'] and 'reply' in json.loads(chat_workspace.reveal_inference_result(c,'',request_ids[1],always_row['result']))
     assert chat_workspace.completed_response_in_memory(request_ids[0],inherited['id']) is None
     assert chat_workspace.completed_response_in_memory(request_ids[1],always['id']) is not None
 
@@ -1474,7 +1476,7 @@ def test_autosave_revocation_during_running_request_prevents_late_cache_retentio
     chat_workspace.remember_completed_response(request_id,saved['id'],reply)
     with chat_workspace.store() as c:
         row=c.execute('SELECT request_input,result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
-        assert row['request_input']=='' and 'reply' not in json.loads(row['result'])
+        assert row['request_input']=='' and 'reply' not in json.loads(chat_workspace.reveal_inference_result(c,'',request_id,row['result']))
     assert chat_workspace.completed_response_in_memory(request_id,saved['id']) is None
 
 def test_explicit_local_retry_after_restart_reuses_request_id_and_recovers_once(api,monkeypatch):
@@ -1572,7 +1574,7 @@ def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     assert calls==['/api/chat']
     assert api.get('/api/chat/requests/'+request_id).json()['status']=='completed'
     with chat_workspace.store() as c:
-        stored=json.loads(c.execute('SELECT result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0])
+        stored=json.loads(chat_workspace.reveal_inference_result(c,'',request_id,c.execute('SELECT result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]))
     assert stored['content_retained'] is False and 'reply' not in stored
     chat_workspace.clear_completed_response_cache(saved['id'])
     after_restart=api.post('/api/chat',json=body)

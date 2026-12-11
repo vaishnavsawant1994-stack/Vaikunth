@@ -690,7 +690,7 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
         row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if row and row['chat_id']!=chat_id:raise HTTPException(409,'Request ID is already associated with another conversation.')
         if row and row['status']=='completed':
-            encoded=reveal_private_json(c,item['meta']['folder'],f"inference:{request_id}",row['result'])
+            encoded=reveal_inference_result(c,item['meta']['folder'],request_id,row['result'])
             completed_result=json.loads(encoded)
             return {'status':'completed','result':completed_result}
         if row and row['status']=='running' and row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
@@ -702,7 +702,7 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
         now=sp.now()
         _REVOKED_INFERENCE_RECOVERY.discard(request_id)
         stored_input=chat_private.protect_inference_recovery_input(request_id,request_input) if retain_input else ''
-        stored_result=protect_private_json(c,item['meta']['folder'],f"inference:{request_id}",'{}')
+        stored_result=protect_inference_result(c,item['meta']['folder'],request_id,'{}')
         c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?,?,?,?,?,?,\'\',?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=excluded.result,error=\'\',updated=excluded.updated,user_message_id=excluded.user_message_id,request_input=excluded.request_input,base_revision=excluded.base_revision',(request_id,chat_id,'running',runtime_id,model,provider,stored_result,now,now,user_message_id if retain_input else '',stored_input,item['revision']))
         return {'status':'running'}
 
@@ -718,7 +718,7 @@ def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
             safe_result['content_retained']=False
         serialized=json.dumps(safe_result,ensure_ascii=False)
         chat_meta=meta(c,row['chat_id'])
-        serialized=protect_private_json(c,chat_meta.folder,f"inference:{request_id}",serialized)
+        serialized=protect_inference_result(c,chat_meta.folder,request_id,serialized)
         c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,serialized,error[:1000],sp.now(),request_id))
         return True
 
@@ -733,7 +733,7 @@ def get_inference_request(request_id,runtime_id):
         row=c.execute('SELECT request_id,chat_id,status,model,provider,result,error,created,updated FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if not row:return None
         chat_meta=meta(c,row['chat_id'])
-        encoded=reveal_private_json(c,chat_meta.folder,f"inference:{request_id}",row['result'])
+        encoded=reveal_inference_result(c,chat_meta.folder,request_id,row['result'])
         return {**dict(row),'result':json.loads(encoded)}
 
 @router.get('/chats/{ident}/requests')
@@ -742,7 +742,7 @@ def list_inference_requests(ident:str,request:Request):
     with store() as c:
         item=conversation(c,ident,include_messages=False)
         rows=c.execute('SELECT request_id,status,model,provider,result,error,created,updated,user_message_id,request_input FROM chat_inference_requests WHERE chat_id=? ORDER BY created DESC LIMIT 25',(ident,)).fetchall()
-        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(reveal_private_json(c,item['meta']['folder'],f"inference:{r['request_id']}",r['result'])),'recoverable':bool(r['request_input'] and r['user_message_id'] and r['status']=='completed'),'retryable':bool(r['request_input'] and r['user_message_id'] and r['provider'] and r['status'] in ('interrupted','failed','cancelled'))} for r in rows]}
+        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(reveal_inference_result(c,item['meta']['folder'],r['request_id'],r['result'])),'recoverable':bool(r['request_input'] and r['user_message_id'] and r['status']=='completed'),'retryable':bool(r['request_input'] and r['user_message_id'] and r['provider'] and r['status'] in ('interrupted','failed','cancelled'))} for r in rows]}
 
 def prepare_inference_retry(request_id):
     with store() as c:
@@ -779,7 +779,7 @@ def recover_inference_request(ident:str,request_id:str,request:Request):
         row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=? AND chat_id=?',(request_id,ident)).fetchone()
         if not row:raise HTTPException(404,'Saved inference request was not found.')
         if row['status']!='completed':raise HTTPException(409,'Only a completed response can be recovered.')
-        encoded_result=reveal_private_json(c,item['meta']['folder'],f"inference:{request_id}",row['result'])
+        encoded_result=reveal_inference_result(c,item['meta']['folder'],request_id,row['result'])
         result=json.loads(encoded_result);reply=result.get('reply')
         if not isinstance(reply,str) or not reply.strip():raise HTTPException(409,'The completed request has no recoverable response.')
         assistant=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,response_id)).fetchone()
@@ -938,6 +938,18 @@ def reveal_private_json(c,folder_id,record_id,value):
     try:return chat_private.unseal(protected_id,record_id,value[9:],key).decode('utf-8')
     except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Protected recovery data failed authentication.') from exc
 
+def protect_inference_result(c,folder_id,request_id,value):
+    if folder_id and folder_is_key_protected(c,folder_id):
+        return protect_private_json(c,folder_id,f"inference:{request_id}",value)
+    protected=chat_private.protect_inference_recovery_result(request_id,value)
+    return protect_private_json(c,folder_id,f"inference:{request_id}",protected)
+
+def reveal_inference_result(c,folder_id,request_id,value):
+    encoded=reveal_private_json(c,folder_id,f"inference:{request_id}",value)
+    if folder_id and folder_is_key_protected(c,folder_id):return encoded
+    try:return chat_private.unprotect_inference_recovery_result(request_id,encoded)
+    except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference response cannot be decrypted or validated.') from exc
+
 def conversation(c,i,include_messages=True):
     r=sp.get_record(c,i)
     if r['module']!='memory' or r['kind']!='conversation': raise HTTPException(404,'Conversation not found.')
@@ -1018,14 +1030,14 @@ def clear_request_recovery_content(c,chat_id):
     changed=False
     for row in rows:
         if row['status']=='running' and row['request_input']:_REVOKED_INFERENCE_RECOVERY.add(row['request_id'])
-        try:result=json.loads(reveal_private_json(c,chat_meta.folder,f"inference:{row['request_id']}",row['result']))
+        try:result=json.loads(reveal_inference_result(c,chat_meta.folder,row['request_id'],row['result']))
         except (HTTPException,TypeError,ValueError):result={}
         if not isinstance(result,dict):result={}
         if row['status']=='completed':
             result={k:v for k,v in result.items() if k in {'request_id','model','provider','duration_ms','usage'}}
             result['content_retained']=False
         encoded=json.dumps(result,ensure_ascii=False)
-        encoded=protect_private_json(c,chat_meta.folder,f"inference:{row['request_id']}",encoded)
+        encoded=protect_inference_result(c,chat_meta.folder,row['request_id'],encoded)
         if row['request_input'] or encoded!=row['result']:
             c.execute('UPDATE chat_inference_requests SET request_input=\'\',result=?,updated=? WHERE request_id=?',(encoded,sp.now(),row['request_id']))
             changed=True
