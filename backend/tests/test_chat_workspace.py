@@ -1153,7 +1153,7 @@ def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api
     saved=create(api,'Request lifecycle',meta={'auto_save':'always'})
     assert saved['meta']['auto_save']=='always'
     first=str(uuid.uuid4())
-    assert cw.begin_inference_request(first,saved['id'],'runtime-a','llama3.2:latest','local')['status']=='running'
+    assert cw.begin_inference_request(first,saved['id'],'runtime-a','llama3.2:latest','local',str(uuid.uuid4()),'authorized recovery prompt')['status']=='running'
     result={'request_id':first,'reply':'one response','model':'llama3.2:latest','provider':'local'}
     assert cw.finish_inference_request(first,'runtime-a','completed',result)
     assert cw.begin_inference_request(first,saved['id'],'runtime-b','llama3.2:latest','local')=={'status':'completed','result':result}
@@ -1174,9 +1174,12 @@ def test_activity_lists_completed_and_interrupted_saved_requests(api):
     response=api.get(P+f"/chats/{saved['id']}/requests")
     assert response.status_code==200
     items={r['request_id']:r for r in response.json()['requests']}
-    assert items[completed]['status']=='completed' and items[completed]['result']['reply']=='Recorded synthetic reply'
+    assert items[completed]['status']=='completed' and items[completed]['result']['content_retained'] is False
+    assert 'reply' not in items[completed]['result'] and not items[completed]['recoverable']
     assert items[interrupted]['status']=='interrupted' and 'restarted' in items[interrupted]['error'].lower()
     assert 'request_input' not in items[completed]
+    repeated=chat_workspace.begin_inference_request(completed,saved['id'],'runtime-b','llama3.2:latest','local')
+    assert repeated=={'status':'completed','result':items[completed]['result']}
 
 def test_autosave_completed_request_recovers_exchange_exactly_once(api):
     saved=create(api,'Recover completed request',meta={'auto_save':'always'})
@@ -1323,6 +1326,7 @@ def test_local_request_retry_refuses_conversation_revision_conflict(api,monkeypa
 
 def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     from backend import ai_setup
+    monkeypatch.setattr(main,'COMPLETED_RESPONSE_CACHE',{})
     saved=create(api,'Idempotent inference');request_id=str(uuid.uuid4());calls=[]
     monkeypatch.setattr(ai_setup,'selection',lambda:ai_setup.Selection(provider='local',model='llama3.2:latest'))
     monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
@@ -1335,6 +1339,12 @@ def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     assert first.json()==retry.json() and first.json()['request_id']==request_id
     assert calls==['/api/chat']
     assert api.get('/api/chat/requests/'+request_id).json()['status']=='completed'
+    with chat_workspace.store() as c:
+        stored=json.loads(c.execute('SELECT result FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0])
+    assert stored['content_retained'] is False and 'reply' not in stored
+    main.COMPLETED_RESPONSE_CACHE.clear()
+    after_restart=api.post('/api/chat',json=body)
+    assert after_restart.status_code==409 and 'autosave was disabled' in after_restart.json()['detail']
 
 def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
     from backend import ai_setup

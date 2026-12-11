@@ -613,7 +613,9 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
         item=conversation(c,chat_id,include_messages=False)
         row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if row and row['chat_id']!=chat_id:raise HTTPException(409,'Request ID is already associated with another conversation.')
-        if row and row['status']=='completed':return {'status':'completed','result':json.loads(row['result'])}
+        if row and row['status']=='completed':
+            completed_result=json.loads(row['result'])
+            return {'status':'completed','result':completed_result}
         if row and row['status']=='running' and row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
         auto_save=item['meta']['auto_save']=='always' or item['meta']['auto_save']=='inherit' and read_preferences(c).auto_save
         retain_input=bool(auto_save and user_message_id and request_input)
@@ -627,9 +629,14 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
 
 def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
     with store(True) as c:
-        row=c.execute('SELECT status,runtime_id FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        row=c.execute('SELECT status,runtime_id,request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if not row or row['runtime_id']!=runtime_id or row['status']!='running':return False
-        c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,json.dumps(result or {},ensure_ascii=False),error[:1000],sp.now(),request_id))
+        safe_result=result or {}
+        if status=='completed' and not row['request_input'] and isinstance(safe_result,dict):
+            # Manual-save requests keep their lifecycle but never retain reply text.
+            safe_result={k:v for k,v in safe_result.items() if k in {'request_id','model','provider','duration_ms','usage'}}
+            safe_result['content_retained']=False
+        c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,json.dumps(safe_result,ensure_ascii=False),error[:1000],sp.now(),request_id))
         return True
 
 def interrupt_orphaned_inference_requests(runtime_id):
