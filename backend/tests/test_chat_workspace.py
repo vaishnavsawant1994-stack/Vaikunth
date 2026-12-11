@@ -703,8 +703,8 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     changed=api.put(P+'/chats/'+chat['id'],json={'title':'Reviewed title updated','messages':saved['messages'],'revision':saved['revision'],'tags':saved['tags'],'meta':saved['meta']})
     assert changed.status_code==200,changed.text
     assert api.get(P+f"/chats/{chat['id']}/summaries").json()['versions'][0]['outdated'] is False
-    outdated=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
-    assert outdated['summary_applied'] is True and outdated['summary_outdated'] is True
+    after_title_edit=api.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions'][0]
+    assert after_title_edit['summary_applied'] is True and after_title_edit['summary_outdated'] is False
     retry=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision']})
     assert retry.status_code==200 and retry.json()['status']=='accepted' and retry.json()['summary_applied'] is True
     password='analysis-backup-review';backup=api.post('/api/setup/backup/export',json={'password':password})
@@ -723,7 +723,7 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     payload={'password':password,'envelope':backup.json()['envelope'],'confirm':True}
     result=restored.post('/api/setup/backup/restore',json=payload);assert result.status_code==200,result.text
     suggestions=restored.get(P+'/chats/'+chat['id']+'/analysis').json()['suggestions']
-    assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted' and suggestions[0]['summary_applied'] is True and suggestions[0]['summary_outdated'] is True
+    assert suggestions[0]['id']==suggestion['id'] and suggestions[0]['status']=='accepted' and suggestions[0]['summary_applied'] is True and suggestions[0]['summary_outdated'] is False
     assert {(a['kind'],a['index']) for a in suggestions[0]['record_actions']}=={('memory',0),('knowledge',0)}
     restored_history=restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
     assert len(restored_history)==1 and restored_history[0]['id']==summary_version and restored_history[0]['outdated'] is False
@@ -736,6 +736,7 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     edited_source=restored.patch(P+f"/chats/{chat['id']}/messages/{chat['messages'][0]['id']}",json={'revision':restored_chat['revision'],'content':'edited source invalidates this summary','idempotency_key':str(uuid.uuid4())})
     assert edited_source.status_code==200,edited_source.text
     assert restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions'][0]['outdated'] is True
+    assert restored.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions'][0]['summary_outdated'] is True
     assert suggestions[0]['task_actions'][0]['record_id']==task.json()['task']['id']
     restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
     assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'

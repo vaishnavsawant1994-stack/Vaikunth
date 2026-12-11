@@ -551,6 +551,13 @@ def summary_source_fingerprint(c,chat_id,message_ids):
         values.append({'id':message_id,'role':row['role'],'content':reveal_chat_content(c,chat_meta.folder,message_id,row['content'])})
     return hashlib.sha256(json.dumps(values,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
 
+def summary_version_is_outdated(c,chat_id,row):
+    """Compare a saved summary with its source messages, independent of chat metadata revisions."""
+    source_ids=json.loads(row['source_message_ids'])
+    fingerprint=summary_source_fingerprint(c,chat_id,source_ids)
+    latest_ordinal=c.execute('SELECT MAX(ordinal) FROM chat_messages WHERE chat_id=?',(chat_id,)).fetchone()[0]
+    return not fingerprint or bool(row['source_fingerprint'] and fingerprint!=row['source_fingerprint']) or (latest_ordinal is not None and row['source_last']<latest_ordinal)
+
 @router.get('/chats/{ident}/analysis')
 def list_ai_suggestions(ident:str,request:Request):
     voice.guard(request)
@@ -558,6 +565,11 @@ def list_ai_suggestions(ident:str,request:Request):
         item=conversation(c,ident,include_messages=False)
         suggestions=[]
         for r in c.execute('SELECT * FROM chat_ai_suggestions WHERE chat_id=? ORDER BY created DESC LIMIT 20',(ident,)):
+            analysis=json.loads(r['payload'])
+            summary_outdated=False
+            if r['summary_applied']:
+                version=c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? AND revision=? AND model=? AND source_first=? AND source_last=? AND summary=? ORDER BY created DESC LIMIT 1',(ident,r['revision'],r['model'],r['source_first'],r['source_last'],analysis.get('summary',''))).fetchone()
+                summary_outdated=summary_version_is_outdated(c,ident,version) if version else r['revision']!=item['revision']
             actions=[]
             for action in c.execute('SELECT a.task_index,a.record_id FROM chat_ai_task_actions a WHERE a.suggestion_id=? ORDER BY a.task_index',(r['id'],)):
                 task_record=sp.unpack(c.execute('SELECT * FROM records WHERE id=?',(action['record_id'],)).fetchone())
@@ -566,7 +578,7 @@ def list_ai_suggestions(ident:str,request:Request):
             for action in c.execute('SELECT action_kind,item_index,record_id FROM chat_ai_record_actions WHERE suggestion_id=? ORDER BY action_kind,item_index',(r['id'],)):
                 record_record=sp.unpack(c.execute('SELECT * FROM records WHERE id=?',(action['record_id'],)).fetchone())
                 record_actions.append({'kind':action['action_kind'],'index':action['item_index'],'record_id':record_record['id'],'title':record_record['title']})
-            suggestions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'analysis':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied']),'summary_outdated':bool(r['summary_applied'] and r['revision']!=item['revision']),'task_actions':actions,'record_actions':record_actions})
+            suggestions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'analysis':analysis,'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied']),'summary_outdated':summary_outdated,'task_actions':actions,'record_actions':record_actions})
         return {'revision':item['revision'],'suggestions':suggestions}
 
 @router.get('/chats/{ident}/summaries')
@@ -574,11 +586,9 @@ def list_summary_versions(ident:str,request:Request):
     voice.guard(request)
     with store() as c:
         item=conversation(c,ident,include_messages=False)
-        latest_ordinal=c.execute('SELECT MAX(ordinal) FROM chat_messages WHERE chat_id=?',(ident,)).fetchone()[0]
         versions=[]
         for r in c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? ORDER BY created DESC LIMIT 50',(ident,)):
-            source_ids=json.loads(r['source_message_ids']);fingerprint=summary_source_fingerprint(c,ident,source_ids)
-            outdated=not fingerprint or bool(r['source_fingerprint'] and fingerprint!=r['source_fingerprint']) or (latest_ordinal is not None and r['source_last']<latest_ordinal)
+            outdated=summary_version_is_outdated(c,ident,r)
             versions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'summary':r['summary'],'created':r['created'],'outdated':outdated})
         return {'revision':item['revision'],'current_summary':item['meta']['summary'],'versions':versions}
 
