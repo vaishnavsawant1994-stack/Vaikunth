@@ -200,7 +200,10 @@ def infer(data,p,options):
     try:
         with httpx.Client(timeout=httpx.Timeout(120,connect=5),trust_env=False,follow_redirects=False) as c:
             if p.provider=='local':
-                show=c.post(ai_setup.ollama_url()+'/api/show',json={'model':p.model});show.raise_for_status()
+                show=c.post(ai_setup.ollama_url()+'/api/show',json={'model':p.model})
+                if show.status_code==404:
+                    raise HTTPException(409,'The selected local vision model is not installed. Choose an installed model in the Vision model library or download it first.')
+                show.raise_for_status()
                 if 'vision' not in show.json().get('capabilities',[]): raise HTTPException(409,'This Ollama model did not report vision capability. Select an installed vision model or update Ollama.')
                 r=c.post(ai_setup.ollama_url()+'/api/chat',json={'model':p.model,'stream':False,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':question,'images':[b64]}]});r.raise_for_status();reply=r.json()['message']['content']
             else:

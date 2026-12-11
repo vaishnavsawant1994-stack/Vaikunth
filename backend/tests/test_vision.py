@@ -83,6 +83,17 @@ def test_protected_visual_request_rejects_cloud_even_with_consent(client,monkeyp
 def test_local_capability_rejection(client,monkeypatch):
     patch_http(monkeypatch,lambda r:httpx.Response(200,json={'capabilities':['completion']}));assert call(client,'analyze').status_code==409
 
+def test_uninstalled_local_model_has_actionable_error_and_no_chat_request(client,monkeypatch):
+    seen=[]
+    def handler(r):
+        seen.append(r.url.path)
+        return httpx.Response(404,json={'error':'model not found'})
+    patch_http(monkeypatch,handler)
+    r=call(client,'analyze')
+    assert r.status_code==409
+    assert 'not installed' in r.json()['detail'] and 'download it first' in r.json()['detail']
+    assert seen==['/api/show']
+
 @pytest.mark.parametrize('provider',['openai','google','anthropic','openrouter','xai'])
 def test_cloud_routes_and_consent(client,monkeypatch,provider):
     assert client.put('/api/vision/preferences',json={'provider':provider,'model':'fixture-model','local_only':False}).status_code==200
