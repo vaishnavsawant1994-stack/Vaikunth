@@ -14,7 +14,7 @@ import time
 import uuid
 from datetime import date
 from contextlib import contextmanager
-from typing import Literal
+from typing import Annotated, Literal
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -293,17 +293,20 @@ class ChatPreferences(Strict):
     draft_recovery: bool=False
     restore_tabs: bool=False
 
+SuggestionText=Annotated[str,Field(max_length=500)]
+SuggestionTag=Annotated[str,Field(max_length=64)]
+
 class ChatAnalysis(Strict):
     title: str=Field(min_length=1,max_length=160)
     summary: str=Field(max_length=8000)
-    tags: list[str]=Field(default_factory=list,max_length=12)
+    tags: list[SuggestionTag]=Field(default_factory=list,max_length=12)
     folder_suggestion: str=Field('',max_length=100)
-    decisions: list[str]=Field(default_factory=list,max_length=12)
-    task_suggestions: list[str]=Field(default_factory=list,max_length=12)
-    memory_suggestions: list[str]=Field(default_factory=list,max_length=12)
-    knowledge_suggestions: list[str]=Field(default_factory=list,max_length=12)
-    open_questions: list[str]=Field(default_factory=list,max_length=12)
-    next_steps: list[str]=Field(default_factory=list,max_length=12)
+    decisions: list[SuggestionText]=Field(default_factory=list,max_length=12)
+    task_suggestions: list[SuggestionText]=Field(default_factory=list,max_length=12)
+    memory_suggestions: list[SuggestionText]=Field(default_factory=list,max_length=12)
+    knowledge_suggestions: list[SuggestionText]=Field(default_factory=list,max_length=12)
+    open_questions: list[SuggestionText]=Field(default_factory=list,max_length=12)
+    next_steps: list[SuggestionText]=Field(default_factory=list,max_length=12)
 
 class AnalysisDecision(Strict):
     action: Literal['accept','dismiss']
@@ -432,6 +435,20 @@ def ensure_tables(c):
         "CREATE TRIGGER IF NOT EXISTS chat_attachment_record_fts_update AFTER UPDATE OF payload ON records WHEN EXISTS(SELECT 1 FROM attachments WHERE record_id=new.id) BEGIN DELETE FROM chat_attachment_fts WHERE record_id=new.id; INSERT INTO chat_attachment_fts(attachment_id,record_id,filename,title,tags,media_type) SELECT a.id,a.record_id,a.filename,json_extract(new.payload,'$.title'),json_extract(new.payload,'$.tags'),a.media_type FROM attachments a WHERE a.record_id=new.id; END",
     )
     for trigger in triggers:c.execute(trigger)
+    # A key wrapper can be installed while restoring or upgrading an existing
+    # workspace. Remove any plaintext search rows for that folder in the same
+    # transaction as the key insert; query-time filtering alone does not erase
+    # sensitive text from SQLite's FTS shadow tables.
+    c.execute('''CREATE TRIGGER IF NOT EXISTS chat_private_key_fts_purge
+        AFTER INSERT ON chat_folder_keys BEGIN
+        INSERT INTO chat_messages_fts(chat_messages_fts,rowid,content)
+            SELECT 'delete',m.rowid,m.content FROM chat_messages m
+            JOIN chat_meta cm ON cm.id=m.chat_id
+            WHERE json_extract(cm.payload,'$.folder')=new.folder_id;
+        DELETE FROM chat_info_fts WHERE chat_id IN
+            (SELECT id FROM chat_meta WHERE json_extract(payload,'$.folder')=new.folder_id);
+        DELETE FROM chat_folder_fts WHERE folder_id=new.folder_id;
+    END''')
     # Migration v1 copies legacy JSON arrays exactly once and preserves each conversation ID.
     c.execute('INSERT OR IGNORE INTO chat_schema VALUES (1,0)')
     version=c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]

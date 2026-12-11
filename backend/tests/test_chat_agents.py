@@ -113,6 +113,36 @@ def test_concurrent_duplicate_approvals_create_one_local_task(api, monkeypatch):
         assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created'").fetchone()[0] == 1
 
 
+def test_approval_retry_after_api_restart_returns_the_committed_task(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'A single durable task after a lost response.',
+        'tasks': [{'title': 'Review restart recovery', 'description': 'Confirm the isolated API restart kept this task.'}],
+    }])
+    chat = saved(api)
+    run = plan(api, chat).json()
+    endpoint = P + f"/agent-runs/{run['run_id']}/steps/0/approve"
+
+    # Model a client losing its response after the approval transaction committed.
+    approved = api.post(endpoint, json={'revision': chat['revision']})
+    assert approved.status_code == 200, approved.text
+    task_id = approved.json()['steps'][0]['result']['task']['id']
+    api.close()
+
+    # Reopen the API against the same fixture database, then safely retry.
+    restarted = TestClient(main.app)
+    fetched = restarted.get(P + f"/agent-runs/{run['run_id']}")
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()['status'] == 'completed'
+    retried = restarted.post(endpoint, json={'revision': chat['revision']})
+    assert retried.status_code == 200, retried.text
+    assert retried.json()['steps'][0]['result']['task']['id'] == task_id
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE id=? AND module='workspace'", (task_id,)).fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created' AND record_id=?", (task_id,)).fetchone()[0] == 1
+    restarted.close()
+
+
 def test_agent_mode_and_local_only_are_required(api, monkeypatch):
     fake_local_planner(monkeypatch, [])
     ordinary = saved(api, mode='general', local_only=True)

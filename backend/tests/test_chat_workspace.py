@@ -824,6 +824,19 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
     assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'
 
+def test_local_ai_analysis_rejects_oversized_review_items_without_saving(api,monkeypatch):
+    from backend.ai_setup import Selection
+    chat=create(api,'Bounded suggestion output')
+    async def fake_ollama(method,path,**kwargs):
+        if method=='GET':return {'models':[{'name':'local:3b'}]}
+        return {'message':{'content':json.dumps({'title':'Bounded title','summary':'A concise summary.','task_suggestions':['x'*501]})}}
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+    response=api.post(P+f"/chats/{chat['id']}/analyze",json={'revision':chat['revision']})
+    assert response.status_code==502
+    assert response.json()['detail']=='The local model returned invalid analysis; no suggestion was saved.'
+    assert api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']==[]
+
 def test_schema_v3_suggestion_migration_preserves_summary_provenance(api):
     chat=create(api,'Schema v3 AI summary')
     analysis=chat_workspace.ChatAnalysis(title='Reviewed title',summary='A persisted generated summary.')
@@ -1598,6 +1611,26 @@ def test_search_index_rebuild_repairs_attachment_fts_rows(api):
     assert rebuilt.json()['attachment_indexed']==1
     hits=[item for item in api.get(P+'/search',params={'query':query}).json()['results'] if item['kind']=='attachment']
     assert len(hits)==1 and hits[0]['chat_id']==chat['id']
+
+def test_provisioning_folder_key_purges_existing_plaintext_fts_rows(api):
+    protected=folder(api,'Synthetic FTS purge folder')
+    chat=create(api,'SYNTHETIC_PRIVATE_TITLE_8172',{'folder':''})
+    # Model an existing/legacy chat association before folder protection was
+    # enabled. The current public provisioning endpoint rejects this unsafe
+    # migration; the DB trigger also protects restore and future migration paths.
+    with chat_workspace.store(True) as c:
+        meta=json.loads(c.execute('SELECT payload FROM chat_meta WHERE id=?',(chat['id'],)).fetchone()['payload'])
+        meta['folder']=protected['id']
+        c.execute('UPDATE chat_meta SET payload=? WHERE id=?',(json.dumps(meta),chat['id']))
+        c.execute("UPDATE records SET payload=json_set(payload,'$.title',?) WHERE id=?",('SYNTHETIC_PRIVATE_TITLE_8172',chat['id']))
+        message_row=c.execute('SELECT rowid,content FROM chat_messages WHERE chat_id=? LIMIT 1',(chat['id'],)).fetchone()
+        c.execute("UPDATE chat_messages SET content='SYNTHETIC_PRIVATE_BODY_8172' WHERE rowid=?",(message_row['rowid'],))
+        assert c.execute("SELECT COUNT(*) FROM chat_messages_fts WHERE chat_messages_fts MATCH 'SYNTHETIC_PRIVATE_BODY_8172'").fetchone()[0]==1
+        assert c.execute("SELECT COUNT(*) FROM chat_info_fts WHERE chat_info_fts MATCH 'SYNTHETIC_PRIVATE_TITLE_8172'").fetchone()[0]==1
+        c.execute('INSERT INTO chat_folder_keys(folder_id,envelope,created) VALUES (?,?,?)',(protected['id'],'{}',sp.now()))
+        assert c.execute("SELECT COUNT(*) FROM chat_messages_fts WHERE chat_messages_fts MATCH 'SYNTHETIC_PRIVATE_BODY_8172'").fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM chat_info_fts WHERE chat_info_fts MATCH 'SYNTHETIC_PRIVATE_TITLE_8172'").fetchone()[0]==0
+        assert c.execute('SELECT COUNT(*) FROM chat_folder_fts WHERE folder_id=?',(protected['id'],)).fetchone()[0]==0
 
 def test_private_folder_rejects_managed_attachment_links_until_folder_key_encryption(api):
     protected=api.post(P+'/folders',json={'name':'Synthetic attachment privacy folder'})
