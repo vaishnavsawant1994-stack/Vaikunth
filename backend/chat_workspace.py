@@ -954,6 +954,10 @@ def conversation(c,i,include_messages=True):
     r=sp.get_record(c,i)
     if r['module']!='memory' or r['kind']!='conversation': raise HTTPException(404,'Conversation not found.')
     chat_meta=meta(c,i)
+    # Locking protects the whole private record, including titles and metadata.
+    # Do not let metadata-only callers bypass the folder key requirement.
+    if chat_meta.folder and folder_is_key_protected(c,chat_meta.folder):
+        private_folder_key(c,chat_meta.folder)
     count=c.execute('SELECT COUNT(*) FROM chat_messages WHERE chat_id=?',(i,)).fetchone()[0]
     messages=[]
     if include_messages:
@@ -1114,7 +1118,11 @@ def library(request:Request,query:str='',view:Literal['all','recent','pinned','f
         for r in c.execute("SELECT id FROM records WHERE module='memory' ORDER BY updated DESC").fetchall():
             raw=sp.get_record(c,r[0])
             if raw['kind']!='conversation': continue
-            item=conversation(c,r[0],include_messages=False);m=item['meta']
+            try:item=conversation(c,r[0],include_messages=False)
+            except HTTPException as exc:
+                if exc.status_code==423:continue
+                raise
+            m=item['meta']
             if view=='deleted': ok=m['deleted']
             elif view=='archived': ok=m['archived'] and not m['deleted']
             else: ok=not m['archived'] and not m['deleted'] and (view!='pinned' or m['pinned']) and (view!='favorites' or m['favorite']) and (view!='unorganized' or not (m['folder'] or m['project'] or m['task']))
@@ -1128,7 +1136,12 @@ def library(request:Request,query:str='',view:Literal['all','recent','pinned','f
                 ids=m['bookmark_ids'];marks=c.execute('SELECT message_id,ordinal,role,content AS excerpt FROM chat_messages WHERE chat_id=? AND message_id IN ('+','.join('?' for _ in ids)+') ORDER BY ordinal',(r[0],*ids)).fetchall()
                 chats[-1]['bookmarked_messages']=[dict(id=x['message_id'],ordinal=x['ordinal'],role=x['role'],excerpt=reveal_chat_content(c,m['folder'],x['message_id'],x['excerpt'])[:240]) for x in marks]
         if view=='recent':chats=chats[:20]
-        folders=[{'id':r['id'],**Folder.model_validate_json(r['payload']).model_dump()} for r in c.execute('SELECT * FROM chat_folders')]
+        folders=[]
+        for r in c.execute('SELECT * FROM chat_folders'):
+            value=Folder.model_validate_json(r['payload'])
+            if folder_is_key_protected(c,r['id']) and chat_private.cached_unlocked_key(protected_folder_ancestor(c,r['id'])) is None:
+                value=value.model_copy(update={'name':'Private folder (locked)','instructions':''})
+            folders.append({'id':r['id'],**value.model_dump()})
         links=[{k:r[k] for k in ('id','title','kind','module')} for r in sp.search_records(c,['workspace','memory','knowledge'],limit=sp.MAX_RECORDS) if r['status']!='archived' and ((r['module']=='workspace' and r['kind'] in ('project','task')) or r['module']=='knowledge' or r['module']=='memory' and r['kind']!='conversation')]
         collections=[{'id':r['id'],**Collection.model_validate_json(r['payload']).model_dump()} for r in c.execute('SELECT * FROM chat_collections')]
         return {'chats':chats,'folders':folders,'links':links,'collections':collections}

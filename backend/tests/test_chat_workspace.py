@@ -1160,6 +1160,25 @@ def test_folder_key_protection_refuses_existing_chat_assignment(api):
     rejected=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic phrase'})
     assert rejected.status_code==409
 
+def test_locked_private_folder_hides_chat_and_folder_metadata(api):
+    created=api.post(P+'/folders',json={'name':'Synthetic private label','instructions':'synthetic secret instruction'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    assert api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
+    saved=create(api,'SYNTHETIC_PRIVATE_TITLE_MARKER',{'folder':folder_id})
+    library=api.get(P+'/library').json()
+    assert any(item['id']==saved['id'] and item['title']=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in library['chats'])
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
+    locked=api.get(P+'/library').json()
+    assert not any(item['id']==saved['id'] or item['title']=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in locked['chats'])
+    folder=next(item for item in locked['folders'] if item['id']==folder_id)
+    assert folder['name']=='Private folder (locked)' and folder['instructions']==''
+    assert api.get(P+f"/chats/{saved['id']}",params={'include_messages':'false'}).status_code==423
+    assert api.get('/api/setup/records',params={'module':'memory','record_id':saved['id']}).status_code==423
+    assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
+    unlocked=api.get(P+'/library').json()
+    assert any(item['id']==saved['id'] and item['title']=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in unlocked['chats'])
+
 def test_private_folder_drafts_are_encrypted_and_require_unlocked_key(api):
     assert api.put(P+'/preferences',json={'draft_recovery':True}).status_code==200
     created=api.post(P+'/folders',json={'name':'Synthetic private draft folder'})
