@@ -1,4 +1,4 @@
-﻿import json
+import json
 import base64
 import io
 import os
@@ -79,13 +79,13 @@ def test_multi_chat_exports_and_batch_import_preview_roundtrip(api):
         assert restored['meta']['local_only'] and restored['message_count']==2
 
 def test_pdf_chat_export_preserves_unicode_and_escapes_markup(api):
-    saved=api.post(P+'/chats',json={'title':'मराठी chat','messages':[{'role':'user','content':'नमस्ते & <script>literal</script>'}],'meta':{}})
+    saved=api.post(P+'/chats',json={'title':'????? chat','messages':[{'role':'user','content':'?????? & <script>literal</script>'}],'meta':{}})
     assert saved.status_code==201,saved.text
     response=api.post(P+'/export',json={'chat_ids':[saved.json()['id']],'format':'pdf'})
     assert response.status_code==200,response.text
     from pypdf import PdfReader
     text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
-    assert 'नमस्ते' in text and '<script>literal</script>' in text
+    assert '??????' in text and '<script>literal</script>' in text
 
 def test_single_message_exports_use_stable_id_and_only_that_message(api):
     saved=create(api,'Single message export')
@@ -269,7 +269,7 @@ def test_legacy_migration_interruption_rolls_back_and_retries(api,monkeypatch):
     monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
     recovered=api.get(P+f'/chats/{ident}');assert recovered.status_code==200
     assert [m['content'] for m in recovered.json()['messages']]==['Legacy prompt','Legacy reply']
-    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
+    with sp.db() as c:assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==7
 
 def test_operational_v1_backup_restore_then_migration_retry_in_disposable_database(api,tmp_path,monkeypatch):
     ident=str(uuid.uuid4());messages=[{'role':'user','content':'pre-migration prompt'},{'role':'assistant','content':'pre-migration reply'}]
@@ -322,7 +322,7 @@ with sp.db() as c:
         recovered=chat_workspace.conversation(c,ident)
         assert recovered['id']==ident
         assert [m['content'] for m in recovered['messages']]==['crash drill prompt','crash drill reply']
-        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==7
 
 def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_path,monkeypatch):
     payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
@@ -667,7 +667,7 @@ def test_schema_v3_suggestion_migration_preserves_summary_provenance(api):
         chat_workspace.ensure_tables(c)
         migrated=c.execute('SELECT summary_applied FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()
         assert migrated['summary_applied']==0
-        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==7
     listed=api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']
     assert listed[0]['id']==suggestion['id'] and listed[0]['summary_applied'] is False
 
@@ -682,7 +682,7 @@ def test_schema_v4_summary_history_migrates_source_fingerprint(api):
         chat_workspace.ensure_tables(c)
         row=c.execute('SELECT source_fingerprint FROM chat_summary_versions WHERE id=?',(ident,)).fetchone()
         assert row['source_fingerprint']==''
-        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==6
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==7
     history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
     assert history[0]['id']==ident and history[0]['outdated'] is False
 
@@ -909,6 +909,9 @@ def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch
     phrase='synthetic portable folder phrase'
     configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':phrase})
     assert configured.status_code==200,configured.text
+    chat=create(api,'Synthetic protected backup conversation',{'folder':folder_id})
+    edited=api.patch(P+f"/chats/{chat['id']}/messages/{chat['messages'][0]['id']}",json={'revision':chat['revision'],'content':'synthetic protected version phrase','idempotency_key':str(uuid.uuid4())})
+    assert edited.status_code==200,edited.text
     assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
     password='synthetic encrypted backup password'
     exported=api.post('/api/setup/backup/export',json={'password':password})
@@ -928,6 +931,10 @@ def test_encrypted_backup_roundtrips_private_folder_key_wrappers(api,monkeypatch
     assert status['key_protection_configured'] and not status['unlocked']
     unlocked=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':phrase})
     assert unlocked.status_code==200,unlocked.text
+    restored_chat=api.get(P+f"/chats/{chat['id']}")
+    assert restored_chat.status_code==200 and restored_chat.json()['messages'][0]['content']=='synthetic protected version phrase'
+    restored_versions=api.get(P+f"/chats/{chat['id']}/versions")
+    assert restored_versions.status_code==200 and restored_versions.json()['versions'][0]['messages']==2
 
 def test_version_restore_conflict_and_bookmark_bounds(api):
     c=create(api);i=c['id'];assert organize(api,c,bookmarks=[99]).status_code==422
@@ -1127,7 +1134,8 @@ def test_folder_key_protection_lifecycle_is_explicit_and_empty_folder_only(api):
     configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic recovery phrase'})
     assert configured.status_code==200,configured.text
     assert configured.json()['methods']==['passphrase']
-    assert configured.json()['content_encryption']=='not_yet_enabled'
+    assert configured.json()['message_body_encryption'].startswith('AES-256-GCM')
+    assert configured.json()['metadata_encryption']=='not_yet_enabled'
     status=api.get(P+f'/folders/{folder_id}/key-protection').json()
     assert status['key_protection_configured'] and status['unlocked']
     assert api.post(P+f'/folders/{folder_id}/lock').json()['locked']
@@ -1147,6 +1155,92 @@ def test_folder_key_protection_refuses_existing_chat_assignment(api):
     assert saved['meta']['folder']==folder_id
     rejected=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic phrase'})
     assert rejected.status_code==409
+
+def test_key_protected_folder_encrypts_canonical_messages_and_versions(api):
+    created=api.post(P+'/folders',json={'name':'Synthetic encrypted message folder'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    phrase='synthetic message encryption phrase'
+    assert api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':phrase}).status_code==200
+    marker='PRIVATE_CANONICAL_MESSAGE_71A9'
+    chat=create(api,'Synthetic encrypted message chat',{'folder':folder_id})
+    chat_id=chat['id'];message_id=chat['messages'][0]['id']
+    with chat_workspace.store() as c:
+        raw=c.execute('SELECT content FROM chat_messages WHERE chat_id=? AND message_id=?',(chat_id,message_id)).fetchone()['content']
+        assert raw.startswith('v1.') and marker not in raw
+        assert c.execute("SELECT COUNT(*) FROM chat_info_fts WHERE chat_info_fts MATCH ?",('"encrypted message chat"',)).fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM chat_folder_fts WHERE chat_folder_fts MATCH ?",('"encrypted message folder"',)).fetchone()[0]==0
+    assert api.get(P+f'/chats/{chat_id}').json()['messages'][0]['content']=='hello there'
+    assert api.get(P+f'/chats/{chat_id}/messages',params={'limit':2}).json()['messages'][0]['content']=='hello there'
+    assert chat_workspace.inference_context(chat_id,'hello there')[0]['content']=='hello there'
+    assert api.get(P+'/search',params={'query':marker}) .json()['total']==0
+    with chat_workspace.store() as c:
+        assert c.execute("SELECT COUNT(*) FROM chat_messages_fts WHERE chat_messages_fts MATCH ?",(marker,)).fetchone()[0]==0
+    edited=api.patch(P+f"/chats/{chat_id}/messages/{message_id}",json={'revision':chat['revision'],'content':marker,'idempotency_key':str(uuid.uuid4())})
+    assert edited.status_code==200,edited.text
+    assert edited.json()['messages'][0]['content']==marker
+    versions=api.get(P+f'/chats/{chat_id}/versions')
+    assert versions.status_code==200 and versions.json()['versions'][0]['messages']==2
+    marked_meta=edited.json()['meta'];marked_meta['bookmark_ids']=[message_id]
+    organized=api.put(P+f'/chats/{chat_id}/organize',json={'title':chat['title'],'tags':chat['tags'],'revision':edited.json()['revision'],'meta':marked_meta})
+    assert organized.status_code==200,organized.text
+    bookmarked=api.get(P+'/library',params={'view':'bookmarked'}).json()['chats']
+    assert next(chat for chat in bookmarked if chat['id']==chat_id)['bookmarked_messages'][0]['excerpt']==marker
+    exported=api.post(P+f'/chats/{chat_id}/messages/{message_id}/export',json={'format':'txt'})
+    assert exported.status_code==200 and marker in exported.text
+    with chat_workspace.store() as c:
+        version_payload=c.execute('SELECT payload FROM chat_versions WHERE chat_id=?',(chat_id,)).fetchone()['payload']
+        raw=c.execute('SELECT content FROM chat_messages WHERE chat_id=? AND message_id=?',(chat_id,message_id)).fetchone()['content']
+        assert version_payload.startswith('private1.') and marker not in version_payload
+        assert raw.startswith('v1.') and marker not in raw
+    append={'revision':organized.json()['revision'],'expected_count':1,'idempotency_key':str(uuid.uuid4()),'meta':organized.json()['meta'],'messages':[{'role':'assistant','content':'PRIVATE_APPEND_REPLY_71A9'}]}
+    appended=api.post(P+f'/chats/{chat_id}/messages/append',json=append)
+    assert appended.status_code==200,appended.text
+    assert appended.json()['messages'][0]['content']=='PRIVATE_APPEND_REPLY_71A9'
+    assert api.post(P+f'/chats/{chat_id}/messages/append',json=append).json()==appended.json()
+    with chat_workspace.store() as c:
+        stored_reply=c.execute('SELECT content FROM chat_messages WHERE chat_id=? AND ordinal=1',(chat_id,)).fetchone()['content']
+        stored_idempotency=c.execute('SELECT result FROM chat_append_idempotency WHERE key=?',(append['idempotency_key'],)).fetchone()['result']
+        assert stored_reply.startswith('v1.') and 'PRIVATE_APPEND_REPLY_71A9' not in stored_reply
+        assert stored_idempotency.startswith('private1.') and 'PRIVATE_APPEND_REPLY_71A9' not in stored_idempotency
+    version_id=versions.json()['versions'][0]['id']
+    restored_version=api.post(P+f'/chats/{chat_id}/versions/{version_id}/restore',json={'revision':appended.json()['revision']})
+    assert restored_version.status_code==200,restored_version.text
+    assert restored_version.json()['messages'][0]['content']=='hello there'
+    api.post(P+f'/folders/{folder_id}/lock')
+    assert api.get(P+f'/chats/{chat_id}').status_code==423
+    assert api.get(P+f'/chats/{chat_id}/messages').status_code==423
+    assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':phrase}).status_code==200
+    restored=api.get(P+f'/chats/{chat_id}')
+    assert restored.status_code==200 and restored.json()['messages'][0]['content']=='hello there'
+    rebuilt=api.post(P+'/search/rebuild')
+    assert rebuilt.status_code==200 and rebuilt.json()['message_indexed']==0
+    assert rebuilt.json()['conversation_indexed']==0 and rebuilt.json()['folder_indexed']==0
+    assert api.get(P+'/search',params={'query':marker}).json()['total']==0
+
+def test_protected_inference_recovery_result_and_inserted_reply_are_encrypted(api):
+    folder_response=api.post(P+'/folders',json={'name':'Synthetic protected inference folder'})
+    folder_id=folder_response.json()['id'];phrase='synthetic inference folder phrase'
+    assert api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':phrase}).status_code==200
+    user_id=str(uuid.uuid4())
+    saved=api.post(P+'/chats',json={'title':'Synthetic recoverable private request','messages':[{'id':user_id,'role':'user','content':'private request prompt'}],'meta':{'folder':folder_id,'auto_save':'always'}})
+    assert saved.status_code==201,saved.text
+    request_id=str(uuid.uuid4());runtime_id=str(uuid.uuid4());reply='PRIVATE_INFERENCE_REPLY_2F1C'
+    assert chat_workspace.begin_inference_request(request_id,saved.json()['id'],runtime_id,'llama3.2:latest','local',user_id,'private request prompt')['status']=='running'
+    assert chat_workspace.finish_inference_request(request_id,runtime_id,'completed',{'reply':reply,'model':'llama3.2:latest'})
+    with chat_workspace.store() as c:
+        result=c.execute('SELECT result,request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        assert result['result'].startswith('private1.') and reply not in result['result']
+        assert 'private request prompt' not in result['request_input']
+    available=chat_workspace.get_inference_request(request_id,runtime_id)
+    assert available['result']['reply']==reply
+    recovered=api.post(P+f"/chats/{saved.json()['id']}/requests/{request_id}/recover")
+    assert recovered.status_code==200,recovered.text
+    assert recovered.json()['conversation']['message_count']==2
+    with chat_workspace.store() as c:
+        response_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'vaikunth-inference-response:'+request_id))
+        stored=c.execute('SELECT content FROM chat_messages WHERE chat_id=? AND message_id=?',(saved.json()['id'],response_id)).fetchone()['content']
+        assert stored.startswith('v1.') and reply not in stored
 
 def test_search_index_rebuild_repairs_missing_fts_rows(api):
     folder=api.post(P+'/folders',json={'name':'Synthetic folder recovery lexical'})

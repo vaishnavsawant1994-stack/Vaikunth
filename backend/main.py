@@ -105,6 +105,7 @@ async def analyze_chat(chat_id:str,body:chat_workspace.AnalyzeRequest,http_reque
     with chat_workspace.store() as c:
         item=chat_workspace.conversation(c,chat_id,include_messages=False)
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before analyzing it.')
+        if chat_workspace.folder_is_key_protected(c,item['meta']['folder']):raise HTTPException(409,'AI analysis and summary storage for key-protected folders is not available until protected derived-data storage is implemented.')
         if item['revision']!=body.revision:raise HTTPException(409,'Conversation changed; reload before analysis.')
         rows=c.execute('SELECT ordinal,message_id,role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 40',(chat_id,)).fetchall()[::-1]
         if not rows:raise HTTPException(409,'Add and save at least one message before analysis.')
@@ -144,6 +145,7 @@ async def auto_title_chat(chat_id:str,body:chat_workspace.AutoTitleRequest,http_
         raise HTTPException(403,'Automatic titles require loopback local AI.')
     with chat_workspace.store() as c:
         item=chat_workspace.conversation(c,chat_id,include_messages=False)
+        if chat_workspace.folder_is_key_protected(c,item['meta']['folder']):raise HTTPException(409,'Automatic title storage for key-protected folders is not available until protected metadata storage is implemented.')
         if item['meta']['archived'] or item['meta']['deleted']:
             raise HTTPException(409,'Restore this conversation before renaming it.')
         if item['revision']!=body.revision or item['title']!=body.expected_title:
