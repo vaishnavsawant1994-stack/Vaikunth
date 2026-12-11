@@ -3,6 +3,7 @@ import base64
 import io
 import os
 import subprocess
+import sqlite3
 import sys
 import uuid
 from pathlib import Path
@@ -332,6 +333,33 @@ def test_encrypted_selected_chat_archive_includes_attachments_and_restores_as_co
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'selected archive attachment payload'
     assert api.post(P+'/export/encrypted',json={'chat_ids':[chat['id'],chat['id']],'password':password}).status_code==422
 
+def test_encrypted_archive_restore_rolls_back_if_attachment_encryption_fails(api,monkeypatch):
+    from backend import attachment_crypto
+    uploaded=api.post('/api/setup/files',files={'file':('rollback-archive.txt',b'synthetic rollback payload','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    chat=create(api,'Synthetic attachment rollback archive',{'linked_files':[uploaded.json()['record_id']]})
+    password='synthetic rollback archive password'
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':password})
+    assert exported.status_code==200,exported.text
+    envelope=exported.json()['envelope']
+    before_files=api.get('/api/setup/files').json()['total_files']
+    before_chats=len(api.get(P+'/library').json()['chats'])
+    with sp.db() as c:
+        before_records=c.execute('SELECT COUNT(*) FROM records').fetchone()[0]
+        before_attachments=c.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]
+    before_disk=set((sp.ROOT/'attachments').glob('*'))
+    def fail_encryption(*_args,**_kwargs):
+        raise RuntimeError('synthetic archive attachment encryption failure')
+    monkeypatch.setattr(attachment_crypto,'encrypt',fail_encryption)
+    with pytest.raises(RuntimeError,match='synthetic archive attachment encryption failure'):
+        api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password,'confirm':True})
+    with sp.db() as c:
+        assert c.execute('SELECT COUNT(*) FROM records').fetchone()[0]==before_records
+        assert c.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==before_attachments
+    assert api.get('/api/setup/files').json()['total_files']==before_files
+    assert len(api.get(P+'/library').json()['chats'])==before_chats
+    assert set((sp.ROOT/'attachments').glob('*'))==before_disk
+
 def test_v4_encrypted_archive_rekeys_private_attachments_after_id_remap(api,monkeypatch):
     root=folder(api,'Synthetic private archive folder')
     assert api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':'source private folder passphrase'}).status_code==200
@@ -493,6 +521,46 @@ with sp.db() as c:
         assert recovered['id']==ident
         assert [m['content'] for m in recovered['messages']]==['crash drill prompt','crash drill reply']
         assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==7
+
+def test_sqlite_pre_migration_backup_operational_restore_and_retry(tmp_path,monkeypatch):
+    """Exercise file-level recovery from a verified legacy snapshot in isolation."""
+    root=tmp_path/'operational-migration-recovery';monkeypatch.setattr(sp,'ROOT',root)
+    ident=str(uuid.uuid4());messages=[{'role':'user','content':'synthetic recovery prompt'},{'role':'assistant','content':'synthetic recovery reply'}]
+    record=sp.Record(module='memory',kind='conversation',title='Operational recovery fixture',content=json.dumps(messages))
+    with sp.db() as c:
+        c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,'memory',record.model_dump_json(),sp.now(),sp.now()))
+    live_db=root/'platform.sqlite3';backup=root/'pre-migration.sqlite3'
+    # SQLite's backup API produces a consistent snapshot even if the source uses WAL.
+    with sqlite3.connect(live_db) as source,sqlite3.connect(backup) as target:
+        source.backup(target)
+    with sqlite3.connect(backup) as c:
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+        assert c.execute('SELECT id FROM records WHERE id=?',(ident,)).fetchone()[0]==ident
+
+    original=chat_workspace.migrate_legacy_records
+    def interrupted(c,identifiers=None):
+        c.execute('INSERT INTO chat_messages(chat_id,message_id,ordinal,role,content,created) VALUES (?,?,?,?,?,?)',
+            (ident,str(uuid.uuid4()),0,'user','uncommitted migration fragment',sp.now()))
+        raise RuntimeError('operational migration failure')
+    monkeypatch.setattr(chat_workspace,'migrate_legacy_records',interrupted)
+    with pytest.raises(RuntimeError,match='operational migration failure'):
+        with chat_workspace.store():pass
+    # Restore the verified pre-migration snapshot as an operator would after failure.
+    with sqlite3.connect(backup) as source,sqlite3.connect(live_db) as target:
+        source.backup(target)
+    with sqlite3.connect(live_db) as c:
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+        assert c.execute('SELECT id FROM records WHERE id=?',(ident,)).fetchone()[0]==ident
+        assert c.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='chat_messages'").fetchone()[0]==0
+
+    monkeypatch.setattr(chat_workspace,'migrate_legacy_records',original)
+    with chat_workspace.store() as c:
+        migrated=c.execute('SELECT chat_id,message_id,ordinal,role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal',(ident,)).fetchall()
+        assert c.execute('SELECT id FROM records WHERE id=?',(ident,)).fetchone()[0]==ident
+        assert c.execute('SELECT version FROM chat_schema WHERE id=1').fetchone()[0]==7
+        assert [(r['ordinal'],r['role'],r['content']) for r in migrated]==[(0,'user',messages[0]['content']),(1,'assistant',messages[1]['content'])]
+        assert all(r['chat_id']==ident and r['message_id'] for r in migrated)
+        assert c.execute('PRAGMA foreign_key_check').fetchall()==[]
 
 def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_path,monkeypatch):
     payload={'title':'Long archive','messages':[{'role':'user' if i%2==0 else 'assistant','content':f'message {i} '+('x'*80)} for i in range(1000)]}
