@@ -156,7 +156,8 @@ def unprotect_inference_recovery_result(request_id: str, stored: str) -> str:
     if not isinstance(stored, str):
         raise ValueError('Invalid inference recovery result.')
     if stored.startswith('dpapir1.'):
-        decoded = _dpapi_unprotect(_unb64(stored[8:], max_bytes=MAX_PRIVATE_VALUE_BYTES), entropy)
+        # DPAPI adds a small header around the bounded plaintext payload.
+        decoded = _dpapi_unprotect(_unb64(stored[8:], max_bytes=MAX_PRIVATE_VALUE_BYTES + 4096), entropy)
     elif stored.startswith('plainr1.'):
         decoded = _unb64(stored[8:], max_bytes=MAX_PRIVATE_VALUE_BYTES)
     else:
