@@ -1895,7 +1895,9 @@ async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
             if not norm:continue
             score=sum(float(a)*float(b) for a,b in zip(q,vector))/(qnorm*norm)
             ranked.append((score,candidate))
-        ranked.sort(key=lambda x:x[0],reverse=True)
+        # Similar embedding scores are common for short/near-duplicate chats;
+        # break ties by stable IDs so retrieval does not depend on SQLite row order.
+        ranked.sort(key=lambda item:(-item[0],item[1]['chat_id'],item[1]['id']))
         selected=[];seen_chats=set()
         for score,candidate in ranked:
             if score<0.35:break

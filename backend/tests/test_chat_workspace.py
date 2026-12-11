@@ -1,3 +1,4 @@
+import asyncio
 import json
 import base64
 import io
@@ -1228,6 +1229,34 @@ def test_semantic_candidates_diversify_matches_across_conversations(api):
     assert len(candidates)<=60
     assert sum(candidate['chat_id']==crowded.json()['id'] for candidate in candidates)<=5
     assert any(candidate['chat_id']==other.json()['id'] for candidate in candidates)
+
+def test_semantic_context_tie_scores_choose_stable_distinct_scoped_chats(api):
+    scope_folder=folder(api,'Stable semantic ranking')
+    outside_folder=folder(api,'Outside stable semantic ranking')
+    current=create(api,'Current semantic chat',{'folder':scope_folder['id']})
+    candidate_ids=[]
+    for index in range(5):
+        response=api.post(P+'/chats',json={'title':f'Scoped matching chat {index}','meta':{'folder':scope_folder['id']},'messages':[
+            {'role':'user','content':'Indigo basalt calibration result.'},
+        ]})
+        assert response.status_code==201,response.text
+        candidate_ids.append(response.json()['id'])
+    outside=api.post(P+'/chats',json={'title':'Outside matching chat','meta':{'folder':outside_folder['id']},'messages':[
+        {'role':'user','content':'Indigo basalt calibration result.'},
+    ]})
+    assert outside.status_code==201,outside.text
+    preferences=api.get('/api/setup/preferences').json();preferences['context_enabled']=True
+    assert api.put('/api/setup/preferences',json=preferences).status_code==200
+    scope=chat_workspace.scoped_context(current['id'],True,query='indigo basalt')
+    async def equal_embeddings(*args,**kwargs):
+        return {'embeddings':[[1.0,0.0] for _ in kwargs['json']['input']]}
+    result=asyncio.run(chat_workspace.semantic_context(scope,current['id'],'','indigo basalt',equal_embeddings))
+    related=[item for item in result['references'] if item['kind']=='related_conversation']
+    selected=[item['id'].split(':',1)[0] for item in related]
+    assert result['retrieval']=='semantic'
+    assert selected==sorted(candidate_ids)[:3]
+    assert len(selected)==len(set(selected))==3
+    assert current['id'] not in selected and outside.json()['id'] not in selected
 
 def test_semantic_candidates_decrypt_only_unlocked_private_chat_content(api):
     from backend.chat_workspace import related_context_candidates

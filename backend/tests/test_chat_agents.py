@@ -143,6 +143,43 @@ def test_approval_retry_after_api_restart_returns_the_committed_task(api, monkey
     restarted.close()
 
 
+def test_interrupted_approval_transaction_leaves_no_orphan_and_can_retry(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'One local task for interruption recovery.',
+        'tasks': [{'title': 'Review approval recovery', 'description': 'Verify the local task transaction can be retried.'}],
+    }])
+    chat=saved(api)
+    run=plan(api,chat).json()
+    endpoint=P+f"/agent-runs/{run['run_id']}/steps/0/approve"
+    original_audit=sp.audit
+
+    def interrupt_after_step_write(c,action,module,ident=''):
+        if action=='chat_agent_task_created':
+            raise RuntimeError('synthetic interruption before approval commit')
+        return original_audit(c,action,module,ident)
+
+    monkeypatch.setattr(sp,'audit',interrupt_after_step_write)
+    with pytest.raises(RuntimeError,match='synthetic interruption before approval commit'):
+        api.post(endpoint,json={'revision':chat['revision']})
+
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==0
+        step=c.execute('SELECT status,record_id,attempt_count FROM chat_agent_steps WHERE run_id=?',(run['run_id'],)).fetchone()
+        assert tuple(step)==('awaiting_approval',None,0)
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created'").fetchone()[0]==0
+
+    monkeypatch.setattr(sp,'audit',original_audit)
+    retried=api.post(endpoint,json={'revision':chat['revision']})
+    assert retried.status_code==200,retried.text
+    assert retried.json()['status']=='completed'
+    task_id=retried.json()['steps'][0]['result']['task']['id']
+    again=api.post(endpoint,json={'revision':chat['revision']})
+    assert again.status_code==200 and again.json()['steps'][0]['result']['task']['id']==task_id
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==1
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created' AND record_id=?",(task_id,)).fetchone()[0]==1
+
+
 def test_agent_mode_and_local_only_are_required(api, monkeypatch):
     fake_local_planner(monkeypatch, [])
     ordinary = saved(api, mode='general', local_only=True)

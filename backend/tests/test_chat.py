@@ -123,6 +123,22 @@ def test_local_model_comparison_rejects_duplicate_or_uninstalled_models(monkeypa
     embedding=client.post('/api/chat/compare',json={'models':['qwen2.5:3b','nomic-embed-text:latest'],'messages':[{'role':'user','content':'x'}]})
     assert embedding.status_code==409 and 'not installed locally' in embedding.json()['detail']
 
+def test_local_model_comparison_rejects_malformed_capabilities_without_inference(monkeypatch):
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':
+            return {'models':[{'name':'nomic-embed-text:latest','capabilities':'embedding'}]}
+        calls.append(path)
+        return {'message':{'content':'should not be called'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={
+        'models':['nomic-embed-text:latest','qwen2.5:3b'],
+        'messages':[{'role':'user','content':'Compare these models.'}],
+    })
+    assert response.status_code==409
+    assert 'not installed locally' in response.json()['detail']
+    assert calls==[]
+
 def test_local_model_comparison_rejects_aliases_of_the_same_installed_model(monkeypatch):
     calls=[]
     async def fake(method,path,**kwargs):

@@ -304,7 +304,15 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
         for item in listed.get('models',[]):
             if not isinstance(item,dict):continue
             capabilities=item.get('capabilities')
-            chat_capable=not isinstance(capabilities,list) or not capabilities or any(value in {'completion','tools','vision'} for value in capabilities if isinstance(value,str))
+            if capabilities is None:
+                # Older Ollama versions omit this field; retain compatibility.
+                chat_capable=True
+            elif isinstance(capabilities,list):
+                chat_capable=not capabilities or any(value in {'completion','tools','vision'} for value in capabilities if isinstance(value,str))
+            else:
+                # A malformed capability declaration must not make an
+                # embedding-only model look safe for chat comparison.
+                chat_capable=False
             for name in (item.get('name'),item.get('model')):
                 if isinstance(name,str):installed[name]=chat_capable
     except (httpx.HTTPError,ValueError,TypeError,AttributeError):
