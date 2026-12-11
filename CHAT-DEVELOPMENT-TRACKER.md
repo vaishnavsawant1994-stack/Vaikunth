@@ -2,7 +2,9 @@
 
 Private-folder configuration now refuses to proceed while durable recovery drafts reference that folder, preventing already-stored draft bytes from being stranded under the unprotected draft key. Browser tab restoration no longer copies private folder conversation settings into `localStorage`: it retains only the folder routing ID, rechecks protected-folder status, and redacts older tab-manifest metadata when a folder is configured. Temporary Chat remains excluded. Added regression coverage for refusing protection with a pending draft and for sanitizing private tab metadata.
 
-Verification: full backend suite passed **248 tests**, **7 skipped**. Frontend tests passed **32/32**; TypeScript/Vite passed (**457.83 KB JS / 134.49 KB gzip**). The folder-label commit `88d60ca` is on `main`; Windows CI run **48805277949** is still in progress. This local-storage slice is not yet pushed; browser/native UI acceptance has not been run. A legacy plaintext browser draft may still need explicit migration/cleanup when older state is encountered. CHAT-M/CHAT-D and v0.8 remain partial/unqualified.
+The tab-manifest privacy slice is pushed as `b672bc3` on `main`. Legacy browser drafts migrate to durable storage only when the folder is unlocked; locked or failed protected-folder reads do not fall back to plaintext localStorage. The key-protection event also redacts any already-written protected folder tab metadata.
+
+Verification on current source: full backend suite passed **255 tests**; frontend tests passed **32/32**; TypeScript/Vite passed (**457.83 KB JS / 134.49 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and runtime/security **3/3**. Windows CI run **48805277949** passed for `88d60ca`; CI run for `b672bc3` (**48807441032**) is still in progress. No new browser/native UI acceptance was run for this slice. CHAT-M/CHAT-D and v0.8 remain partial/unqualified.
 
 ### CHAT-M private-folder label encryption (working slice, 2026-12-11)
 
