@@ -258,6 +258,10 @@ class Password(BaseModel):
 class Restore(Password):
     envelope:str=Field(min_length=20,max_length=MAX_BACKUP*2)
     confirm:bool=False
+class EncryptLegacyAttachments(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    confirm:bool=False
+    expected_count:int=Field(ge=0,le=MAX_RECORDS)
 class Calculation(BaseModel):
     operation:Literal['add','subtract','multiply','divide']
     a:float=Field(allow_inf_nan=False,ge=-1e100,le=1e100)
@@ -265,6 +269,23 @@ class Calculation(BaseModel):
 
 
 def now(): return datetime.now(timezone.utc).isoformat()
+
+def attachment_path(storage_name:str)->Path:
+    if not storage_name or Path(storage_name).name!=storage_name or storage_name in ('.','..') or '/' in storage_name or '\\' in storage_name:
+        raise ValueError('Invalid managed attachment storage name.')
+    return ROOT/'attachments'/storage_name
+
+def cleanup_attachment_migration(c):
+    """Finish post-commit plaintext cleanup; repeating after a crash is safe."""
+    pending=c.execute('SELECT id,storage_name FROM attachment_migration_cleanup').fetchall()
+    for row in pending:
+        if c.execute('SELECT 1 FROM attachments WHERE storage_name=?',(row['storage_name'],)).fetchone():
+            continue
+        try:
+            attachment_path(row['storage_name']).unlink(missing_ok=True)
+        except (OSError,ValueError):
+            continue
+        c.execute('DELETE FROM attachment_migration_cleanup WHERE id=?',(row['id'],))
 
 def validate_record(r):
     if r.kind not in KINDS.get(r.module,()): raise HTTPException(422,'Unknown record type.')
@@ -301,6 +322,8 @@ def db():
         if 'encrypted' not in {r[1] for r in c.execute('PRAGMA table_info(attachments)')}:
             c.execute('ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1))')
         c.execute('CREATE INDEX IF NOT EXISTS attachment_record_index ON attachments(record_id)')
+        c.execute('CREATE TABLE IF NOT EXISTS attachment_migration_cleanup(id TEXT PRIMARY KEY,storage_name TEXT NOT NULL UNIQUE,created TEXT NOT NULL)')
+        cleanup_attachment_migration(c)
         yield c;c.commit()
     except BaseException:
         c.rollback();raise
@@ -431,13 +454,81 @@ def list_attachments(request:Request,query:str=''):
     if len(query)>500:raise HTTPException(422,'Search query is too long.')
     with db() as c:
         summary=c.execute('SELECT COUNT(*),COALESCE(SUM(size),0) FROM attachments').fetchone()
+        legacy_count=c.execute('SELECT COUNT(*) FROM attachments WHERE encrypted=0').fetchone()[0]
+        cleanup_pending=c.execute('SELECT COUNT(*) FROM attachment_migration_cleanup').fetchone()[0]
         rows=c.execute('SELECT a.id,a.record_id,a.filename,a.media_type,a.size,a.sha256,a.created,a.encrypted,r.payload FROM attachments a JOIN records r ON r.id=a.record_id ORDER BY a.created DESC LIMIT ?', (MAX_RECORDS,)).fetchall()
         items=[]
         for row in rows:
             payload=json.loads(row['payload'])
             if query.casefold() not in (row['filename']+' '+payload.get('title','')+' '+payload.get('tags','')).casefold():continue
             items.append({k:row[k] for k in ('id','record_id','filename','media_type','size','sha256','created')}|{'title':payload.get('title',''),'encrypted_at_rest':bool(row['encrypted'])})
-        return {'files':items,'total_files':summary[0],'total_bytes':summary[1]}
+        return {'files':items,'total_files':summary[0],'total_bytes':summary[1],
+                'legacy_plaintext_files':legacy_count,'plaintext_cleanup_pending':cleanup_pending}
+
+@router.post('/files/encrypt-legacy')
+def encrypt_legacy_attachments(p:EncryptLegacyAttachments,request:Request):
+    """Migrate legacy plaintext attachment binaries using staged encrypted copies."""
+    voice.guard(request)
+    if not p.confirm:
+        raise HTTPException(409,'Explicitly confirm migration after reviewing the legacy file count and key-loss warning.')
+    staged=[]
+    committed=False
+    directory=ROOT/'attachments'
+    try:
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            rows=c.execute('SELECT id,storage_name,size,sha256 FROM attachments WHERE encrypted=0 ORDER BY id').fetchall()
+            if len(rows)!=p.expected_count:
+                raise HTTPException(409,'The legacy attachment count changed. Refresh the file list and retry.')
+            # Validate the persistent OS key before creating any migrated copies.
+            attachment_crypto.encrypt('keyring-preflight',b'')
+            for row in rows:
+                source=attachment_path(row['storage_name'])
+                try:plaintext=source.read_bytes()
+                except OSError:raise HTTPException(409,'A legacy attachment is missing; repair it before migration.')
+                if len(plaintext)!=row['size'] or not hmac.compare_digest(hashlib.sha256(plaintext).hexdigest(),row['sha256']):
+                    raise HTTPException(409,'A legacy attachment failed integrity validation; repair it before migration.')
+                extension=Path(row['storage_name']).suffix.casefold()
+                new_name=str(uuid.uuid4())+extension
+                target=attachment_path(new_name)
+                ciphertext=attachment_crypto.encrypt(row['id'],plaintext)
+                try:
+                    fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+                    with os.fdopen(fd,'wb') as output:
+                        output.write(ciphertext);output.flush();os.fsync(output.fileno())
+                except OSError:
+                    try:target.unlink(missing_ok=True)
+                    except OSError:pass
+                    raise
+                staged.append(target)
+                # Read back and authenticate the exact bytes that will be pointed to by SQLite.
+                checked=attachment_crypto.decrypt(row['id'],target.read_bytes())
+                if checked!=plaintext:
+                    raise HTTPException(409,'A staged encrypted attachment failed verification.')
+                c.execute('INSERT INTO attachment_migration_cleanup VALUES (?,?,?)',(str(uuid.uuid4()),row['storage_name'],now()))
+                updated=c.execute('UPDATE attachments SET storage_name=?,encrypted=1 WHERE id=? AND encrypted=0',(new_name,row['id']))
+                if updated.rowcount!=1:
+                    raise HTTPException(409,'Attachment changed during migration; retry after refreshing.')
+            if rows:
+                audit(c,'legacy_attachments_encrypted','knowledge',str(len(rows)))
+            c.commit()
+            committed=True
+            cleanup_attachment_migration(c)
+            pending=c.execute('SELECT COUNT(*) FROM attachment_migration_cleanup').fetchone()[0]
+        return {'migrated':len(rows),'legacy_plaintext_files':0,'plaintext_cleanup_pending':pending}
+    except HTTPException:
+        if not committed:
+            for path in staged:
+                try:path.unlink(missing_ok=True)
+                except OSError:pass
+        raise
+    except (OSError,ValueError,RuntimeError) as exc:
+        if not committed:
+            for path in staged:
+                try:path.unlink(missing_ok=True)
+                except OSError:pass
+        if isinstance(exc,HTTPException):raise
+        raise HTTPException(503,'Attachment migration could not complete. No plaintext files were removed; verify OS credential-store availability and retry.') from exc
 
 @router.post('/files',status_code=201)
 def upload_attachment(request:Request,file:UploadFile=File(...)):

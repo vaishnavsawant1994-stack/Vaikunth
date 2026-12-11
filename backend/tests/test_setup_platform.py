@@ -64,6 +64,71 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
     assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
 
+def make_attachment_legacy(c,payload=b'legacy attachment bytes'):
+    uploaded=c.post('/api/setup/files',files={'file':('legacy.txt',payload,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    with s.db() as db:
+        row=db.execute('SELECT storage_name FROM attachments WHERE id=?',(item['id'],)).fetchone()
+        storage=row['storage_name']
+        db.execute('UPDATE attachments SET encrypted=0 WHERE id=?',(item['id'],))
+    path=s.ROOT/'attachments'/storage
+    path.write_bytes(payload)
+    return item,path
+
+def test_legacy_attachment_encryption_requires_explicit_fresh_count_and_removes_plaintext(c):
+    payload=b'legacy migration payload'
+    item,source=make_attachment_legacy(c,payload)
+    listing=c.get('/api/setup/files').json()
+    assert listing['legacy_plaintext_files']==1 and listing['files'][0]['encrypted_at_rest'] is False
+    assert c.post('/api/setup/files/encrypt-legacy',json={'confirm':False,'expected_count':1}).status_code==409
+    assert c.post('/api/setup/files/encrypt-legacy',json={'confirm':True,'expected_count':2}).status_code==409
+    assert source.read_bytes()==payload
+    migrated=c.post('/api/setup/files/encrypt-legacy',json={'confirm':True,'expected_count':1})
+    assert migrated.status_code==200,migrated.text
+    assert migrated.json()=={'migrated':1,'legacy_plaintext_files':0,'plaintext_cleanup_pending':0}
+    assert not source.exists()
+    with s.db() as db:
+        row=db.execute('SELECT storage_name,encrypted FROM attachments WHERE id=?',(item['id'],)).fetchone()
+    ciphertext=(s.ROOT/'attachments'/row['storage_name']).read_bytes()
+    assert row['encrypted']==1 and ciphertext.startswith(b'VAF1') and payload not in ciphertext
+    assert c.get('/api/setup/files/'+item['id']+'/content').content==payload
+    assert c.get('/api/setup/files').json()['legacy_plaintext_files']==0
+    assert c.post('/api/setup/files/encrypt-legacy',json={'confirm':True,'expected_count':0}).json()['migrated']==0
+
+def test_legacy_attachment_migration_failure_keeps_plaintext_recoverable(c,monkeypatch):
+    first,first_path=make_attachment_legacy(c,b'first legacy bytes')
+    second,second_path=make_attachment_legacy(c,b'second legacy bytes')
+    original=s.attachment_crypto.encrypt
+    calls=0
+    def fail_after_first_migration(identifier,data):
+        nonlocal calls
+        calls+=1
+        if calls==3:raise ValueError('synthetic key interruption')
+        return original(identifier,data)
+    monkeypatch.setattr(s.attachment_crypto,'encrypt',fail_after_first_migration)
+    result=c.post('/api/setup/files/encrypt-legacy',json={'confirm':True,'expected_count':2})
+    assert result.status_code==503
+    assert first_path.read_bytes()==b'first legacy bytes' and second_path.read_bytes()==b'second legacy bytes'
+    with s.db() as db:
+        rows=db.execute('SELECT id,encrypted FROM attachments ORDER BY id').fetchall()
+        assert len(rows)==2 and all(row['encrypted']==0 for row in rows)
+        assert db.execute('SELECT COUNT(*) FROM attachment_migration_cleanup').fetchone()[0]==0
+    assert len(list((s.ROOT/'attachments').glob('*')))==2
+
+def test_attachment_migration_cleanup_recovers_after_database_commit(c):
+    item,source=make_attachment_legacy(c,b'cleanup after commit')
+    encrypted=s.attachment_crypto.encrypt(item['id'],b'cleanup after commit')
+    replacement=s.ROOT/'attachments'/'recovered-encrypted.txt'
+    replacement.write_bytes(encrypted)
+    with s.db() as db:
+        db.execute('UPDATE attachments SET storage_name=?,encrypted=1 WHERE id=?',(replacement.name,item['id']))
+        db.execute('INSERT INTO attachment_migration_cleanup VALUES (?,?,?)',('synthetic-cleanup',source.name,s.now()))
+    # The next database open replays the post-commit deletion journal.
+    listing=c.get('/api/setup/files').json()
+    assert listing['plaintext_cleanup_pending']==0 and listing['legacy_plaintext_files']==0
+    assert not source.exists() and replacement.exists()
+
 @pytest.mark.parametrize('name,media', [('payload.html','text/html'),('payload.exe','application/octet-stream'),('../notes.txt','text/plain')])
 def test_managed_attachment_rejects_unsafe_type_or_name(c,name,media):
     assert c.post('/api/setup/files',files={'file':(name,b'x',media)}).status_code==415
