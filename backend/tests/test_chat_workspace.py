@@ -1065,6 +1065,7 @@ def test_scope_model_override_and_cloud_rejection(api,monkeypatch):
     assert r.json()['provider']=='local' and r.json()['model']=='local:3b' and r.json()['context_sources']==[f['id']]
     assert r.json()['context_citations']==[{'id':f['id'],'title':'Allowed','kind':'folder_instructions'}]
     assert r.json()['context_window_messages']==3
+    assert r.json()['context_profile_included'] is False
     assert 'Project Allowed' in seen[-1]['messages'][0]['content'] and 'Forbidden' not in seen[-1]['messages'][0]['content']
     assert api.post('/api/chat',json={**p,'local_model':'not-installed'}).status_code==409
     assert api.post('/api/chat',json={'messages':p['messages'],'local_only':True}).status_code==403

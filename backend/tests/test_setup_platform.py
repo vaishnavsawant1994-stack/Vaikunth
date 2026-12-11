@@ -305,6 +305,7 @@ def test_chat_context_opt_in(c,monkeypatch):
     prefs(c,context_enabled=True,owner_name='Test Owner')
     r=c.post('/api/chat',json={**data,'use_local_context':True});assert r.status_code==200 and r.json()['context_sources']==[a['id']]
     assert r.json()['context_citations']==[{'id':a['id'],'title':a['title'],'kind':'fact'}]
+    assert r.json()['context_profile_included'] is True
     assert 'I prefer Marathi' in seen[-1] and 'Test Owner' in seen[-1] and all(x not in seen[-1] for x in ('REVIEW_SECRET','CHAT_SECRET','WORKSPACE_SECRET'))
     assert c.post('/api/chat',json=data).status_code==200 and 'Test Owner' not in seen[-1]
     monkeypatch.setattr(main,'OLLAMA_URL','http://192.0.2.1:11434')
