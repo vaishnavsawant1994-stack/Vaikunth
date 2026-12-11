@@ -121,6 +121,20 @@ def test_windows_dpapi_wraps_folder_key_for_current_account():
         private.unlock_folder_key('other-synthetic-folder', envelope, method='dpapi')
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='Windows DPAPI acceptance requires Windows.')
+def test_windows_dual_wrapper_supports_account_and_passphrase_recovery():
+    folder = 'synthetic-dual-windows-folder'
+    passphrase = 'synthetic portable recovery phrase 2026'
+    key, envelope = private.create_key_envelope(folder, passphrase=passphrase, dpapi=True)
+    assert set(envelope['wrappers']) == {'dpapi', 'passphrase'}
+    assert private.unlock_folder_key(folder, envelope, method='dpapi') == key
+    assert private.unlock_folder_key(folder, envelope, method='passphrase', passphrase=passphrase) == key
+    with pytest.raises(ValueError, match='incorrect'):
+        private.unlock_folder_key(folder, envelope, method='passphrase', passphrase='wrong phrase')
+    with pytest.raises(ValueError, match='account key protection failed'):
+        private.unlock_folder_key('another-synthetic-folder', envelope, method='dpapi')
+
+
 def test_unlocked_key_cache_expires_caps_and_locks_keys():
     private.lock_all_folders()
     old_cap = private.MAX_UNLOCKED_FOLDERS
