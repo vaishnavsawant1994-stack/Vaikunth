@@ -18,7 +18,7 @@ import {SplitChatPane} from './split-chat-pane';
 import {withInferenceSlot} from './inference-queue';
 import {hasConversationChanges} from './chat-state';
 import {loadFolderScopedDraft as loadDraftContent} from './chat-recovery';
-import {canRecoverChatDraft,canRestoreChatTab} from './chat-persistence';
+import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
 import {workspaceTabAfterClose,workspaceTabIndex} from './tab-navigation';
 
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
@@ -57,7 +57,7 @@ type QueuedInference={requestId:string;tabId:string;text:string;before:Message[]
 type RunningInferenceSnapshot={tabId:string;requestId:string;before:Message[];draft:string};
 type ComparedModel={model:string;provider:'local';ok:boolean;reply?:string;duration_ms:number;error?:string;usage?:Record<string,number>};
 type ModelComparison={comparison_id:string;results:ComparedModel[];synthesis?:ComparedModel|null;context_used:boolean;context_retrieval:string;persisted:false;execution:'sequential';prompt:string;originTabId:string;originChatId:string;baseRevision:string};
-type RestorableTab={id:string;chatId:string;recoveryId:string;meta:Meta;useContext:boolean;detailTab:DetailTab;scrollTop:number;hasDraft:boolean};
+type RestorableTab={id:string;chatId:string;recoveryId:string;meta?:Partial<Meta>;useContext:boolean;detailTab:DetailTab;scrollTop:number;hasDraft:boolean};
 function emptyWorkspaceTab(id:string,folder='',temporary=false,preferredModel=''):WorkspaceTab{return{id,recoveryId:id,title:'New conversation',chat:null,messages:[],meta:{...emptyMeta,folder,preferred_model:preferredModel,local_only:temporary||!!folder},temporary,draft:'',useContext:false,detailTab:'Chat',page:'chat',chatPanel:true,historyOffset:0,historyTotal:0,historySnapshot:[],error:'',savedNotice:'',contextPreview:'',contextCount:0,scrollTop:0,createKey:'',appendKey:''};}
 function formatContextReceipt(result:{context_sources?:unknown;context_citations?:unknown;context_retrieval?:unknown;context_window_messages?:unknown;context_profile_included?:unknown},fallbackMessageCount:number):string{const sources=Array.isArray(result.context_citations)?result.context_citations.filter((item):item is {id?:string;title?:string;kind?:string}=>!!item&&typeof item==='object'):[];const retrieval=typeof result.context_retrieval==='string'?result.context_retrieval:'none';const messageCount=Number.isInteger(result.context_window_messages)?result.context_window_messages as number:fallbackMessageCount;const lines=[`Server context receipt · ${messageCount} conversation messages · ${retrieval} retrieval`];if(result.context_profile_included===true)lines.push('Local profile and personalization preferences were included.');if(sources.length)lines.push(...sources.map(source=>`• ${source.kind||'reference'}: ${source.title||'Untitled'} [${source.id||'source ID unavailable'}]`));else lines.push('No additional memory, knowledge, folder, project, task, or cross-chat records were selected.');return lines.join('\n');}
 type Health = { ready: boolean; model: string; detail: string; provider?:string };
@@ -89,6 +89,8 @@ function App() {
   const [restoreTabs,setRestoreTabs]=useState(false);
   const [restorePreferencesLoaded,setRestorePreferencesLoaded]=useState(false);
   const restoreStarted=useRef(false);
+  const protectedFoldersForRestore=useRef(new Map<string,{value:boolean;checkedAt:number}>());
+  const tabRestoreWriteGeneration=useRef(0);
   const [queuedRequests,setQueuedRequests]=useState<QueuedInference[]>([]);
   const queuedRequestsRef=useRef(queuedRequests);
   queuedRequestsRef.current=queuedRequests;
@@ -272,19 +274,23 @@ function App() {
   function changeRestoreTabs(value:boolean){setRestoreTabs(value);if(!value)try{localStorage.removeItem('vaikunth.chat.tabs.v1');}catch{}void chatApi('/preferences','PUT',{auto_save:autosave,draft_recovery:draftRecovery,restore_tabs:value}).catch(e=>{setRestoreTabs(!value);setSavedNotice('Tab restoration preference could not be saved: '+e.message);});}
   function recoveredDraft(id:string){if(!draftRecovery)return '';try{const raw=localStorage.getItem('vaikunth.chat.draft.'+id);if(!raw)return '';const value=JSON.parse(raw) as {text?:unknown};return typeof value.text==='string'?value.text.slice(0,12000):'';}catch{return '';}}
   async function loadRecoveredDraft(id:string,chatId:string|null=null,revision='',folderId=''){if(!draftRecovery)return '';let keyStatus:{key_protection_configured:boolean;unlocked:boolean}={key_protection_configured:false,unlocked:false};try{if(folderId)keyStatus=await chatApi<{key_protection_configured:boolean;unlocked:boolean}>('/folders/'+encodeURIComponent(folderId)+'/key-protection');}catch{if(folderId){try{localStorage.removeItem('vaikunth.chat.draft.'+id);}catch{}return '';}}if(keyStatus.key_protection_configured&&!keyStatus.unlocked){try{localStorage.removeItem('vaikunth.chat.draft.'+id);}catch{}return '';}return loadDraftContent(()=>chatApi<{content:string;conflict:boolean}>('/drafts/'+encodeURIComponent(id)),()=>recoveredDraft(id),keyStatus.key_protection_configured,keyStatus.unlocked,async content=>{await chatApi('/drafts/'+encodeURIComponent(id),'PUT',{content,revision,chat_id:chatId,folder_id:folderId,independent:!chatId&&id!=='new'});try{localStorage.removeItem('vaikunth.chat.draft.'+id);}catch{}});}
+  async function isProtectedFolderForRestore(folderId:string){if(!folderId)return false;const cached=protectedFoldersForRestore.current.get(folderId);if(cached?.value)return true;if(cached&&Date.now()-cached.checkedAt<2000)return false;try{const status=await chatApi<{key_protection_configured:boolean}>('/folders/'+encodeURIComponent(folderId)+'/key-protection');if(protectedFoldersForRestore.current.get(folderId)?.value)return true;protectedFoldersForRestore.current.set(folderId,{value:status.key_protection_configured,checkedAt:Date.now()});return status.key_protection_configured;}catch{return true;}}
+  useEffect(()=>{const changed=(event:Event)=>{const folderId=(event as CustomEvent<string>).detail;if(!folderId)return;protectedFoldersForRestore.current.set(folderId,{value:true,checkedAt:Date.now()});tabRestoreWriteGeneration.current++;try{const raw=localStorage.getItem('vaikunth.chat.tabs.v1');if(!raw)return;const value=JSON.parse(raw) as {active?:unknown;tabs?:unknown};if(!Array.isArray(value.tabs))return;for(const tab of value.tabs){if(tab&&typeof tab==='object'&&typeof tab.meta==='object'&&tab.meta?.folder===folderId)tab.meta=restorableChatMeta({folder:folderId},true);}localStorage.setItem('vaikunth.chat.tabs.v1',JSON.stringify(value));}catch{}};window.addEventListener('vaikunth-protected-folder-changed',changed);return()=>window.removeEventListener('vaikunth-protected-folder-changed',changed);},[]);
 
   useEffect(()=>{
     if(!restorePreferencesLoaded||!restoreTabs||restoreStarted.current)return;
     restoreStarted.current=true;
     let saved:RestorableTab[]=[];let active='';
-    try{const raw=localStorage.getItem('vaikunth.chat.tabs.v1');if(raw){const value=JSON.parse(raw) as {active?:unknown;tabs?:unknown};if(Array.isArray(value.tabs))saved=value.tabs.filter((t):t is RestorableTab=>!!t&&typeof t==='object'&&typeof (t as RestorableTab).id==='string'&&typeof (t as RestorableTab).recoveryId==='string'&&((t as RestorableTab).chatId===''||typeof (t as RestorableTab).chatId==='string')&&!!(t as RestorableTab).meta&&typeof (t as RestorableTab).useContext==='boolean'&&detailTabs.includes((t as RestorableTab).detailTab)&&typeof (t as RestorableTab).scrollTop==='number'&&typeof (t as RestorableTab).hasDraft==='boolean').slice(0,12);if(typeof value.active==='string')active=value.active;}}catch{}
+    try{const raw=localStorage.getItem('vaikunth.chat.tabs.v1');if(raw){const value=JSON.parse(raw) as {active?:unknown;tabs?:unknown};if(Array.isArray(value.tabs))saved=value.tabs.filter((t):t is RestorableTab=>!!t&&typeof t==='object'&&typeof (t as RestorableTab).id==='string'&&typeof (t as RestorableTab).recoveryId==='string'&&((t as RestorableTab).chatId===''||typeof (t as RestorableTab).chatId==='string')&&(!(t as RestorableTab).meta||typeof (t as RestorableTab).meta==='object')&&typeof (t as RestorableTab).useContext==='boolean'&&detailTabs.includes((t as RestorableTab).detailTab)&&typeof (t as RestorableTab).scrollTop==='number'&&typeof (t as RestorableTab).hasDraft==='boolean').slice(0,12);if(typeof value.active==='string')active=value.active;}}catch{}
     if(!saved.length)return;
     let cancelled=false;
     void (async()=>{
       const restored:WorkspaceTab[]=[];
+      for(const item of saved){const folderId=item.meta?.folder||'';if(folderId&&await isProtectedFolderForRestore(folderId))item.meta=restorableChatMeta({folder:folderId},true);}
+      try{localStorage.setItem('vaikunth.chat.tabs.v1',JSON.stringify({active,tabs:saved}));}catch{}
       for(const item of saved){
          if(item.chatId){try{const chat=await chatApi<ChatDocument>('/chats/'+encodeURIComponent(item.chatId)+'?include_messages=false');if(chat.meta.archived||chat.meta.deleted)continue;const total=chat.message_count||0,offset=Math.max(0,total-50),page=await chatApi<{messages:Message[];offset:number;total:number;revision:string}>('/chats/'+encodeURIComponent(chat.id)+'/messages?offset='+offset+'&limit=50');const hydrated={...chat,revision:page.revision,messages:page.messages};const restoredDraft=draftRecovery?await loadRecoveredDraft(chat.id,chat.id,page.revision,chat.meta.folder):'';restored.push({...emptyWorkspaceTab(item.id),recoveryId:item.recoveryId,title:chat.title,chat:hydrated,messages:page.messages,meta:{...chat.meta,...item.meta},temporary:false,draft:restoredDraft,useContext:item.useContext,detailTab:item.detailTab,page:'chat',chatPanel:true,historyOffset:page.offset,historyTotal:page.total,historySnapshot:page.messages,scrollTop:item.scrollTop});}catch{}}
-         else if(item.hasDraft&&draftRecovery){const content=await loadRecoveredDraft(item.recoveryId,null,'',item.meta.folder);if(content){restored.push({...emptyWorkspaceTab(item.id),recoveryId:item.recoveryId,draft:content,meta:{...emptyMeta,...item.meta},scrollTop:item.scrollTop});}}
+         else if(item.hasDraft&&draftRecovery){const folderId=item.meta?.folder||'';const content=await loadRecoveredDraft(item.recoveryId,null,'',folderId);if(content){restored.push({...emptyWorkspaceTab(item.id,folderId),recoveryId:item.recoveryId,draft:content,meta:{...emptyMeta,...item.meta},scrollTop:item.scrollTop});}}
       }
       if(cancelled||!restored.length)return;
       const chosen=restored.find(t=>t.id===active)||restored[0];
@@ -295,8 +301,9 @@ function App() {
   useEffect(()=>{
     if(!restorePreferencesLoaded||!restoreTabs)return;
     const eligible=tabs.filter(t=>canRestoreChatTab(restoreTabs,t.temporary,!!t.chat,draftRecovery,t.draft)).slice(0,12);
-    const value:RestorableTab[] = eligible.map(t=>({id:t.id,chatId:t.chat?.id||'',recoveryId:t.recoveryId,meta:{...t.meta},useContext:t.useContext,detailTab:t.detailTab,scrollTop:t.scrollTop,hasDraft:draftRecovery&&!!t.draft.trim()}));
-    try{localStorage.setItem('vaikunth.chat.tabs.v1',JSON.stringify({active:activeTabId,tabs:value}));}catch{}
+    const generation=++tabRestoreWriteGeneration.current;
+    void Promise.all(eligible.map(async t=>{const privateFolder=await isProtectedFolderForRestore(t.meta.folder);return{id:t.id,chatId:t.chat?.id||'',recoveryId:t.recoveryId,meta:restorableChatMeta({...t.meta},privateFolder),useContext:t.useContext,detailTab:t.detailTab,scrollTop:t.scrollTop,hasDraft:draftRecovery&&!!t.draft.trim()};})).then(value=>{if(generation!==tabRestoreWriteGeneration.current)return;try{localStorage.setItem('vaikunth.chat.tabs.v1',JSON.stringify({active:activeTabId,tabs:value}));}catch{}});
+    return()=>{if(generation===tabRestoreWriteGeneration.current)tabRestoreWriteGeneration.current++;};
   },[tabs,activeTabId,restorePreferencesLoaded,restoreTabs,draftRecovery]);
 
   useEffect(()=>{let alive=true;const refresh=()=>void platformApi('/automation/due').then(j=>{if(alive)setDueCount(j.records.length);}).catch(()=>{});refresh();const id=window.setInterval(refresh,60000);return ()=>{alive=false;window.clearInterval(id);};},[]);

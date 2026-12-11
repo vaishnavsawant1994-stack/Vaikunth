@@ -12,3 +12,8 @@ export function canRestoreChatTab(
 ): boolean {
   return restoreEnabled && !temporary && (hasSavedConversation || (draftRecoveryEnabled && !!draft.trim()));
 }
+
+/** Private-folder chat settings must not be duplicated into browser tab storage. */
+export function restorableChatMeta<T extends {folder:string}>(meta:T,privateFolder:boolean):Partial<T>{
+  return privateFolder?({folder:meta.folder} as Partial<T>):{...meta};
+}

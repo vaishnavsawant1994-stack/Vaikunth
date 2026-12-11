@@ -1420,6 +1420,8 @@ def configure_folder_key_protection(ident:str,p:FolderProtection,request:Request
             raise HTTPException(409,'This folder already has key protection configured.')
         if c.execute("SELECT 1 FROM chat_meta WHERE json_extract(payload,'$.folder')=? LIMIT 1",(ident,)).fetchone():
             raise HTTPException(409,'Key protection can only be configured before chats are assigned to this folder.')
+        if c.execute('SELECT 1 FROM chat_drafts WHERE folder_id=? LIMIT 1',(ident,)).fetchone():
+            raise HTTPException(409,'Clear or move recoverable drafts before configuring folder protection.')
         if any(json.loads(r['payload']).get('parent','')==ident for r in c.execute('SELECT payload FROM chat_folders')):
             raise HTTPException(409,'Key protection can only be configured before subfolders are created.')
         try:

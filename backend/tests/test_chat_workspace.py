@@ -1263,6 +1263,18 @@ def test_private_folder_drafts_are_encrypted_and_require_unlocked_key(api):
     assert api.get(P+f"/drafts/{saved['id']}").json()['content']==draft
     assert api.get(P+'/drafts/new').json()['content']=='new private draft'
 
+def test_key_protection_cannot_be_enabled_while_folder_recovery_drafts_exist(api):
+    assert api.put(P+'/preferences',json={'draft_recovery':True}).status_code==200
+    created=api.post(P+'/folders',json={'name':'Synthetic folder with pending draft'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    draft=api.put(P+'/drafts/new',json={'content':'Synthetic pending folder draft','folder_id':folder_id,'independent':True})
+    assert draft.status_code==200,draft.text
+    rejected=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic folder key phrase'})
+    assert rejected.status_code==409 and 'recoverable drafts' in rejected.json()['detail']
+    assert api.get(P+'/drafts/new').json()['content']=='Synthetic pending folder draft'
+    assert api.delete(P+'/drafts/new').status_code==200
+
 def test_key_protected_folder_encrypts_canonical_messages_and_versions(api):
     created=api.post(P+'/folders',json={'name':'Synthetic encrypted message folder'})
     assert created.status_code==201,created.text
