@@ -592,7 +592,7 @@ def restore_summary_version(ident:str,version_id:str,p:SummaryRestoreRequest,req
         if item['revision']!=p.revision:raise HTTPException(409,'Conversation changed; reload before restoring a summary.')
         row=c.execute('SELECT * FROM chat_summary_versions WHERE id=? AND chat_id=?',(version_id,ident)).fetchone()
         if not row:raise HTTPException(404,'Summary version not found in this conversation.')
-        meta=Meta.model_validate(item['meta']);meta.summary=row['summary'];validate_links(c,meta)
+        meta=Meta.model_validate(item['meta']);meta.summary=row['summary'];validate_links(c,meta,existing_linked_files=meta.linked_files)
         set_meta(c,ident,meta)
         record=sp.Record(module='memory',kind='conversation',title=item['title'],content='[]',tags=item['tags'],status='archived' if meta.archived or meta.deleted else 'active')
         revision=sp.now();c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),revision,ident));sp.audit(c,'chat_summary_version_restored','memory',ident)
@@ -686,7 +686,7 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         summary_version_id=''
         if p.apply_summary:
             m.summary=analysis.summary;summary_version_id=str(uuid.uuid4())
-        validate_links(c,m)
+        validate_links(c,m,existing_linked_files=unchanged_private_linked_files(c,item['meta']['folder'],m.folder,item['meta']['linked_files']))
         record=sp.Record(module='memory',kind='conversation',title=title,content='[]',tags=tags,status='archived' if m.archived else 'active')
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),now,row['chat_id']))
         set_meta(c,row['chat_id'],m)
@@ -1041,7 +1041,7 @@ def conversation(c,i,include_messages=True):
         chat_meta.bookmark_ids=list(dict.fromkeys([*chat_meta.bookmark_ids,*legacy_ids]))
     return {**r,'content':json.dumps([{'role':m['role'],'content':m['content']} for m in messages],ensure_ascii=False) if include_messages else '[]','messages':messages,'message_count':count,'meta':chat_meta.model_dump(mode='json'),'revision':r['updated']}
 
-def validate_links(c,m):
+def validate_links(c,m,*,existing_linked_files=()):
     if m.preferred_model:
         from backend.ai_setup import valid_model
         valid_model(m.preferred_model)
@@ -1050,7 +1050,7 @@ def validate_links(c,m):
     # application attachment key, not by a private folder key. Do not let a
     # private chat create a plaintext cross-reference to those records until
     # folder-key attachment encryption and migration are available.
-    if m.linked_files and m.folder and folder_is_key_protected(c,m.folder):
+    if set(m.linked_files)-set(existing_linked_files) and m.folder and folder_is_key_protected(c,m.folder):
         raise HTTPException(409,'Managed attachments are not yet encrypted with the private-folder key. Remove linked files or use an unprotected folder.')
     for key,kind in [('project','project'),('task','task')]:
         i=getattr(m,key)
@@ -1064,6 +1064,12 @@ def validate_links(c,m):
             r=sp.get_record(c,i)
             if r['module']!=module or r['kind'] not in kinds or r['status']=='archived':raise HTTPException(422,'Invalid chat reference.')
     if m.archived and m.deleted: raise HTTPException(422,'Restore or archive, not both.')
+
+def unchanged_private_linked_files(c,old_folder,new_folder,linked_files):
+    """Allow legacy file references only when a chat stays in the same key scope."""
+    old_scope=protected_folder_ancestor(c,old_folder) if old_folder else ''
+    new_scope=protected_folder_ancestor(c,new_folder) if new_folder else ''
+    return linked_files if old_scope and old_scope==new_scope else ()
 
 def validate_marks(m,messages):
     if len(set(m.bookmarks))!=len(m.bookmarks) or any(i<0 or i>=len(messages) for i in m.bookmarks):raise HTTPException(422,'Invalid message bookmark.')
@@ -1129,7 +1135,9 @@ def clear_request_recovery_content(c,chat_id):
 
 
 def set_meta(c,i,m):
-    validate_links(c,m)
+    previous=meta(c,i)
+    preserve_existing_files=unchanged_private_linked_files(c,previous.folder,m.folder,previous.linked_files)
+    validate_links(c,m,existing_linked_files=preserve_existing_files)
     payload=m.model_dump(mode='json')
     if m.folder and folder_is_key_protected(c,m.folder):
         public={key:payload[key] for key in ('folder','archived','deleted')}
@@ -1140,7 +1148,6 @@ def set_meta(c,i,m):
     if not auto_save_enabled(c,m):clear_request_recovery_content(c,i)
 
 def save(c,p,i=None):
-    validate_links(c,p.meta)
     if p.meta.bookmarks and p.meta.bookmark_ids:
         live_ids={m.id for m in p.messages if m.id}
         p.meta.bookmark_ids=[ident for ident in p.meta.bookmark_ids if ident in live_ids]
@@ -1155,6 +1162,8 @@ def save(c,p,i=None):
         if old['meta']['deleted'] or old['meta']['archived']: raise HTTPException(409,'Restore this conversation before editing.')
         if old['meta']['folder']!=p.meta.folder and (folder_is_key_protected(c,old['meta']['folder']) or folder_is_key_protected(c,p.meta.folder)):
             raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
+    validate_links(c,p.meta,existing_linked_files=unchanged_private_linked_files(c,old['meta']['folder'],p.meta.folder,old['meta']['linked_files']) if old else ())
+    if i:
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),at,i))
     else:
         if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=sp.MAX_RECORDS: raise HTTPException(409,'Record limit reached.')
@@ -1593,7 +1602,7 @@ def append_messages(ident:str,p:AppendMessages,request:Request):
         if old['meta']['archived'] or old['meta']['deleted']:raise HTTPException(409,'Restore this conversation before editing.')
         if p.meta.folder!=old['meta']['folder'] and (folder_is_key_protected(c,p.meta.folder) or folder_is_key_protected(c,old['meta']['folder'])):raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
         if old['message_count']!=p.expected_count:raise HTTPException(409,'Conversation message count changed; reload before appending.')
-        validate_links(c,p.meta)
+        validate_links(c,p.meta,existing_linked_files=old['meta']['linked_files'])
         seen=set();rows=[];at=sp.now()
         for offset,m in enumerate(p.messages):
             message_id=m.id or str(uuid.uuid4())
@@ -1669,7 +1678,7 @@ def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str
         if m.folder:folder(c,m.folder)
         if include:
             if not sp.preferences(c).context_enabled:raise HTTPException(403,'Enable local context in Setup Memory first.')
-            validate_links(c,m)
+            validate_links(c,m,existing_linked_files=m.linked_files)
             if m.folder:
                 i=m.folder
                 chain=[]; seen=set()
@@ -2624,7 +2633,10 @@ def bulk_organize(p:Bulk,request:Request):
             if p.action=='move':m.folder=p.folder
             elif p.action=='archive':m.archived=True
             else:m.favorite=True
-            validate_links(c,m);pending.append((old,m))
+            old_scope=protected_folder_ancestor(c,old['meta']['folder']) if old['meta']['folder'] else ''
+            next_scope=protected_folder_ancestor(c,m.folder) if m.folder else ''
+            if p.action=='move' and old_scope!=next_scope and (old_scope or next_scope):raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
+            validate_links(c,m,existing_linked_files=unchanged_private_linked_files(c,old['meta']['folder'],m.folder,old['meta']['linked_files']));pending.append((old,m))
         for old,m in pending:
             set_meta(c,old['id'],m);r=sp.Record(module='memory',kind='conversation',title=old['title'],content='[]',tags=old['tags'],status='archived' if m.archived else 'active')
             c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),sp.now(),old['id']));sp.audit(c,'chat_bulk_'+p.action,'memory',old['id'])

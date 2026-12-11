@@ -1433,6 +1433,19 @@ def test_private_folder_rejects_managed_attachment_links_until_folder_key_encryp
     assert response.status_code==409 and 'not yet encrypted with the private-folder key' in response.json()['detail']
     after=api.get(P+'/library').json()
     assert len(after['chats'])==len(before['chats'])
+    legacy=create(api,'Synthetic legacy private attachment chat',{'folder':folder_id})
+    with chat_workspace.store(True) as c:
+        meta=chat_workspace.Meta.model_validate(legacy['meta']);meta.linked_files=[item['record_id']]
+        values=meta.model_dump(mode='json');public={key:values[key] for key in ('folder','archived','deleted')}
+        secret={key:value for key,value in values.items() if key not in public}
+        public['private_payload']=chat_workspace.protect_private_json(c,folder_id,f"chat-meta:{legacy['id']}",json.dumps(secret,ensure_ascii=False))
+        c.execute('UPDATE chat_meta SET payload=? WHERE id=?',(json.dumps(public,ensure_ascii=False),legacy['id']))
+    loaded=api.get(P+f"/chats/{legacy['id']}").json()
+    assert loaded['meta']['linked_files']==[item['record_id']]
+    organized=api.put(P+f"/chats/{legacy['id']}/organize",json={'title':loaded['title'],'tags':loaded['tags'],'revision':loaded['revision'],'meta':loaded['meta']})
+    assert organized.status_code==200,organized.text
+    appended=api.post(P+f"/chats/{legacy['id']}/messages/append",json={'revision':organized.json()['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),'messages':[{'role':'user','content':'Synthetic legacy-linked append.'}],'meta':organized.json()['meta']})
+    assert appended.status_code==200,appended.text
 
 def test_search_index_tracks_edit_branch_import_and_delete(api):
     chat=create(api,'Search lifecycle fixture')
