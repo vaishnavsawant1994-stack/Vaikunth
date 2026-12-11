@@ -1,3 +1,9 @@
+## 2026-12-11 CHAT-M private-folder controls in Chat UI
+
+The folder editor now exposes key setup for an empty folder with passphrase, current Windows account (DPAPI), or both wrappers, and lets users select an available wrapper to unlock message access. The panel describes the current scope: canonical message bodies receive AES-256-GCM, while titles and other metadata, folder details, and attachments are not encrypted. Unlock refreshes the active conversation when it belongs to that folder. There is no manual lock control yet because tab/page plaintext cache invalidation must be completed before a safe lock action can be exposed.
+
+Verification: exact-source `scripts/test-all.ps1` passed **249 backend tests and 28 frontend tests**, TypeScript checking and Vite production build (**452.95 KB JS / 133.00 KB gzip**). This verifies compile and regression suites, not actual browser interaction or packaged-native UI behavior. Windows CI run **48776889523** passed for message encryption commit `241d6e6`; CI for this UI commit is pending. CHAT-M remains partial: metadata/attachments encryption, existing-content migration, plaintext cache purge and locking UI, broader protected derived-data support, and browser/native acceptance remain open. v0.8 is unqualified.
+
 # Advanced Chat development tracker
 
 ## 2026-12-11 CHAT-D recovery opt-out cleanup
