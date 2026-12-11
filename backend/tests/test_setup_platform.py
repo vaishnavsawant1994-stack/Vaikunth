@@ -1,3 +1,4 @@
+import base64
 import json
 import io
 import zipfile
@@ -93,6 +94,111 @@ def make_attachment_legacy(c,payload=b'legacy attachment bytes'):
     path=s.ROOT/'attachments'/storage
     path.write_bytes(payload)
     return item,path
+
+def make_protected_chat(c,name='Synthetic private attachment folder'):
+    folder=c.post('/api/chat-workspace/folders',json={'name':name}).json()
+    protected=c.put(f"/api/chat-workspace/folders/{folder['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic private attachment passphrase'})
+    assert protected.status_code==200,protected.text
+    chat=c.post('/api/chat-workspace/chats',json={'title':'Synthetic protected attachment chat','messages':[{'role':'user','content':'Private test conversation.'}],'meta':{'folder':folder['id']}})
+    assert chat.status_code==201,chat.text
+    return folder,chat.json()
+
+def test_protected_chat_managed_attachment_is_encrypted_scoped_and_not_indexed(c,tmp_path):
+    folder,chat=make_protected_chat(c)
+    payload=b'PRIVATE_ATTACHMENT_PAYLOAD_SENTINEL_9b32'
+    filename='PRIVATE_ATTACHMENT_FILENAME_SENTINEL.txt'
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':(filename,payload,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    assert item['chat_id']==chat['id'] and item['encrypted_at_rest'] and item['metadata_encrypted'] and item['searchable'] is False
+
+    with s.db() as db:
+        row=db.execute('SELECT * FROM private_attachments WHERE id=?',(item['id'],)).fetchone()
+        assert row and row['chat_id']==chat['id'] and row['folder_id']==folder['id']
+        assert filename not in row['metadata'] and payload.decode() not in row['metadata']
+        assert db.execute("SELECT COUNT(*) FROM records WHERE payload LIKE ?",(f'%{filename}%',)).fetchone()[0]==0
+    stored=(s.ROOT/'attachments'/row['storage_name']).read_bytes()
+    assert stored.startswith(b'VPA1') and payload not in stored
+
+    private_list=c.get(f"/api/setup/chat-private/chats/{chat['id']}/files")
+    assert private_list.status_code==200 and private_list.json()['files'][0]['filename']==filename
+    assert item['id'] not in [file['id'] for file in c.get('/api/setup/files').json()['files']]
+    assert not [hit for hit in c.get('/api/setup/navigation/search',params={'query':'PRIVATE_ATTACHMENT'}).json().get('results',[]) if item['id'] in str(hit)]
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").content==payload
+    download=c.get(f"/api/setup/chat-private/files/{item['id']}/download")
+    assert download.content==payload and 'attachment;' in download.headers['content-disposition']
+
+    locked=c.post(f"/api/chat-workspace/folders/{folder['id']}/lock")
+    assert locked.status_code==200
+    assert c.get(f"/api/setup/chat-private/chats/{chat['id']}/files").status_code==423
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").status_code==423
+    unlocked=c.post(f"/api/chat-workspace/folders/{folder['id']}/unlock",json={'method':'passphrase','passphrase':'synthetic private attachment passphrase'})
+    assert unlocked.status_code==200
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").content==payload
+
+    tampered=bytearray(stored);tampered[-1]^=1;(s.ROOT/'attachments'/row['storage_name']).write_bytes(tampered)
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").status_code==409
+    removed=c.delete(f"/api/setup/chat-private/files/{item['id']}")
+    assert removed.status_code==200 and removed.json()=={'deleted':True,'cleanup_pending':False}
+    assert not (s.ROOT/'attachments'/row['storage_name']).exists()
+    with s.db() as db:assert db.execute('SELECT 1 FROM private_attachments WHERE id=?',(item['id'],)).fetchone() is None
+
+def test_private_attachment_requires_a_protected_canonical_chat_and_same_key_scope(c):
+    ordinary=c.post('/api/chat-workspace/chats',json={'title':'Synthetic ordinary attachment chat','messages':[{'role':'user','content':'Ordinary.'}]})
+    assert ordinary.status_code==201
+    assert c.post(f"/api/setup/chat-private/chats/{ordinary.json()['id']}/files",files={'file':('no.txt',b'not allowed','text/plain')}).status_code==409
+    assert c.post('/api/setup/chat-private/chats/missing-private-chat/files',files={'file':('no.txt',b'not allowed','text/plain')}).status_code==404
+
+    folder,chat=make_protected_chat(c,'Synthetic private attachment moved folder')
+    upload=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('bound.txt',b'folder key binding','text/plain')})
+    assert upload.status_code==201,upload.text
+    second=c.post('/api/chat-workspace/folders',json={'name':'Synthetic replacement scope'}).json()
+    configured=c.put(f"/api/chat-workspace/folders/{second['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic replacement attachment passphrase'})
+    assert configured.status_code==200
+    detail=c.get(f"/api/chat-workspace/chats/{chat['id']}").json()
+    changed={'title':detail['title'],'messages':detail['messages'],'revision':detail['revision'],'tags':detail['tags'],'meta':{**detail['meta'],'folder':second['id']}}
+    update=c.put(f"/api/chat-workspace/chats/{chat['id']}",json=changed)
+    assert update.status_code==409 and 'Moving chats' in update.json()['detail']
+    # Simulate a stale/corrupt routing reference: reads must fail closed when
+    # the attachment's recorded key scope no longer matches its canonical chat.
+    with s.db() as db:db.execute('UPDATE private_attachments SET folder_id=? WHERE id=?',(second['id'],upload.json()['id']))
+    assert c.get(f"/api/setup/chat-private/files/{upload.json()['id']}/content").status_code==409
+
+def test_private_attachment_store_migrates_additively_for_existing_setup_database(monkeypatch,tmp_path):
+    old_root=tmp_path/'legacy-setup';old_root.mkdir()
+    monkeypatch.setattr(s,'ROOT',old_root)
+    import sqlite3
+    connection=sqlite3.connect(old_root/'platform.sqlite3')
+    connection.execute('CREATE TABLE records(id TEXT PRIMARY KEY,module TEXT NOT NULL,payload TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL)')
+    connection.execute('CREATE TABLE attachments(id TEXT PRIMARY KEY,record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE,filename TEXT NOT NULL,media_type TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,storage_name TEXT NOT NULL UNIQUE,created TEXT NOT NULL,encrypted INTEGER NOT NULL DEFAULT 0)')
+    connection.execute("INSERT INTO records VALUES ('legacy-record','knowledge','{}','now','now')")
+    connection.execute("INSERT INTO attachments VALUES ('legacy-attachment','legacy-record','legacy.txt','text/plain',6,'digest','legacy.txt','now',1)")
+    connection.commit();connection.close()
+    with s.db() as db:
+        assert db.execute("SELECT filename FROM attachments WHERE id='legacy-attachment'").fetchone()[0]=='legacy.txt'
+        columns={row['name'] for row in db.execute('PRAGMA table_info(private_attachments)')}
+        assert {'id','chat_id','folder_id','storage_name','size','metadata','created'}<=columns
+        assert db.execute('SELECT COUNT(*) FROM private_attachments').fetchone()[0]==0
+        foreign_keys=db.execute('PRAGMA foreign_key_list(private_attachments)').fetchall()
+        assert any(row['table']=='records' and row['from']=='chat_id' and row['to']=='id' and row['on_delete'].upper()=='CASCADE' for row in foreign_keys)
+
+def test_deleting_canonical_chat_cascades_private_attachment_and_recovers_blob_cleanup(c):
+    _,chat=make_protected_chat(c,'Synthetic private attachment cascade folder')
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('cascade.txt',b'cascade cleanup bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    with s.db() as db:
+        storage=db.execute('SELECT storage_name FROM private_attachments WHERE id=?',(uploaded.json()['id'],)).fetchone()['storage_name']
+    path=s.ROOT/'attachments'/storage
+    assert path.exists()
+    # Isolated direct canonical-record deletion exercises the declared SQLite FK.
+    with s.db() as db:
+        db.execute('DELETE FROM records WHERE id=?',(chat['id'],))
+        assert db.execute('SELECT 1 FROM private_attachments WHERE id=?',(uploaded.json()['id'],)).fetchone() is None
+        assert db.execute('SELECT 1 FROM private_attachment_cleanup WHERE id=?',(uploaded.json()['id'],)).fetchone() is not None
+    # Startup reconciliation completes interrupted post-commit file deletion.
+    with s.db() as db:
+        assert db.execute('SELECT 1 FROM private_attachment_cleanup WHERE id=?',(uploaded.json()['id'],)).fetchone() is None
+    assert not path.exists()
 
 def test_legacy_attachment_encryption_requires_explicit_fresh_count_and_removes_plaintext(c):
     payload=b'legacy migration payload'
@@ -283,6 +389,70 @@ def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     assert row['encrypted']==1 and stored.startswith(b'VAF1') and b'Attachment backup sample' not in stored
     assert c.get('/api/setup/files/'+item['id']+'/content').content==b'Attachment backup sample'
     repeated=c.post('/api/setup/backup/restore',json={**payload,'confirm':True});assert repeated.status_code==200 and repeated.json()['restored_attachments']==0
+
+def test_v3_backup_roundtrips_private_attachment_as_ciphertext_without_plaintext(c,tmp_path,monkeypatch):
+    folder,chat=make_protected_chat(c,'Synthetic private backup folder')
+    payload=b'PRIVATE_BACKUP_CONTENT_SENTINEL_51fd'
+    filename='PRIVATE_BACKUP_FILENAME_SENTINEL.txt'
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':(filename,payload,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    password='synthetic setup backup password'
+    assert c.post(f"/api/chat-workspace/folders/{folder['id']}/lock").status_code==200
+    exported=c.post('/api/setup/backup/export',json={'password':password})
+    assert exported.status_code==200,exported.text
+    backup=s.decrypt(exported.json()['envelope'],password)
+    encoded=json.dumps(backup,ensure_ascii=False)
+    assert backup['version']==3 and len(backup['private_attachments'])==1
+    private=backup['private_attachments'][0]
+    assert private['id']==item['id'] and private['chat_id']==chat['id'] and private['folder_id']==folder['id']
+    assert private['metadata'].startswith('v1.') and base64.b64decode(private['ciphertext']).startswith(b'VPA1')
+    assert payload.decode() not in encoded and filename not in encoded
+    assert payload.decode() not in exported.json()['envelope'] and filename not in exported.json()['envelope']
+
+    monkeypatch.setattr(s,'ROOT',tmp_path/'private-restore-target')
+    preview=c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':False})
+    assert preview.status_code==200,preview.text
+    assert preview.json()['new_private_attachments']==1 and preview.json()['private_attachment_bytes']==len(payload)
+    with s.db() as db:assert db.execute('SELECT COUNT(*) FROM private_attachments').fetchone()[0]==0
+    restored=c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':True})
+    assert restored.status_code==200,restored.text
+    assert restored.json()['restored_private_attachments']==1
+    with s.db() as db:
+        row=db.execute('SELECT * FROM private_attachments WHERE id=?',(item['id'],)).fetchone()
+        stored=(s.ROOT/'attachments'/row['storage_name']).read_bytes()
+        assert row['metadata']==private['metadata'] and stored==base64.b64decode(private['ciphertext'])
+        assert db.execute("SELECT COUNT(*) FROM records WHERE payload LIKE ?",(f'%{filename}%',)).fetchone()[0]==0
+    repeated=c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':True})
+    assert repeated.status_code==200 and repeated.json()['restored_private_attachments']==0,repeated.text
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").status_code==423
+    unlocked=c.post(f"/api/chat-workspace/folders/{folder['id']}/unlock",json={'method':'passphrase','passphrase':'synthetic private attachment passphrase'})
+    assert unlocked.status_code==200
+    assert c.get(f"/api/setup/chat-private/chats/{chat['id']}/files").json()['files'][0]['filename']==filename
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").content==payload
+
+def test_private_backup_rejects_duplicate_or_mismatched_chat_folder_associations(c):
+    folder,chat=make_protected_chat(c,'Synthetic malformed private backup folder')
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('private.txt',b'private backup validation','text/plain')})
+    assert uploaded.status_code==201
+    password='synthetic backup validation password';envelope=c.post('/api/setup/backup/export',json={'password':password}).json()['envelope']
+    original=s.decrypt(envelope,password)
+    duplicated=json.loads(json.dumps(original));duplicated['private_attachments'].append(dict(duplicated['private_attachments'][0]))
+    duplicate_envelope=s.encrypt(json.dumps(duplicated,separators=(',',':')).encode(),password)
+    assert c.post('/api/setup/backup/restore',json={'password':password,'envelope':duplicate_envelope,'confirm':False}).status_code==422
+    mismatched=json.loads(json.dumps(original));mismatched['private_attachments'][0]['folder_id']=str(__import__('uuid').uuid4())
+    mismatched_envelope=s.encrypt(json.dumps(mismatched,separators=(',',':')).encode(),password)
+    assert c.post('/api/setup/backup/restore',json={'password':password,'envelope':mismatched_envelope,'confirm':False}).status_code==422
+    missing_chat=json.loads(json.dumps(original));missing_chat['private_attachments'][0]['chat_id']=str(__import__('uuid').uuid4())
+    missing_chat_envelope=s.encrypt(json.dumps(missing_chat,separators=(',',':')).encode(),password)
+    assert c.post('/api/setup/backup/restore',json={'password':password,'envelope':missing_chat_envelope,'confirm':False}).status_code==422
+    ordinary=c.post('/api/setup/files',files={'file':('ordinary.txt',b'ordinary attachment for duplicate check','text/plain')})
+    assert ordinary.status_code==201
+    latest_backup=c.post('/api/setup/backup/export',json={'password':password})
+    assert latest_backup.status_code==200
+    cross_duplicate=s.decrypt(latest_backup.json()['envelope'],password);cross_duplicate['private_attachments'][0]['id']=ordinary.json()['id']
+    cross_duplicate_envelope=s.encrypt(json.dumps(cross_duplicate,separators=(',',':')).encode(),password)
+    assert c.post('/api/setup/backup/restore',json={'password':password,'envelope':cross_duplicate_envelope,'confirm':False}).status_code==422
 
 @pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
 def test_records_all_modules(c,module,kind):

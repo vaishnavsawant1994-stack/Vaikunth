@@ -1,0 +1,62 @@
+import {useEffect,useState} from 'react';
+import type {ChangeEvent} from 'react';
+import type {ChatDocument} from './chat-workspace';
+
+type PrivateFile={id:string;filename:string;media_type:string;size:number;created:string;encrypted_at_rest:true;metadata_encrypted:true;searchable:false};
+type PrivateFilesResult={files:PrivateFile[];total_files:number;private:true};
+
+async function request<T>(path:string,init?:RequestInit):Promise<T>{
+ const response=await fetch('/api/setup/chat-private'+path,{...init,cache:'no-store'});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw Object.assign(new Error(typeof result.detail==='string'?result.detail:'Private attachment request failed.'),{status:response.status});
+ return result as T;
+}
+
+/** Per-chat files whose bytes and descriptive metadata use the private-folder key. */
+export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:ChatDocument|null;disabled:boolean;onProtectedChange:(value:boolean)=>void}){
+ const [files,setFiles]=useState<PrivateFile[]>([]);const [available,setAvailable]=useState(false);const [loading,setLoading]=useState(false);const [working,setWorking]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');
+ async function refresh(chatId:string){
+  const value=await request<PrivateFilesResult>('/chats/'+encodeURIComponent(chatId)+'/files');
+  setFiles(value.files);setAvailable(true);
+ }
+ useEffect(()=>{
+  let alive=true;setFiles([]);setAvailable(false);setError('');setNotice('');
+  onProtectedChange(false);
+  if(!active)return;
+  setLoading(true);
+  void request<PrivateFilesResult>('/chats/'+encodeURIComponent(active.id)+'/files').then(value=>{if(alive){setFiles(value.files);setAvailable(true);onProtectedChange(true);}}).catch(e=>{
+   if(!alive)return;
+   if((e as {status?:number}).status===409&&e instanceof Error&&e.message.includes('require a protected-folder chat')){setAvailable(false);onProtectedChange(false);return;}
+   // Only the explicit unprotected-folder response enables ordinary linked
+   // Knowledge files. Locked or unavailable protected-folder checks fail closed.
+   onProtectedChange(true);
+   setError(e instanceof Error?e.message:'Could not load private attachments.');
+  }).finally(()=>{if(alive)setLoading(false);});
+  return()=>{alive=false;};
+ },[active?.id,active?.revision]);
+ async function upload(event:ChangeEvent<HTMLInputElement>){
+  const file=event.target.files?.[0];event.target.value='';if(!file||!active||working)return;
+  if(file.size>25_000_000){setError('Private attachment exceeds the 25 MB limit.');return;}
+  const form=new FormData();form.set('file',file);setWorking(true);setError('');setNotice('');
+  try{await request('/chats/'+encodeURIComponent(active.id)+'/files',{method:'POST',body:form});await refresh(active.id);setNotice('Encrypted private attachment added to this chat.');}
+  catch(e){setError(e instanceof Error?e.message:'Could not encrypt this attachment.');}
+  finally{setWorking(false);}
+ }
+ async function remove(file:PrivateFile){
+  if(!active||working||!window.confirm('Permanently remove this private attachment?'))return;
+  setWorking(true);setError('');setNotice('');
+  try{await request('/files/'+encodeURIComponent(file.id),{method:'DELETE'});await refresh(active.id);setNotice('Private attachment removed.');}
+  catch(e){setError(e instanceof Error?e.message:'Could not remove this attachment.');}
+  finally{setWorking(false);}
+ }
+ async function download(file:PrivateFile){
+  setError('');
+  try{
+   const response=await fetch('/api/setup/chat-private/files/'+encodeURIComponent(file.id)+'/download',{cache:'no-store'});
+   if(!response.ok){const result=await response.json().catch(()=>({}));throw Error(typeof result.detail==='string'?result.detail:'Could not download the protected attachment.');}
+   const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=file.filename;link.style.display='none';document.body.append(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){setError(e instanceof Error?e.message:'Could not download the protected attachment.');}
+ }
+ if(!active||(!available&&!loading&&!error))return null;
+ return <section className="private-chat-files" aria-label="Protected chat attachments"><h3>Private chat attachments</h3><p>Files and descriptive metadata are encrypted with this folder key. Content is not added to Knowledge or full-text search.</p>{loading&&<p role="status">Checking protected attachments…</p>}{available&&<><label className="chat-editor">Add an encrypted file<input type="file" disabled={disabled||working} onChange={event=>void upload(event)}/></label>{files.map(file=><article className="platform-record" key={file.id}><strong>{file.filename}</strong><small>{file.media_type} · {file.size.toLocaleString()} bytes · Encrypted</small><div><button type="button" disabled={disabled||working} onClick={()=>void download(file)}>Download</button><button type="button" disabled={disabled||working} onClick={()=>void remove(file)}>Remove</button></div></article>)}{!files.length&&!loading&&<p>No private attachments in this chat.</p>}</>}{notice&&<p role="status">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}</section>;
+}

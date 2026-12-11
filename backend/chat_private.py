@@ -26,6 +26,10 @@ NONCE_BYTES = 12
 SALT_BYTES = 16
 MAX_PASSPHRASE_BYTES = 1024
 MAX_PRIVATE_VALUE_BYTES = 16 * 1024 * 1024
+# Managed attachment uploads currently cap payloads at 25 MB. Keep this binary
+# envelope separate from the smaller base64-backed private JSON value format.
+MAX_PRIVATE_ATTACHMENT_BYTES = 25_000_000
+PRIVATE_ATTACHMENT_MAGIC = b'VPA1'
 KEY_CACHE_TTL_SECONDS = 15 * 60
 MAX_UNLOCKED_FOLDERS = 64
 _CACHE_LOCK = threading.RLock()
@@ -299,6 +303,49 @@ def unseal(folder_id: str, record_id: str, ciphertext: str, key: bytes) -> bytes
         return AESGCM(key).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], entropy + b':' + record_id.encode('utf-8'))
     except InvalidTag as exc:
         raise ValueError('Encrypted private-folder value failed authentication.') from exc
+
+
+def seal_attachment(folder_id: str, attachment_id: str, plaintext: bytes, key: bytes) -> bytes:
+    """Encrypt managed attachment bytes with folder-bound authenticated data.
+
+    The binary envelope has an explicit version marker and is bound to both the
+    protected folder and stable attachment ID. Callers still must enforce that
+    the requested attachment is linked to a chat in this folder and must not
+    expose or index private attachment metadata as though it were encrypted.
+    """
+    if not isinstance(key, bytes) or len(key) != KEY_BYTES or not isinstance(plaintext, bytes):
+        raise ValueError('Invalid private-folder attachment or key.')
+    if not plaintext or len(plaintext) > MAX_PRIVATE_ATTACHMENT_BYTES:
+        raise ValueError('Private-folder attachment exceeds the 25 MB limit or is empty.')
+    entropy = _folder_entropy(folder_id)
+    if not isinstance(attachment_id, str) or not attachment_id or len(attachment_id) > 128:
+        raise ValueError('Invalid private attachment ID.')
+    aad = entropy + b':managed-attachment:v1:' + attachment_id.encode('utf-8')
+    nonce = os.urandom(NONCE_BYTES)
+    return PRIVATE_ATTACHMENT_MAGIC + nonce + AESGCM(key).encrypt(nonce, plaintext, aad)
+
+
+def unseal_attachment(folder_id: str, attachment_id: str, ciphertext: bytes, key: bytes) -> bytes:
+    """Authenticate and decrypt one folder-bound managed attachment payload."""
+    if not isinstance(key, bytes) or len(key) != KEY_BYTES:
+        raise ValueError('Invalid private-folder attachment or key.')
+    if not isinstance(ciphertext, bytes) or not ciphertext.startswith(PRIVATE_ATTACHMENT_MAGIC):
+        raise ValueError('Invalid private-folder attachment envelope.')
+    if len(ciphertext) < len(PRIVATE_ATTACHMENT_MAGIC) + NONCE_BYTES + 16 or len(ciphertext) > len(PRIVATE_ATTACHMENT_MAGIC) + NONCE_BYTES + MAX_PRIVATE_ATTACHMENT_BYTES + 16:
+        raise ValueError('Invalid private-folder attachment envelope size.')
+    entropy = _folder_entropy(folder_id)
+    if not isinstance(attachment_id, str) or not attachment_id or len(attachment_id) > 128:
+        raise ValueError('Invalid private attachment ID.')
+    nonce_start = len(PRIVATE_ATTACHMENT_MAGIC)
+    nonce = ciphertext[nonce_start:nonce_start + NONCE_BYTES]
+    aad = entropy + b':managed-attachment:v1:' + attachment_id.encode('utf-8')
+    try:
+        plaintext = AESGCM(key).decrypt(nonce, ciphertext[nonce_start + NONCE_BYTES:], aad)
+    except InvalidTag as exc:
+        raise ValueError('Private-folder attachment failed authentication.') from exc
+    if not plaintext or len(plaintext) > MAX_PRIVATE_ATTACHMENT_BYTES:
+        raise ValueError('Private-folder attachment exceeds the 25 MB limit or is empty.')
+    return plaintext
 
 
 def envelope_json(envelope: dict[str, Any]) -> str:

@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 from fastapi.responses import Response
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from backend import voice, attachment_crypto
+from backend import voice, attachment_crypto, chat_private
 
 router = APIRouter(prefix='/api/setup')
 ROOT = Path(os.getenv('VAIKUNTH_SETUP_DIR', str(Path.home()/'.vaikunth'/'setup')))
@@ -275,6 +275,84 @@ def attachment_path(storage_name:str)->Path:
         raise ValueError('Invalid managed attachment storage name.')
     return ROOT/'attachments'/storage_name
 
+def private_chat_attachment_context(chat_id:str):
+    """Resolve a canonical chat's unlocked private-folder key for one operation."""
+    if not isinstance(chat_id,str) or not chat_id or len(chat_id)>64:
+        raise HTTPException(404,'Protected chat not found.')
+    # Import lazily: chat_workspace itself depends on this module's database.
+    from backend import chat_workspace as cw
+    with cw.store() as c:
+        chat=cw.conversation(c,chat_id,include_messages=False)
+        folder_id=chat['meta']['folder']
+        if not folder_id:
+            raise HTTPException(409,'Managed private attachments require a protected-folder chat.')
+        key_folder_id=cw.protected_folder_ancestor(c,folder_id)
+        if not key_folder_id:
+            raise HTTPException(409,'Managed private attachments require a protected-folder chat.')
+        key=cw.private_folder_key(c,folder_id)
+        if key is None:
+            raise HTTPException(423,'Unlock this folder before accessing its managed attachments.')
+        return key_folder_id,key
+
+def private_attachment_metadata(row,key):
+    try:
+        raw=chat_private.unseal(row['folder_id'],f"attachment-meta:{row['id']}",row['metadata'],key)
+        value=json.loads(raw.decode('utf-8'))
+        if not isinstance(value,dict) or set(value)!={'filename','media_type','sha256'}:
+            raise ValueError('Invalid protected attachment metadata.')
+        filename=value['filename'];media_type=value['media_type'];digest=value['sha256']
+        if not isinstance(filename,str) or not isinstance(media_type,str) or not isinstance(digest,str) or len(filename)>240 or len(digest)!=64:
+            raise ValueError('Invalid protected attachment metadata.')
+        return value
+    except (ValueError,UnicodeError,TypeError,KeyError) as exc:
+        raise HTTPException(409,'Protected attachment metadata failed authentication or validation.') from exc
+
+def private_backup_key_folder(snapshot,folder_id):
+    """Resolve the protected key ancestor from the portable snapshot routing tree."""
+    folders=snapshot.get('folders',{}) if isinstance(snapshot,dict) else {}
+    keys=snapshot.get('folder_keys',{}) if isinstance(snapshot,dict) else {}
+    current=folder_id;seen=set()
+    while current:
+        if current in seen or len(seen)>=32:raise ValueError('Invalid private attachment folder ancestry.')
+        seen.add(current)
+        if current in keys:return current
+        folder=folders.get(current)
+        if not isinstance(folder,dict):raise ValueError('Private attachment references an unknown folder.')
+        current=folder.get('parent','')
+        if not isinstance(current,str):raise ValueError('Invalid private attachment folder ancestry.')
+    return ''
+
+def validate_private_backup_attachments(items,snapshot,record_map):
+    """Validate sealed private attachment rows without decrypting their payloads."""
+    if not isinstance(items,list) or len(items)>MAX_RECORDS:raise ValueError('Invalid private attachment list.')
+    if items and not isinstance(snapshot,dict):raise ValueError('Private attachments require a Chat Workspace snapshot.')
+    meta=snapshot.get('meta',{}) if isinstance(snapshot,dict) else {}
+    seen=set();result=[]
+    for item in items:
+        if not isinstance(item,dict) or set(item)!={'id','chat_id','folder_id','size','metadata','created','ciphertext'}:raise ValueError('Invalid private attachment entry.')
+        ident=str(uuid.UUID(item['id']));chat_id=str(uuid.UUID(item['chat_id']));folder_id=str(uuid.UUID(item['folder_id']))
+        if ident in seen:raise ValueError('Duplicate private attachment ID.')
+        seen.add(ident)
+        if chat_id not in record_map or record_map[chat_id].module!='memory' or record_map[chat_id].kind!='conversation':raise ValueError('Private attachment references a missing canonical chat.')
+        raw_meta=meta.get(chat_id)
+        if not isinstance(raw_meta,dict):raise ValueError('Private attachment references missing Chat Workspace metadata.')
+        from backend.chat_workspace import Meta
+        chat_meta=Meta.model_validate(raw_meta)
+        if not chat_meta.folder or private_backup_key_folder(snapshot,chat_meta.folder)!=folder_id:raise ValueError('Private attachment folder key does not match its canonical chat.')
+        if isinstance(item['size'],bool) or not isinstance(item['size'],int) or not 1<=item['size']<=MAX_ATTACHMENT:raise ValueError('Invalid private attachment size.')
+        if not isinstance(item['created'],str) or len(item['created'])>64:raise ValueError('Invalid private attachment timestamp.')
+        sealed_metadata=item['metadata']
+        if not isinstance(sealed_metadata,str) or not sealed_metadata.startswith('v1.') or len(sealed_metadata)>16_384:raise ValueError('Invalid sealed private attachment metadata.')
+        try:
+            raw_metadata=chat_private._unb64(sealed_metadata[3:],max_bytes=12_288)
+            if len(raw_metadata)<chat_private.NONCE_BYTES+16:raise ValueError()
+            blob=base64.b64decode(item['ciphertext'],validate=True)
+        except (ValueError,TypeError,binascii.Error):raise ValueError('Invalid private attachment ciphertext.')
+        expected=len(chat_private.PRIVATE_ATTACHMENT_MAGIC)+chat_private.NONCE_BYTES+item['size']+16
+        if len(blob)!=expected or not blob.startswith(chat_private.PRIVATE_ATTACHMENT_MAGIC):raise ValueError('Private attachment ciphertext size or version is invalid.')
+        result.append({'id':ident,'chat_id':chat_id,'folder_id':folder_id,'size':item['size'],'metadata':sealed_metadata,'created':item['created'],'blob':blob})
+    return result
+
 def cleanup_attachment_migration(c):
     """Finish post-commit plaintext cleanup; repeating after a crash is safe."""
     pending=c.execute('SELECT id,storage_name FROM attachment_migration_cleanup').fetchall()
@@ -323,6 +401,13 @@ def db():
             c.execute('ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1))')
         c.execute('CREATE INDEX IF NOT EXISTS attachment_record_index ON attachments(record_id)')
         c.execute('CREATE TABLE IF NOT EXISTS attachment_migration_cleanup(id TEXT PRIMARY KEY,storage_name TEXT NOT NULL UNIQUE,created TEXT NOT NULL)')
+        # Additive private-file store: never creates a Knowledge record or FTS row.
+        # Chat/folder IDs are routing references; descriptive metadata is sealed.
+        c.execute('CREATE TABLE IF NOT EXISTS private_attachments(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,folder_id TEXT NOT NULL,storage_name TEXT NOT NULL UNIQUE,size INTEGER NOT NULL,metadata TEXT NOT NULL,created TEXT NOT NULL)')
+        c.execute('CREATE INDEX IF NOT EXISTS private_attachment_chat_index ON private_attachments(chat_id,created)')
+        c.execute('CREATE TABLE IF NOT EXISTS private_attachment_cleanup(id TEXT PRIMARY KEY,storage_name TEXT NOT NULL UNIQUE,created TEXT NOT NULL)')
+        c.execute("CREATE TRIGGER IF NOT EXISTS private_attachment_blob_cleanup BEFORE DELETE ON private_attachments BEGIN INSERT OR IGNORE INTO private_attachment_cleanup(id,storage_name,created) VALUES (OLD.id,OLD.storage_name,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END")
+        cleanup_private_attachment_files(c)
         cleanup_attachment_migration(c)
         yield c;c.commit()
     except BaseException:
@@ -607,6 +692,123 @@ def preview_attachment(ident:str,request:Request):return attachment_file(ident,r
 @router.get('/files/{ident}/download')
 def download_attachment(ident:str,request:Request):return attachment_file(ident,request,True)
 
+def private_attachment_file(ident:str,request:Request,download:bool):
+    voice.guard(request)
+    if len(ident)>64:raise HTTPException(404,'Protected attachment not found.')
+    with db() as c:
+        row=c.execute('SELECT id,chat_id,folder_id,storage_name,size,metadata,created FROM private_attachments WHERE id=?',(ident,)).fetchone()
+    if not row:raise HTTPException(404,'Protected attachment not found.')
+    key_folder_id,key=private_chat_attachment_context(row['chat_id'])
+    if key_folder_id!=row['folder_id']:
+        raise HTTPException(409,'The protected chat moved to a different key scope; relink or restore the attachment from a verified backup.')
+    metadata=private_attachment_metadata(row,key)
+    try:path=attachment_path(row['storage_name'])
+    except ValueError as exc:raise HTTPException(409,'Protected attachment storage reference is invalid.') from exc
+    if not path.is_file():raise HTTPException(410,'Protected attachment data is missing.')
+    try:
+        data=chat_private.unseal_attachment(row['folder_id'],row['id'],path.read_bytes(),key)
+    except (OSError,ValueError):
+        raise HTTPException(409,'Protected attachment could not be decrypted or failed authentication.')
+    if len(data)!=row['size'] or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),metadata['sha256']):
+        raise HTTPException(409,'Protected attachment integrity validation failed.')
+    disposition='attachment' if download else 'inline'
+    return Response(data,media_type=metadata['media_type'],headers={'Content-Disposition':f"{disposition}; filename*=UTF-8''{quote(metadata['filename'])}",'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+
+def cleanup_private_attachment_files(c):
+    """Finish encrypted blob cleanup after deletion commits; safe to retry on startup."""
+    for row in c.execute('SELECT id,storage_name FROM private_attachment_cleanup').fetchall():
+        if c.execute('SELECT 1 FROM private_attachments WHERE storage_name=?',(row['storage_name'],)).fetchone():
+            continue
+        try:attachment_path(row['storage_name']).unlink(missing_ok=True)
+        except (OSError,ValueError):continue
+        c.execute('DELETE FROM private_attachment_cleanup WHERE id=?',(row['id'],))
+
+@router.delete('/chat-private/files/{ident}')
+def delete_private_chat_attachment(ident:str,request:Request):
+    voice.guard(request)
+    if len(ident)>64:raise HTTPException(404,'Protected attachment not found.')
+    with db() as c:
+        row=c.execute('SELECT id,chat_id,folder_id,storage_name FROM private_attachments WHERE id=?',(ident,)).fetchone()
+    if not row:raise HTTPException(404,'Protected attachment not found.')
+    key_folder_id,_=private_chat_attachment_context(row['chat_id'])
+    if key_folder_id!=row['folder_id']:
+        raise HTTPException(409,'The protected chat moved to a different key scope; relink or restore the attachment from a verified backup.')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        current=c.execute('SELECT id,chat_id,folder_id,storage_name FROM private_attachments WHERE id=?',(ident,)).fetchone()
+        if not current:raise HTTPException(404,'Protected attachment not found.')
+        if current['chat_id']!=row['chat_id'] or current['folder_id']!=row['folder_id'] or current['storage_name']!=row['storage_name']:
+            raise HTTPException(409,'Protected attachment changed during deletion; refresh and retry.')
+        c.execute('INSERT OR IGNORE INTO private_attachment_cleanup(id,storage_name,created) VALUES (?,?,?)',(ident,current['storage_name'],now()))
+        c.execute('DELETE FROM private_attachments WHERE id=?',(ident,))
+        cleanup_private_attachment_files(c)
+        pending=c.execute('SELECT COUNT(*) FROM private_attachment_cleanup WHERE id=?',(ident,)).fetchone()[0]
+        audit(c,'private_attachment_deleted','private_chat',row['chat_id'])
+    return {'deleted':True,'cleanup_pending':bool(pending)}
+
+@router.post('/chat-private/chats/{chat_id}/files',status_code=201)
+def upload_private_chat_attachment(chat_id:str,request:Request,file:UploadFile=File(...)):
+    """Attach opaque encrypted bytes to an unlocked protected canonical chat.
+
+    This route deliberately skips Knowledge record creation, OCR/text extraction,
+    ordinary Files listing, and FTS indexing. Routing IDs and byte size remain
+    local SQLite metadata; filename, media type and digest are folder-key sealed.
+    """
+    voice.guard(request)
+    key_folder_id,key=private_chat_attachment_context(chat_id)
+    raw_filename=file.filename or ''
+    if '/' in raw_filename or '\\' in raw_filename:raise HTTPException(415,'Path components are not valid filenames.')
+    filename=Path(raw_filename).name
+    ext=Path(filename).suffix.casefold()
+    media=(file.content_type or '').split(';',1)[0].strip().casefold()
+    if not filename or len(filename)>240 or ext not in ATTACHMENT_TYPES or media not in ATTACHMENT_TYPES[ext]:
+        raise HTTPException(415,'Unsupported filename or media type.')
+    data=file.file.read(MAX_ATTACHMENT+1)
+    if not data:raise HTTPException(422,'Empty files are not accepted.')
+    if len(data)>MAX_ATTACHMENT:raise HTTPException(413,'File exceeds the 25 MB limit.')
+    if not valid_attachment_content(ext,data):raise HTTPException(415,'File contents do not match the selected file type.')
+    ident=str(uuid.uuid4());storage=str(uuid.uuid4())+'.vpa';digest=hashlib.sha256(data).hexdigest();at=now()
+    metadata=json.dumps({'filename':filename,'media_type':media,'sha256':digest},separators=(',',':'),ensure_ascii=False).encode('utf-8')
+    encrypted_metadata=chat_private.seal(key_folder_id,f'attachment-meta:{ident}',metadata,key)
+    stored=chat_private.seal_attachment(key_folder_id,ident,data,key)
+    directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+    target=attachment_path(storage);created=False
+    try:
+        fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);created=True
+        with os.fdopen(fd,'wb') as out:out.write(stored)
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            used=c.execute('SELECT COALESCE((SELECT SUM(size) FROM attachments),0)+COALESCE((SELECT SUM(size) FROM private_attachments),0)').fetchone()[0]
+            if used+len(data)>MAX_ATTACHMENT_STORAGE:raise HTTPException(413,'Managed attachment storage quota reached.')
+            c.execute('INSERT INTO private_attachments(id,chat_id,folder_id,storage_name,size,metadata,created) VALUES (?,?,?,?,?,?,?)',(ident,chat_id,key_folder_id,storage,len(data),encrypted_metadata,at))
+            audit(c,'private_attachment_uploaded','private_chat',chat_id)
+        return {'id':ident,'chat_id':chat_id,'filename':filename,'media_type':media,'size':len(data),'created':at,'encrypted_at_rest':True,'metadata_encrypted':True,'searchable':False}
+    except BaseException:
+        if created:
+            try:target.unlink(missing_ok=True)
+            except OSError:pass
+        raise
+    finally:file.file.close()
+
+@router.get('/chat-private/chats/{chat_id}/files')
+def list_private_chat_attachments(chat_id:str,request:Request):
+    voice.guard(request)
+    key_folder_id,key=private_chat_attachment_context(chat_id)
+    with db() as c:
+        rows=c.execute('SELECT id,chat_id,folder_id,storage_name,size,metadata,created FROM private_attachments WHERE chat_id=? ORDER BY created DESC LIMIT ?', (chat_id,MAX_RECORDS)).fetchall()
+    files=[]
+    for row in rows:
+        if row['folder_id']!=key_folder_id:continue
+        value=private_attachment_metadata(row,key)
+        files.append({'id':row['id'],'chat_id':chat_id,'filename':value['filename'],'media_type':value['media_type'],'size':row['size'],'created':row['created'],'encrypted_at_rest':True,'metadata_encrypted':True,'searchable':False})
+    return {'files':files,'total_files':len(files),'private':True}
+
+@router.get('/chat-private/files/{ident}/content')
+def preview_private_chat_attachment(ident:str,request:Request):return private_attachment_file(ident,request,False)
+
+@router.get('/chat-private/files/{ident}/download')
+def download_private_chat_attachment(ident:str,request:Request):return private_attachment_file(ident,request,True)
+
 @router.post('/files/{ident}/transcribe')
 def transcribe_attachment(ident:str,request:Request):
     """Explicitly transcribe one managed audio/video file with the selected local Whisper model."""
@@ -753,8 +955,20 @@ def export_backup(p:Password,request:Request):
             if len(blob)!=row['size'] or hashlib.sha256(blob).hexdigest()!=row['sha256']:raise HTTPException(409,'An attachment failed integrity validation; repair or remove it before backup.')
             attachments.append({'id':row['id'],'record_id':row['record_id'],'filename':row['filename'],'media_type':row['media_type'],'size':row['size'],'sha256':row['sha256'],'content':base64.b64encode(blob).decode('ascii')})
         records=[unpack(r,c,allow_locked_private=True) for r in c.execute('SELECT * FROM records')]
+        record_map={item['id']:Record.model_validate({k:v for k,v in item.items() if k in Record.model_fields}) for item in records}
+        private_attachments=[]
+        for row in c.execute('SELECT * FROM private_attachments ORDER BY id'):
+            try:
+                storage=attachment_path(row['storage_name']).read_bytes()
+                item={'id':row['id'],'chat_id':row['chat_id'],'folder_id':row['folder_id'],'size':row['size'],'metadata':row['metadata'],'created':row['created'],'ciphertext':base64.b64encode(storage).decode('ascii')}
+                validate_private_backup_attachments([item],snapshot,record_map)
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                raise HTTPException(409,'A protected attachment is missing or its chat/folder association is invalid; repair it before backup.') from exc
+            if not storage.startswith(chat_private.PRIVATE_ATTACHMENT_MAGIC) or len(storage)!=row['size']+32:
+                raise HTTPException(409,'A protected attachment ciphertext failed structural validation; repair it before backup.')
+            private_attachments.append(item)
         for record in records:record.pop('private_metadata_envelope',None)
-        payload={'version':3,'records':records,'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments}
+        payload={'version':3,'records':records,'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments,'private_attachments':private_attachments}
         raw=json.dumps(payload,ensure_ascii=False).encode()
         if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
         envelope=encrypt(raw,p.password);audit(c,'exported','backup')
@@ -771,6 +985,9 @@ def restore_backup(p:Restore,request:Request):
             ids.add(ident);record=validate_record(Record.model_validate({k:v for k,v in raw.items() if k not in ('id','created','updated')}))
             validated.append((ident,record))
         incoming=[];attachment_ids=set();record_map=dict(validated)
+        snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
+        if data['version']<3 and 'private_attachments' in data:raise ValueError()
+        private_incoming=validate_private_backup_attachments(data.get('private_attachments',[]),snapshot,record_map)
         for item in data.get('attachments',[]):
             ident=str(uuid.UUID(item['id']));record_id=str(uuid.UUID(item['record_id']))
             if ident in attachment_ids or record_id not in record_map or record_map[record_id].module!='knowledge' or record_map[record_id].kind!='document':raise ValueError()
@@ -779,6 +996,7 @@ def restore_backup(p:Restore,request:Request):
             blob=base64.b64decode(item['content'],validate=True);digest=hashlib.sha256(blob).hexdigest()
             if not blob or len(blob)>MAX_ATTACHMENT or item['size']!=len(blob) or item['sha256']!=digest or not valid_attachment_content(ext,blob):raise ValueError()
             incoming.append({'id':ident,'record_id':record_id,'filename':filename,'media_type':media,'size':len(blob),'sha256':digest,'blob':blob})
+        if attachment_ids.intersection(item['id'] for item in private_incoming):raise ValueError()
     except (KeyError,TypeError,AttributeError,ValidationError,ValueError,binascii.Error):raise HTTPException(422,'Backup contains invalid data or attachments.')
     written=[]
     try:
@@ -794,13 +1012,21 @@ def restore_backup(p:Restore,request:Request):
                 old=current_attachments.get(item['id'])
                 if old and any(old[k]!=item[k] for k in ('record_id','filename','media_type','size','sha256')):raise HTTPException(409,'Backup attachment conflicts with existing data; no records changed.')
             new_attachments=[item for item in incoming if item['id'] not in current_attachments]
-            used_attachments=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
-            if used_attachments+sum(x['size'] for x in new_attachments)>MAX_ATTACHMENT_STORAGE:raise HTTPException(409,'Backup exceeds the managed attachment storage quota.')
+            current_private={row['id']:row for row in c.execute('SELECT * FROM private_attachments')}
+            for item in private_incoming:
+                old=current_private.get(item['id'])
+                if old:
+                    try:old_blob=attachment_path(old['storage_name']).read_bytes()
+                    except (OSError,ValueError):raise HTTPException(409,'An existing protected attachment is missing; no backup data was changed.')
+                    if any(old[k]!=item[v] for k,v in (('chat_id','chat_id'),('folder_id','folder_id'),('size','size'),('metadata','metadata'),('created','created'))) or old_blob!=item['blob']:
+                        raise HTTPException(409,'Backup protected attachment conflicts with existing data; no records changed.')
+            new_private=[item for item in private_incoming if item['id'] not in current_private]
+            used_attachments=c.execute('SELECT COALESCE((SELECT SUM(size) FROM attachments),0)+COALESCE((SELECT SUM(size) FROM private_attachments),0)').fetchone()[0]
+            if used_attachments+sum(x['size'] for x in new_attachments)+sum(x['size'] for x in new_private)>MAX_ATTACHMENT_STORAGE:raise HTTPException(409,'Backup exceeds the managed attachment storage quota.')
             from backend.chat_workspace import restore_snapshot
-            snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
             if data['version'] in (2,3) and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
             chat_counts=restore_snapshot(c,snapshot,validated,False) if snapshot is not None else {}
-            if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'new_attachments':len(new_attachments),'attachment_bytes':sum(x['size'] for x in new_attachments),'preferences_will_change':pref!=preferences(c),**chat_counts}
+            if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'new_attachments':len(new_attachments),'attachment_bytes':sum(x['size'] for x in new_attachments),'new_private_attachments':len(new_private),'private_attachment_bytes':sum(x['size'] for x in new_private),'preferences_will_change':pref!=preferences(c),**chat_counts}
             pref.context_enabled=False
             for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
             from backend.chat_workspace import ensure_tables,migrate_legacy_records
@@ -813,8 +1039,13 @@ def restore_backup(p:Restore,request:Request):
                 with os.fdopen(fd,'wb') as out:out.write(stored)
                 written.append(target)
                 c.execute('INSERT INTO attachments(id,record_id,filename,media_type,size,sha256,storage_name,created,encrypted) VALUES (?,?,?,?,?,?,?, ?,1)',(item['id'],item['record_id'],item['filename'],item['media_type'],item['size'],item['sha256'],storage,now()))
+            for item in new_private:
+                directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True);storage=str(uuid.uuid4())+'.vpa';target=attachment_path(storage)
+                fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);written.append(target)
+                with os.fdopen(fd,'wb') as out:out.write(item['blob'])
+                c.execute('INSERT INTO private_attachments(id,chat_id,folder_id,storage_name,size,metadata,created) VALUES (?,?,?,?,?,?,?)',(item['id'],item['chat_id'],item['folder_id'],storage,item['size'],item['metadata'],item['created']))
             write_preferences(c,pref);audit(c,'restored','backup')
-            result={'restored':len(additions),'restored_attachments':len(new_attachments),'preferences_restored':True,**chat_counts}
+            result={'restored':len(additions),'restored_attachments':len(new_attachments),'restored_private_attachments':len(new_private),'preferences_restored':True,**chat_counts}
         return result
     except BaseException:
         for target in written:

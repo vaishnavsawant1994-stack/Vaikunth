@@ -58,6 +58,41 @@ def test_private_value_limit_is_symmetric_for_seal_and_unseal():
         private.seal('synthetic-folder', 'synthetic-message', payload + b'x', key)
 
 
+def test_managed_private_attachment_bytes_are_folder_and_id_bound():
+    key = b'A' * private.KEY_BYTES
+    folder = 'synthetic-private-folder'
+    attachment_id = 'synthetic-attachment-id'
+    payload = b'private synthetic attachment payload'
+    sealed = private.seal_attachment(folder, attachment_id, payload, key)
+    assert sealed.startswith(private.PRIVATE_ATTACHMENT_MAGIC)
+    assert payload not in sealed
+    assert private.unseal_attachment(folder, attachment_id, sealed, key) == payload
+    for other_folder, other_attachment, other_key in (
+        ('different-private-folder', attachment_id, key),
+        (folder, 'different-attachment-id', key),
+        (folder, attachment_id, b'B' * private.KEY_BYTES),
+    ):
+        with pytest.raises(ValueError, match='authentication'):
+            private.unseal_attachment(other_folder, other_attachment, sealed, other_key)
+    tampered = bytearray(sealed)
+    tampered[-1] ^= 1
+    with pytest.raises(ValueError, match='authentication'):
+        private.unseal_attachment(folder, attachment_id, bytes(tampered), key)
+
+
+def test_private_attachment_binary_envelope_has_symmetric_size_bounds():
+    key = b'A' * private.KEY_BYTES
+    maximum = private.MAX_PRIVATE_ATTACHMENT_BYTES
+    payload = b'x' * maximum
+    sealed = private.seal_attachment('synthetic-private-folder', 'synthetic-attachment', payload, key)
+    assert len(sealed) == len(private.PRIVATE_ATTACHMENT_MAGIC) + private.NONCE_BYTES + len(payload) + 16
+    assert private.unseal_attachment('synthetic-private-folder', 'synthetic-attachment', sealed, key) == payload
+    with pytest.raises(ValueError, match='25 MB limit'):
+        private.seal_attachment('synthetic-private-folder', 'synthetic-attachment', payload + b'x', key)
+    with pytest.raises(ValueError, match='envelope size'):
+        private.unseal_attachment('synthetic-private-folder', 'synthetic-attachment', sealed + b'x', key)
+
+
 def test_private_values_reject_malformed_key_types():
     with pytest.raises(ValueError, match='Invalid private-folder plaintext or key'):
         private.seal('synthetic-folder', 'synthetic-message', b'x', 'not-a-key')
