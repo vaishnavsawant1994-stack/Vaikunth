@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clearLastChatFolder,hasConversationChanges,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
+import {clearLastChatFolder,hasConversationChanges,isBookmarkJumpDisabled,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
 const meta = {folder:'',summary:'',favorite:false};
@@ -36,4 +36,11 @@ test('last folder preference safely tolerates unavailable browser storage',()=>{
   const storage={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');},removeItem(){throw Error('blocked');}};
   assert.equal(readLastChatFolder(storage),'');
   assert.doesNotThrow(()=>writeLastChatFolder(storage,'folder-1',false));
+});
+
+test('bookmark jumps require a stable message ID and an available workspace',()=>{
+  assert.equal(isBookmarkJumpDisabled('message-42',false,false),false);
+  assert.equal(isBookmarkJumpDisabled(' ',false,false),true);
+  assert.equal(isBookmarkJumpDisabled('message-42',true,false),true);
+  assert.equal(isBookmarkJumpDisabled('message-42',false,true),true);
 });

@@ -27,3 +27,8 @@ export function writeLastChatFolder(storage: Pick<Storage, 'setItem' | 'removeIt
 export function clearLastChatFolder(storage: Pick<Storage, 'removeItem'>): void {
   try { storage.removeItem(LAST_FOLDER_KEY); } catch { /* Best-effort cleanup. */ }
 }
+
+/** A bookmark jump needs a stable message ID and an available Chat workspace. */
+export function isBookmarkJumpDisabled(messageId: string, locked: boolean, navigationLocked: boolean): boolean {
+  return locked || navigationLocked || messageId.trim().length === 0;
+}
