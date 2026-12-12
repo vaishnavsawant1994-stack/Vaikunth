@@ -1744,6 +1744,21 @@ def purge(ident:str,request:Request,confirm:bool=False):
         if not confirm or not item['meta']['deleted']:raise HTTPException(409,'Move to Recently Deleted and confirm permanent deletion first.')
         c.execute('DELETE FROM records WHERE id=?',(ident,));sp.audit(c,'chat_purged','memory',ident);return {'deleted':True}
 
+_CONTEXT_QUERY_STOPWORDS=frozenset('a an and are as at be been but by can could did do does for from had has have how i if in into is it its may me might my of on or our please should so than that the their them then there these they this those through to too was we were what when where which who will with would you your'.split())
+
+def context_query_terms(query:str,limit:int=12):
+    """Select a bounded, de-duplicated sample of informative terms across the query."""
+    tokens=[];seen=set()
+    for token in re.findall(r"[\w'-]+",query,flags=re.UNICODE):
+        folded=token.casefold()
+        if folded in _CONTEXT_QUERY_STOPWORDS or folded in seen:continue
+        seen.add(folded);tokens.append(token)
+    if limit<=0:return []
+    if len(tokens)<=limit:return tokens
+    if limit==1:return [tokens[-1]]
+    positions=[round(index*(len(tokens)-1)/(limit-1)) for index in range(limit)]
+    return [tokens[position] for position in positions]
+
 def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str=''):
     """Return linked references and bounded related messages inside the exact authorized scope."""
     if len(query)>12000:raise HTTPException(422,'Context query is too long.')
@@ -1775,7 +1790,7 @@ def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str
             # Cross-chat recall is deliberately limited to the most specific
             # explicit relationship available: task, then project, then folder.
             scope_key,scope_id=next(((key,value) for key,value in (('task',m.task),('project',m.project),('folder',m.folder)) if value),('', ''))
-            terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)[:12]
+            terms=context_query_terms(query)
             if scope_key and terms:
                 match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
                 rows=c.execute(f'''SELECT m.chat_id,m.message_id,m.ordinal,m.role,substr(m.content,1,900) AS excerpt,
@@ -1814,7 +1829,7 @@ def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''
         if not scope_key:return []
         if scope_key=='folder':folder(c,scope_id)
         rows=[]
-        terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)[:12]
+        terms=context_query_terms(query)
         if terms:
             match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
             rows=c.execute(f'''WITH matches AS (
@@ -2567,7 +2582,8 @@ def encrypted_chat_archive_response(payload:dict,password:str,*,source_ids:list[
             rows.sort(key=lambda row:row['id'])
             total_bytes=0
             for row in rows:
-                path=sp.ROOT/'attachments'/row['storage_name']
+                try:path=sp.attachment_path(row['storage_name'])
+                except ValueError:raise HTTPException(409,'A linked attachment has an invalid storage reference; repair or unlink it before exporting.')
                 try:
                     stored=path.read_bytes()
                     from backend import attachment_crypto

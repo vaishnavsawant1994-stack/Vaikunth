@@ -332,6 +332,25 @@ def test_encrypted_scoped_archive_transfers_linked_attachment_bytes(api):
     assert restored_file['id']!=attachment['id']
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'private synthetic attachment bytes'
 
+def test_encrypted_chat_archive_rejects_attachment_path_outside_storage_root(api):
+    root=folder(api,'Archive path validation folder')
+    payload=b'synthetic outside attachment archive payload'
+    uploaded=api.post('/api/setup/files',files={'file':('path-check.txt',payload,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    create(api,'Archive path validation chat',{'folder':root['id'],'linked_files':[item['record_id']]})
+    outside=sp.ROOT/'outside.txt'
+    outside.write_bytes(payload)
+    with sp.db() as db:
+        db.execute('UPDATE attachments SET storage_name=?,encrypted=0 WHERE id=?',('../outside.txt',item['id']))
+
+    response=api.post(P+'/export/scope/encrypted',json={
+        'scope':'folder','scope_id':root['id'],'password':'synthetic path-boundary archive password',
+    })
+    assert response.status_code==409
+    assert 'invalid storage reference' in response.json()['detail']
+    assert outside.read_bytes()==payload
+
 def test_encrypted_folder_archive_deduplicates_shared_attachment_and_preserves_links(api):
     root=folder(api,'Shared attachment archive root')
     child=folder(api,'Shared attachment archive child',root['id'])
@@ -1246,6 +1265,24 @@ def test_semantic_candidates_include_older_lexical_matches_before_recent_tail(ap
     candidates=related_context_candidates(current['id'],query='selenium migration')
     assert len(candidates)<=60
     assert any(candidate['chat_id']==older['id'] and 'selenium migration' in candidate['content'] for candidate in candidates)
+
+def test_semantic_candidates_find_late_topic_terms_in_long_queries(api):
+    from backend.chat_workspace import related_context_candidates
+    scope=folder(api,'Long query retrieval')
+    current=create(api,meta={'folder':scope['id']})
+    older=api.post(P+'/chats',json={'title':'Older selenium migration decision','meta':{'folder':scope['id']},'messages':[
+        {'role':'user','content':'The selenium migration decision was to keep the legacy parser until validation finishes.'},
+    ]})
+    assert older.status_code==201,older.text
+    for index in range(35):
+        recent=api.post(P+'/chats',json={'title':f'Recent unrelated note {index}','meta':{'folder':scope['id']},'messages':[
+            {'role':'user','content':f'Unrelated recent topic number {index}.'},
+        ]})
+        assert recent.status_code==201,recent.text
+    query='Please could you search all my saved chats and find the specific engineering conversation about selenium migration decision details mentioned near the end'
+    candidates=related_context_candidates(current['id'],query=query)
+    assert len(candidates)<=60
+    assert any(candidate['chat_id']==older.json()['id'] and 'selenium migration decision' in candidate['content'] for candidate in candidates)
 
 def test_semantic_candidates_diversify_matches_across_conversations(api):
     from backend.chat_workspace import related_context_candidates

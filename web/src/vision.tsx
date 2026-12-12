@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {Voice} from './voice';
 import {canDictateInChat} from './scoped-voice';
 import {cancelVisionRequest} from './vision-cancel';
+import {isActiveVisionPreview} from './vision-preview';
 
 type Prefs={provider:string;model:string;local_only:boolean;quality:'480'|'720'|'1080'|'original';interval:number;changed_only:boolean;language:string};
 type Status={preferences:Prefs;catalog:string[];installed:{name?:string;model?:string;size?:number}[];ollama_online:boolean;jobs:Record<string,{state:string;detail?:string;bytes?:number;total?:number}>;providers:{id:string;name:string;configured:boolean}[];ocr_languages:{id:string;name:string;installed:boolean;downloaded:boolean}[];engines:Record<string,boolean>;limits:{upload_bytes:number;image_pixels:number;live_frames:number}};
@@ -23,7 +24,7 @@ export function VisionSetup({initialTab='local',onChat,onSpeak,onAI,voice,protec
  async function refresh(initial=false){try{const s:Status=await request('/api/vision/status');if(!mounted.current)return;setStatus(s);if(initial){setPrefs(s.preferences);prefsRef.current=s.preferences;}}catch(e){if(mounted.current)setNotice(String(e));}}
  useEffect(()=>{mounted.current=true;void refresh(true);const emergency=()=>stop();window.addEventListener(STOP_MEDIA_SESSIONS_EVENT,emergency);const t=window.setInterval(()=>void refresh(),3500);return()=>{window.removeEventListener(STOP_MEDIA_SESSIONS_EVENT,emergency);mounted.current=false;generation.current++;loop.current++;if(timer.current!==null)window.clearTimeout(timer.current);job.current?.abort();release(stream.current);stream.current=null;voice.cancelCapture();window.clearInterval(t);};},[]);
  useEffect(()=>{const onHide=()=>{if(document.visibilityState==='hidden')stop();};document.addEventListener('visibilitychange',onHide);return()=>document.removeEventListener('visibilitychange',onHide);},[]);
- useEffect(()=>{if(video.current&&stream.current){video.current.srcObject=stream.current;void video.current.play().catch(()=>{});}},[active,tab]);
+ useEffect(()=>{if(video.current&&stream.current){const preview=stream.current;video.current.srcObject=preview;void video.current.play().catch(()=>{if(!isActiveVisionPreview(preview,stream.current))return;setNotice('Vision preview could not start. Capture was stopped; you can try again.');stop();});}},[active,tab]);
  function switchTab(next:VisionTab){if(next!==tab){stop();setTab(next);setConsent(false);setNotice('');setSearch('');setResult(null);setApiKey('');}}
  async function run(fn:()=>Promise<void>){if(lock.current||captureLock.current)return;lock.current=true;setBusy(true);setNotice('');try{await fn();await refresh();}catch(e){setNotice(e instanceof Error?e.message:'Request failed');}finally{lock.current=false;if(mounted.current)setBusy(false);}}
  async function save(next:Prefs){const p:Prefs=await request('/api/vision/preferences','PUT',next);prefsRef.current=p;setPrefs(p);setConsent(false);setNotice('Vision preferences saved.');}
