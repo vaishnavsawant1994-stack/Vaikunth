@@ -1109,3 +1109,21 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - The My Files removal confirmation now states that deletion is permanent, removes the linked Knowledge record, and unlinks references from saved chats. Previously the confirmation only said it would remove the file from Vaikunth, omitting the effects on extracted content and chat references.
 - Added focused confirmation-copy coverage. `npm test` passed **75/75**; `npm run build` passed TypeScript and Vite (**477.60 KB JS / 140.36 KB gzip**). This is unit/build evidence; no headed browser or packaged-native Files interaction was performed.
 - Broader managed-file browser/native lifecycle and full CHAT-J acceptance remain open. CHAT-J and v0.8 remain partial/unqualified.
+
+
+### CHAT-N idempotent cancellation retry after chat edits (2026-12-12)
+
+- Cancelling an Agent run is now idempotent after its first commit, even if the originating conversation advances before a client retries a lost response. The endpoint reads the durable `cancelled` result before checking the original revision; new cancellations still require the plan revision.
+- Regression cancels a synthetic local-only plan, appends a later conversation message, and retries cancellation with the original revision. It verifies the run stays cancelled, no task is created, and only one cancellation audit event exists. `backend/tests/test_chat_agents.py` passed **15/15**.
+- This is isolated API regression evidence, not browser/native Agent workflow acceptance or full CHAT-N qualification. CHAT-N and v0.8 remain partial/unqualified.
+
+### CHAT-G search pagination resets for new criteria (2026-12-12)
+
+- Changing the indexed-search query or any active filter now returns results to page one. Previously, a user on a later page could change the query/filter and request the same nonzero offset, hiding earlier matches or showing an empty page despite results existing. Existing response-key protection still hides stale results while the new request settles.
+- Added helper regression coverage for unchanged criteria, query changes, filter changes, and page-one state. `node --test web/tests/chat-search-state.test.mjs` passed **2/2**. `npm --prefix web run build` passed TypeScript and Vite (**477.76 KB JS / 140.43 KB gzip**); `git diff --check` passed.
+- No browser or native interactive search flow was exercised. CHAT-G and v0.8 remain partial/unqualified.
+
+### CHAT-I bounded collaborative synthesis prompt (2026-12-12)
+
+- Collaborative synthesis now bounds the complete serialized question/candidate JSON to **6,000 characters**, rather than bounding only each candidate separately. The builder accounts for JSON escaping and keeps explicit `question_truncated` and per-candidate `reply_truncated` flags; the synthesis system prompt is instructed to disclose when its input was incomplete. This lowers the risk of exceeding the fixed 8,192-token synthesis context for long and escaped prompts while preserving a visible caveat when source text is omitted.
+- `backend/tests/test_chat.py -q` passed **24/24**, including deterministic ASCII quote/backslash expansion and existing comparison/candidate truncation tests. No real Ollama comparison, browser, native, cross-provider, cost-reporting, or automatic-routing acceptance was performed. CHAT-I and v0.8 remain partial/unqualified.

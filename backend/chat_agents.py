@@ -281,10 +281,12 @@ def cancel_run(run_id: str, body: RunDecision, request: Request):
         item = cw.conversation(c, run['chat_id'], include_messages=False)
         if item['meta']['mode'] != 'agent' or not item['meta']['local_only']:
             raise HTTPException(403, 'Agent execution requires a local-only Agent chat.')
-        if body.revision != run['revision']:
-            raise HTTPException(409, 'Agent run revision does not match.')
+        # Cancellation retries only read durable state. Like a completed
+        # approval retry, they remain idempotent after the chat advances.
         if run['status'] == 'cancelled':
             return _run(c, run_id)
+        if body.revision != run['revision']:
+            raise HTTPException(409, 'Agent run revision does not match.')
         if run['status'] == 'completed':
             raise HTTPException(409, 'Completed agent actions cannot be rolled back.')
         now = sp.now()

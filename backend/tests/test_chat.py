@@ -246,9 +246,9 @@ def test_collaboration_marks_candidate_excerpt_truncation_for_synthesis(monkeypa
         if calls==1:return {'message':{'content':'A'*5000}}
         if calls==2:return {'message':{'content':'Candidate B response.'}}
         payload=kwargs['json']
-        assert 'disclose when a conclusion depends on an incomplete excerpt' in payload['messages'][0]['content']
+        assert 'disclose when a conclusion depends on incomplete input' in payload['messages'][0]['content']
         candidates=json.loads(payload['messages'][1]['content'])['candidate_responses']
-        assert candidates[0]['reply']==('A'*4000)
+        assert len(candidates[0]['reply'])<=4000
         assert candidates[0]['reply_truncated'] is True
         assert candidates[1]['reply_truncated'] is False
         return {'message':{'content':'A bounded synthesis.'}}
@@ -256,6 +256,19 @@ def test_collaboration_marks_candidate_excerpt_truncation_for_synthesis(monkeypa
     response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'collaborate':True,'messages':[{'role':'user','content':'Compare.'}]})
     assert response.status_code==200,response.text
     assert response.json()['synthesis']['ok'] is True
+
+def test_collaboration_serialized_input_fits_context_budget_and_marks_question_and_candidate_truncation():
+    candidates=[
+        {'model':f'model-{i}:latest','reply':('candidate\"\\\\n'*1200),'truncated':False}
+        for i in range(3)
+    ]
+    encoded=main.bounded_collaboration_input('question\"\\\\n'*1500,candidates)
+    payload=json.loads(encoded)
+    assert len(encoded)<=main.MAX_COMPARE_SYNTHESIS_INPUT_CHARS
+    assert payload['question_truncated'] is True
+    assert len(payload['question'])<12_000
+    assert len(payload['candidate_responses'])==3
+    assert any(row['reply_truncated'] for row in payload['candidate_responses'])
 
 def test_local_model_comparison_refuses_non_loopback_ollama(monkeypatch):
     monkeypatch.setattr(main,'OLLAMA_URL','http://192.0.2.10:11434')

@@ -350,6 +350,31 @@ def test_agent_plan_rejects_stale_revision_and_cancel_blocks_unapproved_steps(ap
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
 
 
+def test_cancel_retry_returns_durable_result_after_chat_revision_changes(api,monkeypatch):
+    fake_local_planner(monkeypatch,[{
+        'summary':'One cancellable synthetic local task proposal.',
+        'tasks':[{'title':'Never create after cancel','description':'This task stays uncreated.'}],
+    }])
+    chat=saved(api)
+    run=plan(api,chat).json()
+    endpoint=P+f"/agent-runs/{run['run_id']}/cancel"
+    cancelled=api.post(endpoint,json={'revision':chat['revision']})
+    assert cancelled.status_code==200 and cancelled.json()['status']=='cancelled'
+
+    changed=api.post(P+'/chats/'+chat['id']+'/messages/append',json={
+        'revision':chat['revision'],'expected_count':2,
+        'messages':[{'role':'user','content':'A later note after cancellation.'}],
+        'idempotency_key':str(uuid.uuid4()),'meta':chat['meta'],
+    })
+    assert changed.status_code==200,changed.text
+    retried=api.post(endpoint,json={'revision':chat['revision']})
+    assert retried.status_code==200,retried.text
+    assert retried.json()['status']=='cancelled'
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_run_cancelled' AND record_id=?",(run['run_id'],)).fetchone()[0]==1
+
+
 def test_agent_plan_and_approved_task_survive_encrypted_backup_restore(api, monkeypatch, tmp_path):
     fake_local_planner(monkeypatch, [{
         'summary': 'A synthetic task for backup acceptance.',
