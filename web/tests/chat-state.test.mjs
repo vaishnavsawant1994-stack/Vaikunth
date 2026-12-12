@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {canOpenSplitConversation,clearLastChatFolder,existingBookmarkTargetTab,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
@@ -58,6 +59,12 @@ test('split pane opens only for a different saved conversation when navigation i
   assert.equal(canOpenSplitConversation('','chat-b',false),false);
   assert.equal(canOpenSplitConversation('chat-a','',false),false);
   assert.equal(canOpenSplitConversation('chat-a','chat-b',true),false);
+});
+
+test('split width slider remains exposed to accessibility APIs',()=>{
+  const source=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
+  assert.match(source,/<div className="split-divider"><input type="range" aria-label="Primary pane width"/);
+  assert.doesNotMatch(source,/<div className="split-divider" role="separator"/);
 });
 
 test('locking a protected folder includes every descendant and handles malformed ancestry safely',()=>{
