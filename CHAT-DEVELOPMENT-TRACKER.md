@@ -1,3 +1,8 @@
+### 2026-12-12 CHAT-D request-ID append collision guard
+
+- The message append endpoint previously erased retained inference recovery input whenever an append idempotency key matched a request ID, without checking that the appended content belonged to that completed inference. A colliding unrelated append could therefore destroy retry/recovery input. Recovery also treated any matching append-idempotency row as proof the inference exchange was already saved. The append path now clears recovery input only when the exact authorized user prompt and assistant reply (including parent, provider, and model attribution) were appended. The existence-only recovery shortcut was removed; ordinary revision and stable-message checks handle unrelated appends.
+- Regression verifies an unrelated append with the same request ID leaves retained recovery input intact and blocks recovery on the changed conversation; a matching assistant append for the stable saved user still clears recovery input and preserves the exact pair. Verification: `.venv\Scripts\python.exe -m pytest -q backend/tests/test_chat_workspace.py -k "recovery_rejects_unrelated_append_reusing_request_id or recovery_accepts_existing_exact_assistant_append_for_saved_user or autosave_completed_request_recovers_exchange_exactly_once or explicit_local_retry_after_restart_reuses_request_id_and_recovers_once"` passed **4 tests**; `git diff --check` passed.
+- This is isolated synthetic backend evidence. It does not cover process-kill, browser or packaged-native recovery behavior; CHAT-D and v0.8 remain partial/unqualified.
 ### 2026-12-12 CHAT-J/K protected attachment archive validation
 
 - Encrypted Chat archive export now validates decrypted private attachment filename containment, extension/media-type pairing and file signature before packaging. Previously a tampered but authenticated private metadata filename could produce an archive that the importer later rejected; export now fails with HTTP 409 before generating a misleading archive.
@@ -1090,5 +1095,17 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 ### 2026-12-12 Integrated regression after CHAT-H/J/K/L slices
 
-- Combined current-source verification passed: `scripts/test-all.ps1` ? **325 backend tests**, **73 frontend tests**, TypeScript and Vite (**477.21 KB JS / 140.19 KB gzip**); `scripts/test-desktop.ps1` ? Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. `git diff --check` passed.
+- Combined current-source verification passed: `scripts/test-all.ps1` passed **325 backend tests**, **73 frontend tests**, TypeScript and Vite (**477.21 KB JS / 140.19 KB gzip**); `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. `git diff --check` passed.
 - The included CHAT-H malformed-embedding, CHAT-K private-archive metadata, and CHAT-L bounded Vision-response changes are covered by focused regressions as described in their entries above. Windows CI for these combined source changes is pending the new commit. Browser/native Vision or archive workflows were not exercised in this verification slice; CHAT-C through CHAT-O remain partial, CHAT-P pending, and v0.8 unqualified.
+
+### CHAT-C/E bookmark navigation reuses open tabs (2026-12-12)
+
+- Opening a bookmarked message now checks for an existing workspace tab for that canonical conversation. If it is already active, the UI jumps to the stable message ID; if it is open in another tab, the UI switches to that tab and routes the jump there. This avoids replacing the current tab or creating duplicate tab state for one conversation. If no tab is open, the prior confirmed open-in-current-tab behavior remains.
+- Added a routing regression for active, inactive, and absent conversation tabs. npm test passed **74 frontend tests**; npm run build passed TypeScript and Vite (**477.60 KB JS / 140.36 KB gzip**). git diff --check passed.
+- Evidence is helper/unit and build coverage; no live browser bookmark jump or packaged-native interaction was performed in this slice. CHAT-C/E remain partial and v0.8 unqualified.
+
+### CHAT-J managed-file deletion impact disclosure (2026-12-12)
+
+- The My Files removal confirmation now states that deletion is permanent, removes the linked Knowledge record, and unlinks references from saved chats. Previously the confirmation only said it would remove the file from Vaikunth, omitting the effects on extracted content and chat references.
+- Added focused confirmation-copy coverage. `npm test` passed **75/75**; `npm run build` passed TypeScript and Vite (**477.60 KB JS / 140.36 KB gzip**). This is unit/build evidence; no headed browser or packaged-native Files interaction was performed.
+- Broader managed-file browser/native lifecycle and full CHAT-J acceptance remain open. CHAT-J and v0.8 remain partial/unqualified.

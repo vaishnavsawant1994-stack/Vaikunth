@@ -2191,6 +2191,45 @@ def test_autosave_completed_request_recovers_exchange_exactly_once(api):
     assert len(messages_after)==4
     with chat_workspace.store() as c:assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
 
+def test_recovery_rejects_unrelated_append_reusing_request_id(api):
+    saved=create(api,'Reject recovery idempotency collision',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    prompt='original recoverable prompt';reply='original recoverable answer'
+    chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,prompt)
+    assert chat_workspace.finish_inference_request(request_id,'runtime-a','completed',{'request_id':request_id,'reply':reply,'model':'llama3.2:latest','provider':'local'})
+    collision=api.post(P+f"/chats/{saved['id']}/messages/append",json={
+        'revision':saved['revision'],'expected_count':2,'idempotency_key':request_id,'meta':saved['meta'],
+        'messages':[{'role':'user','content':'unrelated message with a colliding idempotency key'}],
+    })
+    assert collision.status_code==200,collision.text
+
+    recovered=api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover")
+
+    assert recovered.status_code==409 and 'changed' in recovered.json()['detail'].lower()
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        assert row['request_input']
+    messages=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
+    assert all(m['content']!=reply for m in messages)
+
+
+def test_recovery_accepts_existing_exact_assistant_append_for_saved_user(api):
+    prompt='saved user before inference';reply='exact assistant response'
+    saved=api.post(P+'/chats',json={'title':'Exact existing recovery append','messages':[{'role':'user','content':prompt}], 'meta':{'auto_save':'always'}}).json()
+    request_id=str(uuid.uuid4());user_id=saved['messages'][0]['id'];assistant_id=str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,prompt)
+    assert chat_workspace.finish_inference_request(request_id,'runtime-a','completed',{'request_id':request_id,'reply':reply,'model':'llama3.2:latest','provider':'local'})
+    appended=api.post(P+f"/chats/{saved['id']}/messages/append",json={
+        'revision':saved['revision'],'expected_count':1,'idempotency_key':request_id,'meta':saved['meta'],
+        'messages':[{'id':assistant_id,'role':'assistant','content':reply,'parent_id':user_id,'provider':'local','model':'llama3.2:latest'}],
+    })
+    assert appended.status_code==200,appended.text
+
+    with chat_workspace.store() as c:
+        assert c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()[0]==''
+    messages=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
+    assert [m['content'] for m in messages]==[prompt,reply]
+
 def test_per_chat_autosave_changes_persist_and_control_recovery_input(api):
     saved=create(api,'Per-chat save preference',meta={'auto_save':'inherit'})
     assert api.get(P+'/preferences').json()['auto_save'] is False

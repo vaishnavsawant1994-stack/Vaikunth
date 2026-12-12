@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canOpenSplitConversation,clearLastChatFolder,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
+import {canOpenSplitConversation,clearLastChatFolder,existingBookmarkTargetTab,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
 const meta = {folder:'',summary:'',favorite:false};
@@ -43,6 +43,13 @@ test('bookmark jumps require a stable message ID and an available workspace',()=
   assert.equal(isBookmarkJumpDisabled(' ',false,false),true);
   assert.equal(isBookmarkJumpDisabled('message-42',true,false),true);
   assert.equal(isBookmarkJumpDisabled('message-42',false,true),true);
+});
+
+test('bookmark navigation reuses the existing conversation tab without creating another',()=>{
+  const tabs=[{id:'tab-a',chat:{id:'chat-a'}},{id:'tab-b',chat:{id:'chat-b'}}];
+  assert.deepEqual(existingBookmarkTargetTab(tabs,'chat-b','tab-a'),{tabId:'tab-b',alreadyActive:false});
+  assert.deepEqual(existingBookmarkTargetTab(tabs,'chat-a','tab-a'),{tabId:'tab-a',alreadyActive:true});
+  assert.equal(existingBookmarkTargetTab(tabs,'chat-c','tab-a'),null);
 });
 
 test('split pane opens only for a different saved conversation when navigation is available',()=>{

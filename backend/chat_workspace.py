@@ -858,6 +858,30 @@ def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
         c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,serialized,error[:1000],sp.now(),request_id))
         return True
 
+def append_matches_completed_inference(c,chat_id,folder_id,request_id,appended_rows):
+    """Only discard recovery input when an idempotent append saved that exact exchange."""
+    request=c.execute('SELECT status,user_message_id,request_input,provider,model,result FROM chat_inference_requests WHERE request_id=? AND chat_id=?',(request_id,chat_id)).fetchone()
+    if not request or request['status']!='completed' or not request['user_message_id'] or not request['request_input']:
+        return False
+    try:
+        prompt=chat_private.unprotect_inference_recovery_input(request_id,request['request_input'])
+        result=json.loads(reveal_inference_result(c,folder_id,request_id,request['result']))
+    except (HTTPException,ValueError,TypeError,UnicodeError):
+        return False
+    reply=result.get('reply') if isinstance(result,dict) else None
+    if not isinstance(reply,str) or not reply.strip():return False
+    user_id=request['user_message_id']
+    added_user=next((row for row in appended_rows if row[1]==user_id),None)
+    assistant=next((row for row in appended_rows if row[3]=='assistant' and row[6]==user_id),None)
+    if not assistant or assistant[4]!=reply:return False
+    if request['provider'] and assistant[7]!=request['provider']:return False
+    if request['model'] and assistant[8]!=request['model']:return False
+    if added_user:
+        return len(appended_rows)==2 and added_user[3]=='user' and added_user[4]==prompt
+    if len(appended_rows)!=1:return False
+    saved_user=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(chat_id,user_id)).fetchone()
+    return bool(saved_user and saved_user['role']=='user' and reveal_chat_content(c,folder_id,user_id,saved_user['content'])==prompt)
+
 def interrupt_orphaned_inference_requests(runtime_id):
     with store(True) as c:
         cursor=c.execute("UPDATE chat_inference_requests SET status='interrupted',error='Application restarted while the request was running.',updated=? WHERE status='running' AND runtime_id<>?",(sp.now(),runtime_id))
@@ -923,10 +947,6 @@ def recover_inference_request(ident:str,request_id:str,request:Request):
         if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request did not retain recovery input because autosave was not enabled when it started.')
         try:request_input=chat_private.unprotect_inference_recovery_input(request_id,row['request_input'])
         except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
-        existing_append=c.execute('SELECT result FROM chat_append_idempotency WHERE key=? AND chat_id=?',(request_id,ident)).fetchone()
-        if existing_append:
-            c.execute("UPDATE chat_inference_requests SET request_input='' WHERE request_id=?",(request_id,))
-            return {'recovered':True,'already_saved':True,'conversation':conversation(c,ident,include_messages=False)}
         user=c.execute('SELECT ordinal,role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,row['user_message_id'])).fetchone()
         if user and (user['role']!='user' or reveal_chat_content(c,item['meta']['folder'],row['user_message_id'],user['content'])!=request_input):raise HTTPException(409,'The stable user message ID points to different content.')
         if not user and item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after the request. Reload and resolve the revision before recovery.')
@@ -1714,7 +1734,8 @@ def append_messages(ident:str,p:AppendMessages,request:Request):
         serialized=json.dumps(result,ensure_ascii=False)
         serialized=protect_private_json(c,p.meta.folder,f"idempotency:{p.idempotency_key}",serialized)
         c.execute('INSERT INTO chat_append_idempotency(key,chat_id,request_hash,revision,result) VALUES (?,?,?,?,?)',(p.idempotency_key,ident,fingerprint,revision,serialized));sp.audit(c,'chat_messages_appended','memory',ident)
-        c.execute('UPDATE chat_inference_requests SET request_input=\'\',updated=? WHERE request_id=? AND chat_id=?',(revision,p.idempotency_key,ident))
+        if append_matches_completed_inference(c,ident,p.meta.folder,p.idempotency_key,rows):
+            c.execute('UPDATE chat_inference_requests SET request_input=\'\',updated=? WHERE request_id=? AND chat_id=?',(revision,p.idempotency_key,ident))
         return result
 
 @router.put('/chats/{ident}/organize')

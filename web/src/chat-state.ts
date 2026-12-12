@@ -33,6 +33,13 @@ export function isBookmarkJumpDisabled(messageId: string, locked: boolean, navig
   return locked || navigationLocked || messageId.trim().length === 0;
 }
 
+/** Reuse an open tab when navigating to a bookmarked message in that conversation. */
+export function existingBookmarkTargetTab<T extends {id:string;chat?:{id:string}|null}>(tabs:readonly T[],chatId:string,activeTabId:string):{tabId:string;alreadyActive:boolean}|null{
+  if(!chatId)return null;
+  const tab=tabs.find(item=>item.chat?.id===chatId);
+  return tab?{tabId:tab.id,alreadyActive:tab.id===activeTabId}:null;
+}
+
 /** A split pane needs a different saved conversation and an available workspace. */
 export function canOpenSplitConversation(primaryId: string, splitId: string, navigationLocked: boolean): boolean {
   return !navigationLocked && primaryId.length > 0 && splitId.length > 0 && primaryId !== splitId;
