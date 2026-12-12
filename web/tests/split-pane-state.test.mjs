@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {readSplitPanePreferences,shouldClearSplitPaneDraft,splitPaneHasUnsavedChanges,writeSplitPanePreferences} from '../src/split-pane-state.ts';
 import {isSplitHistoryRevisionCurrent,SplitHistoryGate} from '../src/split-history.ts';
 
@@ -44,6 +45,13 @@ test('clean split pane does not require a destructive-transition confirmation',(
   assert.equal(splitPaneHasUnsavedChanges(0,'  \n  '),false);
   assert.equal(splitPaneHasUnsavedChanges(1,''),true);
   assert.equal(splitPaneHasUnsavedChanges(0,'unsent draft'),true);
+});
+
+test('successful split autosave clears dirty state using the post-submit draft',()=>{
+  const source=readFileSync(new URL('../src/split-chat-pane.tsx',import.meta.url),'utf8');
+  assert.match(source,/async function persist\(items:ChatMessage\[\],draftAfterSave:string\)/);
+  assert.match(source,/unsavedState\.current=splitPaneHasUnsavedChanges\(0,draftAfterSave\)/);
+  assert.match(source,/await persist\(pendingMessages,''\)/);
 });
 
 test('split-pane draft is cleared when its conversation identity changes',()=>{
