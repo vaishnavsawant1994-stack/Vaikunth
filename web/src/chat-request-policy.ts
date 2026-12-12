@@ -1,0 +1,6 @@
+import type {Meta} from './chat-workspace';
+
+/** A chat marked local-only, protected, temporary, or auto-routed must never reach a cloud provider. */
+export function requiresLocalInference(meta:Pick<Meta,'local_only'|'auto_model'>,temporary:boolean,protectedChat:boolean):boolean{
+ return temporary||protectedChat||meta.local_only||meta.auto_model;
+}

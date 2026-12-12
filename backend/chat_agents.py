@@ -2,6 +2,7 @@
 import json
 import re
 import sqlite3
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
@@ -46,7 +47,17 @@ class ProposedTask(Strict):
 
 def safe_task(task: ProposedTask) -> bool:
     forbidden = re.compile(r'\b(clone|download|install|upload|deploy|execute|terminal|shell|credentials?|internet|network|send (?:an? )?(?:email|message)|purchase|run (?:the )?model|run a command|open (?:a )?website|connect to)\b', re.I)
-    return not forbidden.search(task.title + ' ' + task.description)
+    # Models can insert invisible Unicode format characters into a forbidden
+    # verb (for example, ``down\u200bload``) so the proposal appears harmless to
+    # both this policy check and a reviewer. Scan a compatibility-normalized
+    # view with format controls removed, while preserving the original text in
+    # the durable proposal/result for the user to inspect.
+    policy_text = unicodedata.normalize('NFKD', task.title + ' ' + task.description)
+    policy_text = ''.join(
+        char for char in policy_text
+        if unicodedata.category(char) != 'Cf' and not unicodedata.category(char).startswith('M')
+    )
+    return not forbidden.search(policy_text)
 
 
 class AgentPlan(Strict):

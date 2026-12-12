@@ -272,6 +272,20 @@ def test_agent_planner_rejects_external_execution_suggestions(api, monkeypatch):
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize('obfuscated_word', ['down\u200bload', 'downlo\u0330ad', 'ｄｏｗｎｌｏａｄ'])
+def test_agent_planner_rejects_unicode_obfuscated_external_actions(api, monkeypatch, obfuscated_word):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'Review the synthetic benchmark.',
+        'tasks': [{'title': 'Prepare follow-up', 'description': f'Please {obfuscated_word} a tool to continue.'}],
+    }])
+    chat = saved(api)
+    response = plan(api, chat)
+    assert response.status_code == 502
+    assert api.get(P + f"/chats/{chat['id']}/agent-runs").json()['runs'] == []
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
+
+
 def test_agent_plan_rejects_duplicate_tasks_and_canonicalizes_request_id(api, monkeypatch):
     request_id=str(uuid.uuid4())
     parsed=chat_agents.PlanRequest(revision='synthetic-revision',request_id=request_id.upper())

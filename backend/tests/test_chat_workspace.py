@@ -31,6 +31,11 @@ def create(api,title='Example',meta=None):
     assert r.status_code==201,r.text
     return r.json()
 
+def test_automatic_model_preference_requires_local_only_chat(api):
+    response=api.post(P+'/chats',json={'title':'Unsafe auto model metadata','messages':[{'role':'user','content':'hello'}],
+        'meta':{'auto_model':True,'local_only':False}})
+    assert response.status_code==422
+
 def test_import_preview_validates_without_writing_and_warns_on_foreign_links(api):
     payload={'version':1,'title':'Preview only','tags':'synthetic','messages':[{'id':'source-1','role':'user','content':'A sample import.'}],'meta':{'folder':'foreign-folder','linked_files':['foreign-file']}}
     before=api.get(P+'/library').json()['chats'];preview=api.post(P+'/import/preview',json=payload)

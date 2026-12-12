@@ -11,6 +11,7 @@ from typing import Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from backend import ai_setup, voice, gemini_live, vision, setup_platform, chat_workspace, chat_agents
+from backend.local_model_router import select_local_model
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, ValidationError
 
 RUNTIME_ID=str(uuid.uuid4())
@@ -45,6 +46,7 @@ class ChatRequest(BaseModel):
     local_only: bool = False
     workspace_folder_id: str = Field(default="", max_length=64)
     local_model: str = Field(default="", max_length=200)
+    auto_select_local_model: bool = False
     request_id: str = Field(default='',max_length=64)
     user_message_id: str = Field(default='',max_length=64)
     messages: list[Message] = Field(min_length=1, max_length=40)
@@ -472,7 +474,22 @@ async def chat(request: ChatRequest, http_request: Request):
     if request.workspace_chat_id:
         canonical=chat_workspace.inference_context(request.workspace_chat_id,request.messages[-1].content)
         request=request.model_copy(update={'messages':[Message.model_validate(m) for m in canonical]})
-    if request.local_model:
+    if request.auto_select_local_model:
+        if not (request.local_only or (scope and scope.get('local_only')) or selected.provider=='local'):
+            raise HTTPException(403,'Automatic model selection requires an explicitly local-only conversation or local AI selection.')
+        if urlsplit(OLLAMA_URL).hostname not in ('localhost','127.0.0.1','::1'):
+            raise HTTPException(403,'Automatic model selection requires loopback Ollama.')
+        try:
+            tags=(await ollama_request('GET','/api/tags',timeout=4)).get('models',[])
+        except (httpx.HTTPError,ValueError,TypeError,AttributeError):
+            raise HTTPException(503,'Cannot check installed local models for automatic selection.')
+        selection=select_local_model(tags,prompt=request.messages[-1].content,
+            free_ram_bytes=ai_setup.available_ram_bytes() or 0,preferred_model=request.local_model)
+        if selection is None:
+            raise HTTPException(409,'No installed chat-capable local model fits the current available-memory budget. Choose a model manually or free system memory.')
+        model=selection.model
+        selected=ai_setup.Selection(provider='local',model=model)
+    elif request.local_model:
         if urlsplit(OLLAMA_URL).hostname not in ("localhost","127.0.0.1","::1"):raise HTTPException(403,"Model override requires loopback Ollama.")
         model=ai_setup.valid_model(request.local_model)
         try:
@@ -536,7 +553,7 @@ async def chat(request: ChatRequest, http_request: Request):
     if not isinstance(reply, str) or not reply.strip():
         end_request('failed',error='Local model returned an empty response.')
         raise HTTPException(502, "The local AI model returned no response.")
-    result={"reply":reply,"model":model,"provider":"local","context_sources":sources,"context_window_messages":len(request.messages),"context_profile_included":bool(request.use_local_context and not (scope and scope["scoped"])),
+    result={"reply":reply,"model":model,"provider":"local","auto_selected":request.auto_select_local_model,"context_sources":sources,"context_window_messages":len(request.messages),"context_profile_included":bool(request.use_local_context and not (scope and scope["scoped"])),
         "context_citations":context_citations,
         "context_retrieval":scope.get('retrieval','none') if scope else 'none',"request_id":request.request_id}
     end_request('completed',result)

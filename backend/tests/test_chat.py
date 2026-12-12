@@ -48,6 +48,58 @@ def test_empty_provider_reply(monkeypatch):
     monkeypatch.setattr(main,'ollama_request',fake)
     assert client.post('/api/chat',json={'messages':[{'role':'user','content':'hello'}]}).status_code == 502
 
+def test_automatic_model_selection_uses_installed_local_coding_model(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='missing:latest'))
+    monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:16*1024**3)
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':
+            return {'models':[{'name':'general:latest','size':2*1024**3,'capabilities':['completion']},{'name':'qwen2.5-coder:7b','size':2*1024**3,'capabilities':['completion']}]}
+        calls.append(kwargs['json']['model'])
+        return {'message':{'content':'local coding response'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat',json={'auto_select_local_model':True,'local_only':True,'messages':[{'role':'user','content':'Debug this Python function.'}]})
+    assert response.status_code==200,response.text
+    assert response.json()['model']=='qwen2.5-coder:7b'
+    assert response.json()['provider']=='local' and response.json()['auto_selected'] is True
+    assert calls==['qwen2.5-coder:7b']
+
+def test_automatic_model_selection_rejects_cloud_without_local_consent(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='openai',model='gpt-4o',cloud_allowed=True))
+    async def fake(*args,**kwargs):
+        calls.append(args)
+        return {'models':[]}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat',json={'auto_select_local_model':True,'messages':[{'role':'user','content':'hello'}]})
+    assert response.status_code==403
+    assert calls==[]
+
+def test_automatic_model_selection_never_calls_model_without_ram_eligible_candidate(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='missing:latest'))
+    monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:2*1024**3)
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'too-large:latest','size':4*1024**3,'capabilities':['completion']}]}
+        calls.append(path)
+        return {'message':{'content':'should not run'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat',json={'auto_select_local_model':True,'local_only':True,'messages':[{'role':'user','content':'hello'}]})
+    assert response.status_code==409
+    assert calls==[]
+
+def test_automatic_model_selection_refuses_non_loopback_provider(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='missing:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','https://models.example.invalid')
+    async def fake(*args,**kwargs):
+        calls.append(args)
+        return {'models':[]}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat',json={'auto_select_local_model':True,'local_only':True,'messages':[{'role':'user','content':'hello'}]})
+    assert response.status_code==403
+    assert calls==[]
+
 def test_local_model_comparison_runs_selected_models_sequentially_without_persisting(monkeypatch):
     calls=[]
     async def fake(method,path,**kwargs):

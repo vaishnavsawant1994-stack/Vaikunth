@@ -61,6 +61,22 @@ def installed():
             r=c.get(ollama_url()+'/api/tags');r.raise_for_status();return r.json().get('models',[]),True
     except (httpx.HTTPError,ValueError,AttributeError): return [],False
 
+def available_ram_bytes():
+    """Return currently available physical RAM, or None when the OS cannot report it."""
+    try:
+        if hasattr(os,'sysconf'):
+            return os.sysconf('SC_AVPHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')
+        if os.name=='nt':
+            import ctypes
+            class Memory(ctypes.Structure):
+                _fields_=[('length',ctypes.c_ulong),('load',ctypes.c_ulong)]+[(name,ctypes.c_ulonglong) for name in ('total','available','totalpage','availablepage','totalvirtual','availablevirtual','extended')]
+            memory=Memory();memory.length=ctypes.sizeof(memory)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
+                return int(memory.available)
+    except (ValueError,OSError,AttributeError):
+        return None
+    return None
+
 def valid_model(s):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}',s) or '..' in s: raise HTTPException(422,'Invalid model identifier.')
     return s

@@ -83,6 +83,7 @@ class Meta(Strict):
     linked_files: list[str]=Field(default_factory=list,max_length=20)
     linked_memories: list[str]=Field(default_factory=list,max_length=20)
     preferred_model: str=Field('',max_length=200)
+    auto_model: bool=False
     auto_save: Literal['inherit','always','manual']='inherit'
 
 class Save(Strict):
@@ -1158,6 +1159,8 @@ def conversation(c,i,include_messages=True):
     return {**r,'content':json.dumps([{'role':m['role'],'content':m['content']} for m in messages],ensure_ascii=False) if include_messages else '[]','messages':messages,'message_count':count,'meta':chat_meta.model_dump(mode='json'),'revision':r['updated']}
 
 def validate_links(c,m,*,existing_linked_files=()):
+    if m.auto_model and not m.local_only:
+        raise HTTPException(422,'Automatic model selection requires the conversation to be local-only.')
     if m.preferred_model:
         from backend.ai_setup import valid_model
         valid_model(m.preferred_model)
@@ -1856,7 +1859,7 @@ def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str
                     record=sp.Record.model_validate_json(row['record'])
                     references.append({'id':row['chat_id']+':'+row['message_id'],'title':f"{record.title} · Message {row['ordinal']+1}",'content':row['excerpt'],'kind':'related_conversation'})
             references=references[:10]
-        return {'local_only':m.local_only or scope,'scoped':scope,'references':references,'retrieval':'lexical' if any(r['kind']=='related_conversation' for r in references) else 'none'}
+        return {'local_only':m.local_only or m.auto_model or scope,'scoped':scope,'references':references,'retrieval':'lexical' if any(r['kind']=='related_conversation' for r in references) else 'none'}
 
 def related_context_candidates(ident: str, unsaved_folder: str='', query: str=''):
     """Read bounded, query-relevant candidates from exactly one explicit scope.
