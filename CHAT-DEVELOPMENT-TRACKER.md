@@ -12,9 +12,9 @@
 - Browser console reported **0 errors and 0 warnings**. The isolated SQLite DB passed `integrity_check`; it contained exactly **2 synthetic conversations and 4 messages**. No inference was sent. The browser and only the QA backend/Vite process tree on ports 8017/5184 were closed after the check.
 - This is browser interaction evidence only. It does not close CHAT-E: native tab/split lifecycle, resize control, concurrent requests, cancellation, restart restoration, and broader independent-pane behavior remain open. CHAT-E and v0.8 remain partial/unqualified.
 
-# Current Advanced Chat status - 2026-12-12 (source `0620199ccb32fd9b693dc28db3d7fe62ac8be410`)
+# Current Advanced Chat status - 2026-12-12 (source `e9399819da170eff079b1a5e940d7433b3369d82`)
 
-This snapshot is authoritative for current phase status. Detailed entries and the older phase table below are an evidence chronology from earlier source checkpoints; where their pending notes conflict with the 2026-12-12 entries, use the newer evidence and this snapshot. Windows CI run **333** for source `0620199` and run **334** for tracker commit `b5ed386` both completed successfully. Local verification on this source: backend **341 passed**, frontend **92 passed**, TypeScript/Vite passed (486.00 KB JS / 143.04 KB gzip), Rust **2/2**, desktop runtime/security **3/3**, Cargo check passed.
+This snapshot is authoritative for current phase status. Detailed entries and the older phase table below are an evidence chronology from earlier source checkpoints; where their pending notes conflict with the 2026-12-12 entries, use the newer evidence and this snapshot. Windows CI run **333** for source `0620199`, run **334** for tracker commit `b5ed386`, and run **335** for browser evidence commit `47ef362` completed successfully. Current-source focused frontend verification: **93 passed**, TypeScript/Vite passed (**486.09 KB JS / 143.07 KB gzip**). The backend **341 passed**, Rust **2/2**, desktop runtime/security **3/3**, and Cargo check results are from source checkpoint `0620199`; the `e939981` slice changes frontend split-draft state/tests and tracker text only. Windows CI for `e939981` is running as workflow run **48967114832**; do not call it passed until it completes.
 
 | Phase | Current status | Verified current capability | Remaining acceptance gates |
 | --- | --- | --- | --- |
