@@ -1143,6 +1143,25 @@ def test_search_rejects_invalid_or_reversed_date_filters(api):
         response=api.get(P+'/search',params={'query':'validsearchterm',**params})
         assert response.status_code==422,response.text
 
+def test_date_filter_applies_conversation_updated_date_to_metadata_hits(api):
+    created=api.post(P+'/chats',json={
+        'title':'metadata dated marker title 735193',
+        'messages':[{'role':'user','content':'Unrelated conversation body.'}],
+    })
+    assert created.status_code==201,created.text
+    chat=created.json()
+    updated_day=chat['updated'][:10]
+    unfiltered=api.get(P+'/search',params={'query':'735193'}).json()
+    filtered=api.get(P+'/search',params={
+        'query':'735193','date_from':updated_day,'date_to':updated_day,
+    })
+    assert filtered.status_code==200,filtered.text
+    results=filtered.json()['results']
+    assert len(results)==1 and results[0]['kind']=='conversation'
+    assert results[0]['chat_id']==chat['id']
+    assert results[0]['updated']==chat['updated'] and results[0]['created']==chat['updated']
+    assert unfiltered['results'][0]['chat_id']==chat['id']
+
 def test_organize_metadata_uses_bounded_message_reads(api,monkeypatch):
     chat=create(api,'bounded metadata save')
     meta=chat['meta'];meta['bookmark_ids']=[chat['messages'][0]['id']]
@@ -1382,6 +1401,29 @@ def test_ai_analysis_rejects_stale_revisions_and_does_not_fallback_to_cloud(api,
     assert result.status_code==409 and not called
     no_fallback=api.post('/api/chat-workspace/chats/'+chat['id']+'/analyze',json={'revision':chat['revision']})
     assert no_fallback.status_code==409 and called==[1]
+
+def test_ai_analysis_discards_model_result_if_chat_changes_while_model_is_running(api,monkeypatch):
+    from backend.ai_setup import Selection
+    from types import SimpleNamespace
+    chat=create(api,'Analysis race before generation')
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    monkeypatch.setattr(main.voice,'guard',lambda _request:None)
+
+    async def fake_ollama(method,path,**kwargs):
+        calls.append((method,path))
+        if method=='GET':return {'models':[{'name':'local:3b'}]}
+        renamed=chat_workspace.Rename(title='Concurrent user rename',revision=chat['revision'],tags=chat['tags'],meta=chat_workspace.Meta.model_validate(chat['meta']))
+        chat_workspace.organize(chat['id'],renamed,SimpleNamespace(),include_messages=False)
+        return {'message':{'content':json.dumps({'title':'Stale model title','summary':'Stale model summary.'})}}
+
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+    result=api.post(P+f"/chats/{chat['id']}/analyze",json={'revision':chat['revision']})
+    assert result.status_code==409 and 'Conversation changed' in result.json()['detail']
+    assert calls==[('GET','/api/tags'),('POST','/api/chat')]
+    current=api.get(P+f"/chats/{chat['id']}").json()
+    assert current['title']=='Concurrent user rename' and current['meta']['summary']==''
+    assert api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']==[]
 
 def test_pin_favorite_archive_recover_purge(api):
     c=create(api);c=organize(api,c,pinned=True,favorite=True).json()

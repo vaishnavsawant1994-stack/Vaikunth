@@ -1467,15 +1467,15 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             snippet(chat_info_fts,2,'[',']','…',18) AS tag_excerpt,
             snippet(chat_info_fts,3,'[',']','…',18) AS notes_excerpt,
             snippet(chat_info_fts,4,'[',']','…',18) AS summary_excerpt,
-            bm25(chat_info_fts) AS rank,r.payload AS record,cm.payload AS metadata
+            bm25(chat_info_fts) AS rank,r.payload AS record,r.updated AS updated,cm.payload AS metadata
             FROM chat_info_fts f JOIN records r ON r.id=f.chat_id LEFT JOIN chat_meta cm ON cm.id=f.chat_id
             WHERE chat_info_fts MATCH ? ORDER BY rank''',(match,))
         for row in info_rows:
             if row['chat_id'] in matched_message_chats:continue
             raw,chat_meta=record_and_meta(row)
-            if not allowed(chat_meta,raw):continue
+            if not allowed(chat_meta,raw,row['updated']):continue
             excerpt=next((row[k] for k in ('title_excerpt','tag_excerpt','notes_excerpt','summary_excerpt') if '[' in (row[k] or '')),(row['title_excerpt'] or raw.get('title','')))
-            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':chat_meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':raw.get('updated',''),'model':chat_meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
+            add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':row['updated'],'meta':chat_meta.model_dump(),'message_id':'','ordinal':-1,'role':'title','created':row['updated'],'model':chat_meta.preferred_model,'provider':'','excerpt':excerpt,'kind':'conversation','rank':row['rank']})
         # Managed files are searchable only from conversations that explicitly link
         # their knowledge record. Do not expose unrelated attachment metadata.
         has_attachments=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachments'").fetchone()
