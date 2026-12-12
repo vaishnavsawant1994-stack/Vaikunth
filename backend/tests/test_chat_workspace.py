@@ -2537,6 +2537,40 @@ def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
     response=api.post('/api/chat',json={'request_id':request_id,'messages':[{'role':'user','content':'cancelled'}]})
     assert response.status_code==409 and not calls
 
+def test_cancel_during_context_preflight_stops_the_active_request(api,monkeypatch):
+    from starlette.requests import Request
+    saved=create(api,'Cancel context preflight',meta={'local_only':True})
+    request_id=str(uuid.uuid4())
+    monkeypatch.setattr(main.chat_workspace,'scoped_context',lambda *args:{'scoped':True,'local_only':True,'references':[],'retrieval':'semantic'})
+    from backend.ai_setup import Selection
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    model_calls=[]
+    async def unexpected(*args,**kwargs):model_calls.append(True);return {'message':{'content':'must not run'}}
+    monkeypatch.setattr(main,'ollama_request',unexpected)
+    async def exercise():
+        started=asyncio.Event();cancelled=asyncio.Event()
+        async def delayed_context(scope,*args):
+            started.set()
+            try:await asyncio.Event().wait()
+            finally:cancelled.set()
+            return scope
+        monkeypatch.setattr(main.chat_workspace,'semantic_context',delayed_context)
+        scope={'type':'http','scheme':'http','server':('testserver',80),'client':('127.0.0.1',12345),'method':'POST','path':'/api/chat','headers':[],'query_string':b''}
+        request=Request(scope)
+        body=main.ChatRequest(request_id=request_id,workspace_chat_id=saved['id'],local_only=True,use_local_context=True,messages=[{'role':'user','content':'cancel during local retrieval'}])
+        pending=asyncio.create_task(main.chat(body,request))
+        await asyncio.wait_for(started.wait(),5)
+        stopped=await main.cancel_chat_request(request_id,request)
+        assert stopped['status']=='cancelling'
+        await asyncio.wait_for(cancelled.wait(),5)
+        with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(pending,5)
+        await asyncio.sleep(0)
+        assert model_calls==[]
+        assert request_id not in main.ACTIVE_REQUESTS
+        assert request_id in main.CANCELLED_REQUESTS
+    asyncio.run(exercise())
+
 def test_native_token_on_chat_workspace(api,monkeypatch):
     monkeypatch.setenv('VAIKUNTH_RUNTIME_TOKEN','fixture-only-token');monkeypatch.setenv('VAIKUNTH_ALLOWED_ORIGIN','http://tauri.localhost')
     assert api.get(P+'/library').status_code==403

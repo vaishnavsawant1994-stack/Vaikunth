@@ -1063,8 +1063,8 @@ def restore_backup(p:Restore,request:Request):
                 directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True);storage=str(uuid.uuid4())+Path(item['filename']).suffix.casefold();target=directory/storage
                 stored=attachment_crypto.encrypt(item['id'],item['blob'])
                 fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-                with os.fdopen(fd,'wb') as out:out.write(stored)
                 written.append(target)
+                with os.fdopen(fd,'wb') as out:out.write(stored)
                 c.execute('INSERT INTO attachments(id,record_id,filename,media_type,size,sha256,storage_name,created,encrypted) VALUES (?,?,?,?,?,?,?, ?,1)',(item['id'],item['record_id'],item['filename'],item['media_type'],item['size'],item['sha256'],storage,now()))
             for item in new_private:
                 directory=ROOT/'attachments';directory.mkdir(mode=0o700,parents=True,exist_ok=True);storage=str(uuid.uuid4())+'.vpa';target=attachment_path(storage)

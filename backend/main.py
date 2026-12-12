@@ -438,6 +438,13 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
 @app.post("/api/chat")
 async def chat(request: ChatRequest, http_request: Request):
     voice.guard(http_request)
+    if request.request_id:
+        task=asyncio.current_task()
+        if task:
+            active=ACTIVE_REQUESTS.get(request.request_id)
+            if active and active is not task:raise HTTPException(409,'This inference request is already running.')
+            ACTIVE_REQUESTS[request.request_id]=task
+            task.add_done_callback(lambda finished: ACTIVE_REQUESTS.pop(request.request_id,None) if ACTIVE_REQUESTS.get(request.request_id) is finished else None)
     def begin_request(provider,model):
         if not request.request_id:return None
         if cancelled_request(request.request_id):raise HTTPException(409,'Inference request was cancelled before it started.')
@@ -566,6 +573,9 @@ async def cancel_chat_request(request_id:str,http_request:Request):
     except ValueError:raise HTTPException(422,'Request ID must be a UUID.')
     task=ACTIVE_REQUESTS.get(request_id)
     if task and task is not asyncio.current_task():
+        with chat_workspace.store() as c:
+            persisted_running=c.execute("SELECT 1 FROM chat_inference_requests WHERE request_id=? AND runtime_id=? AND status='running'",(request_id,RUNTIME_ID)).fetchone()
+        if not persisted_running:CANCELLED_REQUESTS[request_id]=time.monotonic()
         task.cancel();return {'request_id':request_id,'status':'cancelling'}
     result=chat_workspace.get_inference_request(request_id,RUNTIME_ID)
     if not result:

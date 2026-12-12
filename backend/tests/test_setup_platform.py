@@ -465,6 +465,31 @@ def test_encrypted_backup_roundtrips_managed_attachment(c,tmp_path,monkeypatch):
     assert c.get('/api/setup/files/'+item['id']+'/content').content==b'Attachment backup sample'
     repeated=c.post('/api/setup/backup/restore',json={**payload,'confirm':True});assert repeated.status_code==200 and repeated.json()['restored_attachments']==0
 
+def test_backup_restore_removes_partial_managed_attachment_after_write_failure(c,tmp_path,monkeypatch):
+    uploaded=c.post('/api/setup/files',files={'file':('partial-restore.txt',b'backup restore partial write payload','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    password='synthetic partial restore password'
+    exported=c.post('/api/setup/backup/export',json={'password':password})
+    assert exported.status_code==200,exported.text
+    monkeypatch.setattr(s,'ROOT',tmp_path/'restore-target')
+    real_fdopen=s.os.fdopen
+    def fail_after_partial_write(fd,mode):
+        output=real_fdopen(fd,mode)
+        class FailingWriter:
+            def __enter__(self):return self
+            def write(self,data):
+                output.write(data[:8]);output.flush()
+                raise OSError('synthetic restore disk full')
+            def __exit__(self,*args):output.close()
+        return FailingWriter()
+    monkeypatch.setattr(s.os,'fdopen',fail_after_partial_write)
+    with pytest.raises(OSError,match='synthetic restore disk full'):
+        c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':True})
+    assert not list((s.ROOT/'attachments').glob('*'))
+    with s.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==0
+        assert db.execute('SELECT COUNT(*) FROM records').fetchone()[0]==0
+
 def test_v3_backup_roundtrips_private_attachment_as_ciphertext_without_plaintext(c,tmp_path,monkeypatch):
     folder,chat=make_protected_chat(c,'Synthetic private backup folder')
     payload=b'PRIVATE_BACKUP_CONTENT_SENTINEL_51fd'

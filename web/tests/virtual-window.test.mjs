@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateVirtualWindow,scrollTopForStableAnchor,scrollTopForStableId} from '../src/virtual-window.ts';
+import {calculateVirtualWindow,scrollTopForStableAnchor,scrollTopForStableId,sliceVirtualWindow} from '../src/virtual-window.ts';
 
 test('variable-height window bounds mounted rows for long histories',()=>{
   const ids=Array.from({length:10000},(_,i)=>`message-${i}`);
@@ -10,6 +10,17 @@ test('variable-height window bounds mounted rows for long histories',()=>{
   assert.ok(window.start>2000);
   assert.ok(window.top>0&&window.bottom>0);
   assert.equal(window.total>1000000,true);
+  assert.equal(sliceVirtualWindow(ids,window).length,window.end-window.start);
+  assert.ok(sliceVirtualWindow(ids,window).length<=14);
+});
+
+test('window clamps stale scroll positions after switching to a shorter history',()=>{
+  const ids=Array.from({length:12},(_,i)=>`short-${i}`);
+  const window=calculateVirtualWindow(ids,new Map(),50000,700,180,420,29);
+  assert.equal(window.end,ids.length);
+  assert.equal(window.start<ids.length,true);
+  assert.equal(window.bottom,0);
+  assert.equal(sliceVirtualWindow(ids,window).length>0,true);
 });
 
 test('stable row anchor retains the same viewport-relative top after prepending pages',()=>{

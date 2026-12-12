@@ -1184,3 +1184,38 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Windows CI run **48931975757** completed successfully for `bb9e79c`, including backend/frontend checks, Rust/runtime checks, installer build, checksums, and artifact upload. This verifies the pushed source commit; v0.8 remains unqualified.
 - A local `scripts/build-desktop.ps1` attempt built the Vite frontend and PyInstaller backend, but Tauri packaging stopped with Windows `os error 32` (?The process cannot access the file because it is being used by another process?). Existing Vaikunth QA/runtime instances are still running against the shared `web/src-tauri/target/release`; none were terminated. A custom isolated Cargo target build and current-source packaged native acceptance remain outstanding.
 - Current status: CHAT-C through CHAT-O remain partial, CHAT-P pending. No release qualification claim is made.
+
+### 2026-12-12 current-source native Windows smoke acceptance
+
+- At pushed source `d043fa6` (code identical to CI-verified `bb9e79c`), `npm run desktop:build` passed TypeScript/Vite, PyInstaller backend packaging, Rust release compilation, and NSIS bundling in isolated `CARGO_TARGET_DIR=F:\Vaikunth\.local\isolated-current-build`. The unsigned installer was **118.15 MiB**. The first shared-target build failed with Windows file-lock `os error 32`; live QA processes were preserved.
+- Launched the freshly built release executable with isolated `APPDATA`/`LOCALAPPDATA`; native UI showed Local AI connected and the Chat workspace. Created two synthetic new-conversation tabs; typed `Synthetic independent draft B` in tab B, observed an empty composer in tab A, switched back and confirmed tab B retained its draft. This verifies native two-tab unsaved-composer separation for the tested path. No inference or persistent conversation was created.
+- This is an isolated release-runtime smoke test, not installation/upgrade acceptance, split-screen acceptance, long-history WebView measurement, or real-model inference evidence. The installer was not run because a current-user install would modify this Windows account?s app registration/shortcuts. A brief initial launch before environment isolation updated the default WebView window-state/history/cache profile; the 44-byte window-state file remains untouched, no default conversation database was found or modified, and the project-local empty log was removed. CHAT-O/P and v0.8 remain unqualified.
+
+### Windows CI for native acceptance tracker revision (2026-12-12)
+
+- Windows CI run **48933299451** completed successfully for `d043fa6d9bd1a1054d8bcaf1e2f7a50063066369`, including backend/frontend checks, Rust/runtime checks, NSIS installer generation, checksum generation and artifact upload. This was a tracker-only update to the source already verified by run 48931975757. It does not qualify v0.8.
+
+### CHAT-C measured main-pane virtualization and short-history scroll clamp (2026-12-12)
+
+- The main Chat renderer now mounts only a variable-height virtual slice, measures mounted message rows with `ResizeObserver`, and preserves stable-ID bookmark jumps and prepend anchors. Changing from a longer to a shorter history clamps scroll position to valid content. Main web tests passed **82/82**; TypeScript/Vite passed (**482.16 KB JS / 141.97 KB gzip**).
+- Split-pane remains a separate non-virtualized renderer. No mounted-DOM/component test, headed browser measurement, or current-source native WebView memory/scroll acceptance was performed. CHAT-C remains partial.
+
+### CHAT-D cancellation during context preflight (2026-12-12)
+
+- The API now registers request tasks before awaited preflight, rejects a concurrent same-ID preflight, and removes only its own active-task mapping on completion. Cancellation during semantic-context retrieval cancels the preflight before model inference and retains a short-lived cancellation tombstone when no durable running row exists. The new same-loop regression verifies no inference call, context cleanup and active-task cleanup. Focused tests passed **4/4**; request/recovery/cancel selection passed **26/26**.
+- This is backend lifecycle coverage only; no current-source browser/native cancellation interaction was exercised. CHAT-D remains partial.
+
+### CHAT-J/K partial attachment-write cleanup during backup restore (2026-12-12)
+
+- Setup backup restore now registers the newly created attachment target for rollback cleanup before writing encrypted bytes, so a partial disk-write failure cannot leave an orphan file after SQLite rollback. Synthetic failure injection verifies the attachment directory and records table are empty after rollback. Attachment round-trip and failure-cleanup selection passed **3 tests**. No archive schema or encryption format changed.
+- Broader file lifecycle/export UI and packaged-native acceptance remain open; CHAT-J/K remain partial.
+
+### Windows CI for current tracker revision (2026-12-12)
+
+- Windows CI run **48933299451** passed for `d043fa6d9bd1a1054d8bcaf1e2f7a50063066369`, including backend/frontend checks, Rust/runtime checks, NSIS installer generation, checksums and artifact upload. This predates the uncommitted CHAT-C/D/J/K slices above.
+
+### CHAT-C current-source headed browser virtualization acceptance (2026-12-12)
+
+- Using the actual headed web app and only synthetic data in `.local/qa-virtualized-acceptance`, opened a **5,000-message** chat: the initial page showed 50/5,000; loading older messages showed 100/5,000. The virtual DOM mounted **5-9 message rows** at top/middle/latest positions while scrolling; Jump to latest returned to message 4,999.
+- Repeated with a **10,000-message** synthetic chat: initial 50/10,000, older page 100/10,000, **5-9 message rows** across top/middle/latest positions, and latest message 9,999 visible after Jump to latest. Playwright browser console reported **0 errors and 0 warnings**. Sanitized synthetic screenshots: `.local/qa-virtualized-acceptance/evidence/virtualized-5000-jump-latest.png` and `.local/qa-virtualized-acceptance/evidence/virtualized-10000-page.png`. No model inference was used and no performance or memory benchmark is claimed.
+- Playwright browser and the Vite command session were closed. The API health endpoint still responded on loopback port 18281 after its original PID and reload child disappeared from CIM/tasklist; the port reported a listener PID that Windows could not resolve. No attempt was made to terminate an unidentified process. Synthetic database/profile remains under ignored `.local/qa-virtualized-acceptance` for cleanup/review. CHAT-C remains partial: split-pane virtualization, mounted-DOM accessibility/component tests, native current-source scroll acceptance and controlled resource measurements remain.
