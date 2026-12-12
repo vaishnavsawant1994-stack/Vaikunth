@@ -2362,6 +2362,28 @@ def test_local_request_retry_refuses_conversation_revision_conflict(api,monkeypa
     retried=api.post('/api/chat/requests/'+request_id+'/retry')
     assert retried.status_code==409 and 'changed' in retried.json()['detail'].lower()
 
+def test_local_request_retry_rejects_edited_history_even_when_request_user_is_tail(api,monkeypatch):
+    saved=create(api,'Reject retry after prior-message edit',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'old-runtime','llama3.2:latest','local',user_id,'stable retry prompt')
+    appended=api.post(P+f"/chats/{saved['id']}/messages/append",json={
+        'revision':saved['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),
+        'meta':saved['meta'],'messages':[{'id':user_id,'role':'user','content':'stable retry prompt'}],
+    })
+    assert appended.status_code==200,appended.text
+    edited=api.patch(P+f"/chats/{saved['id']}/messages/{saved['messages'][0]['id']}",json={
+        'revision':appended.json()['revision'],'content':'Changed earlier context after inference started.',
+        'idempotency_key':str(uuid.uuid4()),
+    })
+    assert edited.status_code==200,edited.text
+    assert api.get('/api/chat/requests/'+request_id).json()['status']=='interrupted'
+    calls=[]
+    async def unexpected(*args,**kwargs):calls.append(True);return {'message':{'content':'must not run'}}
+    monkeypatch.setattr(main,'ollama_request',unexpected)
+    retried=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert retried.status_code==409 and 'changed' in retried.json()['detail'].lower()
+    assert calls==[]
+
 def test_saved_chat_inference_returns_same_completed_request(api,monkeypatch):
     from backend import ai_setup
     monkeypatch.setattr(chat_workspace,'_COMPLETED_RESPONSE_CACHE',{})

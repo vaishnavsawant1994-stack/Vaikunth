@@ -889,9 +889,9 @@ def prepare_inference_retry(request_id):
         try:request_input=chat_private.unprotect_inference_recovery_input(request_id,row['request_input'])
         except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
         item=conversation(c,row['chat_id'],include_messages=False)
+        if item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after this request. Reload and resolve the revision before retrying.')
         user=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(row['chat_id'],row['user_message_id'])).fetchone()
         if user and (user['role']!='user' or reveal_chat_content(c,item['meta']['folder'],row['user_message_id'],user['content'])!=request_input):raise HTTPException(409,'The stable user message ID points to different content.')
-        if not user and item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after the request. Reload and resolve the revision before retrying.')
         if user:
             tail=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 1',(row['chat_id'],)).fetchone()
             response_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'vaikunth-inference-response:'+request_id))

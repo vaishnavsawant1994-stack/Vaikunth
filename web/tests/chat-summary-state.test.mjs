@@ -34,3 +34,14 @@ test('generated summary defaults do not select blank fields that could clear sav
     title:false,summary:true,tags:true,folder:false,
   });
 });
+
+test('generated suggestions leave populated user title summary and tags opt-in',()=>{
+  assert.deepEqual(defaultSummarySuggestionOptions(
+    {title:'Generated title',summary:'Generated summary',tags:['generated']},
+    {title:'Manual title',summary:'Manual summary',tags:'manual, reviewed'},
+  ),{title:false,summary:false,tags:false,folder:false});
+  assert.deepEqual(defaultSummarySuggestionOptions(
+    {title:'Generated title',summary:'Generated summary',tags:['generated']},
+    {title:'',summary:'',tags:''},
+  ),{title:true,summary:true,tags:true,folder:false});
+});
