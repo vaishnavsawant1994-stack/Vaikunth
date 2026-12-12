@@ -227,15 +227,17 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
         item = cw.conversation(c, run['chat_id'], include_messages=False)
         if item['meta']['mode'] != 'agent' or not item['meta']['local_only']:
             raise HTTPException(403, 'Agent execution requires a local-only Agent chat.')
+        step = c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? AND step_index=?', (run_id, step_index)).fetchone()
+        if not step:
+            raise HTTPException(404, 'Agent step not found.')
+        # Completed approval retries only read the durable result. They must remain
+        # idempotent if the conversation changed after the original commit.
+        if step['status'] == 'completed':
+            return _run(c, run_id)
         if item['meta']['archived'] or item['meta']['deleted']:
             raise HTTPException(409, 'Restore this conversation before approving an agent action.')
         if body.revision != run['revision'] or item['revision'] != run['revision']:
             raise HTTPException(409, 'Conversation changed since this plan. Generate a fresh plan before approving actions.')
-        step = c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? AND step_index=?', (run_id, step_index)).fetchone()
-        if not step:
-            raise HTTPException(404, 'Agent step not found.')
-        if step['status'] == 'completed':
-            return _run(c, run_id)
         if run['status'] not in ('awaiting_approval', 'failed') or step['status'] not in ('awaiting_approval', 'failed'):
             raise HTTPException(409, 'This agent step is no longer awaiting approval.')
         if step['tool'] != 'create_workspace_task':

@@ -143,6 +143,34 @@ def test_approval_retry_after_api_restart_returns_the_committed_task(api, monkey
     restarted.close()
 
 
+def test_completed_approval_retry_after_chat_revision_changes_returns_existing_task(api,monkeypatch):
+    fake_local_planner(monkeypatch,[{
+        'summary':'A committed local task after a later chat edit.',
+        'tasks':[{'title':'Review retry after edit','description':'Confirm the existing local task after the chat advances.'}],
+    }])
+    chat=saved(api)
+    run=plan(api,chat).json()
+    endpoint=P+f"/agent-runs/{run['run_id']}/steps/0/approve"
+    approved=api.post(endpoint,json={'revision':chat['revision']})
+    assert approved.status_code==200,approved.text
+    task_id=approved.json()['steps'][0]['result']['task']['id']
+
+    changed=api.post(P+'/chats/'+chat['id']+'/messages/append',json={
+        'revision':chat['revision'],'expected_count':2,
+        'messages':[{'role':'user','content':'Add a later local acceptance note.'}],
+        'idempotency_key':str(uuid.uuid4()),'meta':chat['meta'],
+    })
+    assert changed.status_code==200,changed.text
+    assert changed.json()['revision']!=chat['revision']
+
+    retried=api.post(endpoint,json={'revision':chat['revision']})
+    assert retried.status_code==200,retried.text
+    assert retried.json()['steps'][0]['result']['task']['id']==task_id
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==1
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created' AND record_id=?",(task_id,)).fetchone()[0]==1
+
+
 def test_interrupted_approval_transaction_leaves_no_orphan_and_can_retry(api, monkeypatch):
     fake_local_planner(monkeypatch, [{
         'summary': 'One local task for interruption recovery.',
