@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSplitPanePreferences,splitPaneHasUnsavedChanges,writeSplitPanePreferences} from '../src/split-pane-state.ts';
+import {readSplitPanePreferences,shouldClearSplitPaneDraft,splitPaneHasUnsavedChanges,writeSplitPanePreferences} from '../src/split-pane-state.ts';
 import {isSplitHistoryRevisionCurrent,SplitHistoryGate} from '../src/split-history.ts';
 
 test('split-pane model and context preferences persist independently per conversation',()=>{
@@ -44,4 +44,9 @@ test('clean split pane does not require a destructive-transition confirmation',(
   assert.equal(splitPaneHasUnsavedChanges(0,'  \n  '),false);
   assert.equal(splitPaneHasUnsavedChanges(1,''),true);
   assert.equal(splitPaneHasUnsavedChanges(0,'unsent draft'),true);
+});
+
+test('split-pane draft is cleared when its conversation identity changes',()=>{
+  assert.equal(shouldClearSplitPaneDraft('chat-a','chat-a'),false);
+  assert.equal(shouldClearSplitPaneDraft('chat-a','chat-b'),true);
 });
