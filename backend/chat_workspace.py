@@ -1820,6 +1820,7 @@ def purge(ident:str,request:Request,confirm:bool=False):
 
 _CONTEXT_QUERY_STOPWORDS=frozenset('a an and are as at be been but by can could did do does for from had has have how i if in into is it its may me might my of on or our please should so than that the their them then there these they this those through to too was we were what when where which who will with would you your'.split())
 MAX_CONTEXT_EMBEDDING_DIMENSIONS=8192
+MIN_SEMANTIC_CONTEXT_SIMILARITY=0.62
 
 def context_query_terms(query:str,limit:int=12):
     """Select a bounded, de-duplicated sample of informative terms across the query."""
@@ -1989,7 +1990,7 @@ async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
         ranked.sort(key=lambda item:(-item[0],item[1]['chat_id'],item[1]['id']))
         selected=[];seen_chats=set()
         for score,candidate in ranked:
-            if score<0.35:break
+            if score<MIN_SEMANTIC_CONTEXT_SIMILARITY:break
             if candidate['chat_id'] in seen_chats:continue
             seen_chats.add(candidate['chat_id'])
             selected.append({'id':candidate['id'],'title':f"{candidate['title']} · Message {candidate['ordinal']+1}",

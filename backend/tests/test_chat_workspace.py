@@ -1698,6 +1698,24 @@ def test_semantic_context_uses_overflow_safe_cosine_for_finite_embeddings(api,mo
     assert result['retrieval']=='lexical'
     assert result['references']==[lexical]
 
+def test_semantic_context_excludes_low_relevance_same_scope_false_positive(api,monkeypatch):
+    lexical=[
+        {'id':'related-chat:message-1','title':'Lexical candidate','content':'Authorized but weak lexical match.','kind':'related_conversation'},
+    ]
+    scope={'scoped':True,'references':lexical,'retrieval':'lexical'}
+    monkeypatch.setattr(chat_workspace,'related_context_candidates',lambda *args,**kwargs:[
+        {'id':'relevant-chat:message-1','chat_id':'relevant-chat','title':'Relevant source','ordinal':0,'role':'assistant','content':'Approved finish for the room.'},
+        {'id':'false-positive-chat:message-1','chat_id':'false-positive-chat','title':'Unrelated same-folder result','ordinal':0,'role':'user','content':'Unrelated indexed-search target.'},
+    ])
+    relevant_score=0.744
+    weak_score=0.559
+    async def scored_embeddings(*args,**kwargs):
+        return {'embeddings':[[1.0,0.0],[relevant_score,(1-relevant_score**2)**0.5],[weak_score,(1-weak_score**2)**0.5]]}
+    result=asyncio.run(chat_workspace.semantic_context(scope,'current-chat','','room finish',scored_embeddings))
+    assert result['retrieval']=='semantic'
+    related=[item for item in result['references'] if item['kind']=='related_conversation']
+    assert [item['id'] for item in related]==['relevant-chat:message-1']
+
 def test_semantic_candidates_decrypt_only_unlocked_private_chat_content(api):
     from backend.chat_workspace import related_context_candidates
     created=api.post(P+'/folders',json={'name':'Synthetic protected retrieval scope'})
