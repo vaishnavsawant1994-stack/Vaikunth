@@ -240,6 +240,21 @@ def test_empty_folder_tree_can_be_exported_and_restored(api):
     encrypted_preview=api.post(P+'/import/encrypted/preview',json={'envelope':encrypted.json()['envelope'],'password':password})
     assert encrypted_preview.status_code==200 and encrypted_preview.json()['chat_count']==0
 
+def test_empty_folder_pdf_fallback_preserves_unsupported_unicode_as_codepoints(api,monkeypatch):
+    root=folder(api,'Synthetic \u8cc7\u6599 PDF root')
+    child=folder(api,'Synthetic \U0001f30c PDF child',root['id'])
+    original_is_file=Path.is_file
+    def without_export_fonts(path):
+        if path.name.casefold() in {'nirmala.ttc','arial.ttf','dejavusans.ttf'}:return False
+        return original_is_file(path)
+    monkeypatch.setattr(Path,'is_file',without_export_fonts)
+
+    exported=api.post(P+'/export/scope',json={'scope':'folder','scope_id':root['id'],'format':'pdf'})
+    assert exported.status_code==200,exported.text
+    from pypdf import PdfReader
+    text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(exported.content)).pages)
+    assert r'Synthetic \u8CC7\u6599 PDF root / Synthetic \U0001F30C PDF child' in text
+
 def test_protected_empty_folder_encrypted_archive_v4_remains_importable(api):
     protected=folder(api,'Synthetic protected empty archive folder')
     assert api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic protected empty folder key'}).status_code==200

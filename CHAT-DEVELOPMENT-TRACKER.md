@@ -1,3 +1,9 @@
+### 2026-12-12 CHAT-K empty-folder PDF Unicode fallback
+
+- Empty-folder PDF export previously relied on exception-based fallback when no Unicode font was available. ReportLab can substitute square glyphs without raising, silently losing unsupported folder-name characters. The Helvetica fallback now detects characters outside CP1252 and writes their explicit `\uXXXX`/`\UXXXXXXXX` codepoint notation into the PDF; output remains decodable instead of replacing names with question marks or glyph boxes.
+- Synthetic test forces export fonts unavailable and checks Chinese and emoji folder names survive as explicit codepoint notation in extracted PDF text. Focused PDF/export verification: `.venv\Scripts\python.exe -m pytest backend/tests/test_chat_workspace.py -k "pdf_chat_export_preserves_unicode_and_escapes_markup or empty_folder_pdf_fallback_preserves_unsupported_unicode_as_codepoints or empty_folder_tree_can_be_exported_and_restored or pdf_chat_export" -q` passed **3 tests**; `git diff --check` passed.
+- This is backend PDF source/test evidence only; visual rendering in browser/native PDF viewers, packaged-native download acceptance and CHAT-K qualification remain open. v0.8 remains unqualified.
+
 ### 2026-12-12 CHAT-D request-ID append collision guard
 
 - The message append endpoint previously erased retained inference recovery input whenever an append idempotency key matched a request ID, without checking that the appended content belonged to that completed inference. A colliding unrelated append could therefore destroy retry/recovery input. Recovery also treated any matching append-idempotency row as proof the inference exchange was already saved. The append path now clears recovery input only when the exact authorized user prompt and assistant reply (including parent, provider, and model attribution) were appended. The existence-only recovery shortcut was removed; ordinary revision and stable-message checks handle unrelated appends.
@@ -1143,3 +1149,14 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Current frontend source passed `npm --prefix web test`: **80/80 tests**. `npm --prefix web run build` passed TypeScript and Vite (**477.76 KB JS / 140.43 KB gzip**). This includes bookmark routing, search offset reset, managed-file deletion disclosure, offscreen-render containment and virtual-window geometry helper coverage. `git diff --check` passed.
 - The geometry helper and content-visibility optimization are not connected to the React message renderers; no runtime browser/native scroll, accessibility or memory acceptance was performed. CHAT-C/E/G/J and v0.8 remain partial/unqualified.
+
+### CHAT-F protect unversioned manual summaries during restore (2026-12-12)
+
+- Before restoring a generated summary version, Summary History now asks for confirmation when the current summary is nonempty and does not match any saved generated summary. This prevents a restore click from silently replacing user-authored summary text; restoring a summary already represented in generated history remains one-step.
+- Added regression coverage for manual-text warning, known generated versions, empty current summary, and identical target. `node --test web/tests/chat-summary-state.test.mjs` passed **6/6**. `npm --prefix web run build` passed TypeScript and Vite (**478.03 KB JS / 140.52 KB gzip**); `git diff --check` passed.
+- No interactive browser/native confirm flow was exercised, and summary-history APIs still version generated summaries only. CHAT-F and v0.8 remain partial/unqualified.
+
+
+### 2026-12-12 Integrated frontend regression after CHAT-F/K updates
+
+- Current web source passed **81/81 frontend tests**; TypeScript/Vite build passed (**478.03 KB JS / 140.52 KB gzip**). The run covers search-page reset, summary-restore safeguards, bookmark navigation, file-deletion messaging, and virtual-window geometry. CHAT-K PDF Unicode behavior passed its focused backend export tests; full workflow CI for the newer source is pending. No interactive browser/native summary, search, or PDF-viewer flow was performed; these phases remain partial.

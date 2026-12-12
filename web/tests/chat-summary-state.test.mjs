@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultSummarySuggestionOptions,isCurrentSummaryRequest} from '../src/chat-summary-state.ts';
+import {defaultSummarySuggestionOptions,isCurrentSummaryRequest,shouldConfirmSummaryRestore} from '../src/chat-summary-state.ts';
 
 test('a summary result belongs only to the selected conversation and generation',()=>{
   const request={chatId:'chat-a',generation:3};
@@ -44,4 +44,11 @@ test('generated suggestions leave populated user title summary and tags opt-in',
     {title:'Generated title',summary:'Generated summary',tags:['generated']},
     {title:'',summary:'',tags:''},
   ),{title:true,summary:true,tags:true,folder:false});
+});
+
+test('restoring generated history warns before replacing an unversioned user summary',()=>{
+  assert.equal(shouldConfirmSummaryRestore('Manual notes','Earlier generated summary',['Earlier generated summary']),true);
+  assert.equal(shouldConfirmSummaryRestore('Earlier generated summary','Another generated summary',['Earlier generated summary','Another generated summary']),false);
+  assert.equal(shouldConfirmSummaryRestore('','Earlier generated summary',['Earlier generated summary']),false);
+  assert.equal(shouldConfirmSummaryRestore('Manual notes','Manual notes',['Manual notes']),false);
 });

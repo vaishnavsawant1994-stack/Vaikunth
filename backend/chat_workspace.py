@@ -2539,13 +2539,25 @@ def export_chat_scope_data(p:ScopeExport,request:Request,*,allow_private=False):
             story=[Paragraph(html.escape(root_name),styles['Title']),Spacer(1,12),Paragraph('Empty Vaikunth folder tree export',styles['Heading2'])]
             story.extend(Paragraph(html.escape(path),styles['BodyText']) for path in paths)
             output=io.BytesIO()
-            try:SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
-            except (UnicodeEncodeError,ValueError):
-                output.seek(0);output.truncate(0)
-                def fallback(value):return html.escape(value.encode('cp1252','replace').decode('cp1252'))
-                story=[Paragraph(fallback(root_name),styles['Title']),Spacer(1,12),Paragraph('Empty Vaikunth folder tree export',styles['Heading2'])]
-                story.extend(Paragraph(fallback(path),styles['BodyText']) for path in paths)
+            def fallback(value):
+                escaped=[]
+                for char in value:
+                    try:char.encode('cp1252');escaped.append(char)
+                    except UnicodeEncodeError:
+                        codepoint=ord(char);escaped.append(f'\\u{codepoint:04X}' if codepoint<=0xFFFF else f'\\U{codepoint:08X}')
+                return html.escape(''.join(escaped))
+            def fallback_story():
+                return [Paragraph(fallback(root_name),styles['Title']),Spacer(1,12),Paragraph('Empty Vaikunth folder tree export',styles['Heading2']),*(Paragraph(fallback(path),styles['BodyText']) for path in paths)]
+            unsupported=any(not char.encode('cp1252','ignore') for value in [root_name,*paths] for char in value)
+            if font=='Helvetica' and unsupported:
+                story=fallback_story()
                 SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
+            else:
+                try:SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
+                except (UnicodeEncodeError,ValueError):
+                    output.seek(0);output.truncate(0)
+                    story=fallback_story()
+                    SimpleDocTemplate(output,pagesize=letter,title='Vaikunth folder tree export',author='Vaikunth').build(story)
             raw=output.getvalue();media='application/pdf';ext='pdf'
         else:
             value=('# ' if p.format=='md' else '')+root_name+'\n\n'+('## Folder tree\n\n' if p.format=='md' else 'Folder tree:\n')+'\n'.join(('- ' if p.format=='md' else '  ') + path for path in paths)

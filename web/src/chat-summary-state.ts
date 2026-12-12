@@ -16,3 +16,10 @@ export function defaultSummarySuggestionOptions(analysis:{title?:unknown;summary
 export function isCurrentSummaryRequest(token:SummaryRequestToken,activeChatId:string|undefined,currentGeneration:number):boolean{
   return !!token.chatId&&token.chatId===activeChatId&&token.generation===currentGeneration;
 }
+
+/** Warn before restoring over nonempty summary text with no saved history entry. */
+export function shouldConfirmSummaryRestore(currentSummary:string,targetSummary:string,versionSummaries:readonly string[]):boolean{
+  const current=currentSummary.trim();
+  const target=targetSummary.trim();
+  return !!current&&current!==target&&!versionSummaries.some(summary=>summary.trim()===current);
+}
