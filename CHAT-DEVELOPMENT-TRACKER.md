@@ -1178,3 +1178,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 ### 2026-12-12 Windows CI verification of recent main commits
 
 - GitHub Windows workflows **48928287798** (`8bb894e`), **48928910929** (`7295676`), **48929367881** (`c6913c3`), **48930145740** (`90e19cc`) and **48930592825** (`b0a5d2e`) all completed successfully, including installer/artifact steps. This verifies those exact commits; it does not qualify v0.8 or cover uncommitted work.
+
+### 2026-12-12 Windows CI and isolated native-build follow-up
+
+- Windows CI run **48931975757** completed successfully for `bb9e79c`, including backend/frontend checks, Rust/runtime checks, installer build, checksums, and artifact upload. This verifies the pushed source commit; v0.8 remains unqualified.
+- A local `scripts/build-desktop.ps1` attempt built the Vite frontend and PyInstaller backend, but Tauri packaging stopped with Windows `os error 32` (?The process cannot access the file because it is being used by another process?). Existing Vaikunth QA/runtime instances are still running against the shared `web/src-tauri/target/release`; none were terminated. A custom isolated Cargo target build and current-source packaged native acceptance remain outstanding.
+- Current status: CHAT-C through CHAT-O remain partial, CHAT-P pending. No release qualification claim is made.
