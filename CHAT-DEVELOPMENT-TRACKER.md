@@ -1,3 +1,9 @@
+# 2026-12-13 CHAT-E split restore eligibility guards
+
+- Extracted split-pane restore eligibility into a pure helper used by the startup restore path. Archived/deleted conversations are rejected; protected folders and protected ancestors restore only while unlocked. Added focused unit cases for locked/unlocked protection and stale conversation status.
+- Verification: frontend tests **106/106**; TypeScript and Vite production build passed (**492.93 KB JS / 144.96 KB gzip**). Focused backend request lifecycle suite passed **7/7** using `.venv` (idempotency, interruption, autosave retention, explicit retry, no automatic replay and cancellation).
+- The packaged retry interaction remains unverified: native UI helper `sky.list_apps()` failed with trusted-module resolution after its documented recovery sequence. This source slice improves automated restore coverage but does not close the native acceptance gate. CHAT-E remains partial; CHAT-P/v0.8 remain unqualified.
+
 # 2026-12-12 CHAT-E packaged Windows split, restore and routing acceptance
 
 - Follow-up packaged acceptance, using only the isolated QA installer/profile and loopback synthetic model: cancelling an active request persisted `cancelled` with no assistant output; cancelling a queued Beta request displayed `Queued request cancelled.` and the prompt never reached the model; closing Beta during an active request cancelled it, switched focus to Alpha, and reopening Beta showed no canceled prompt. The SQLite integrity check remained `ok`.

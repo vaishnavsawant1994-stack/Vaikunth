@@ -3,6 +3,17 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type PersistedSplitLayout={primaryChatId:string;splitChatId:string;ratio:number};
 
+export type SplitRestoreChatState={archived:boolean;deleted:boolean};
+export type SplitRestoreProtectionState={key_protection_configured?:boolean;protected?:boolean;protected_by_ancestor?:boolean;unlocked?:boolean};
+
+/** Refuse stale/archived conversations and protected panes unless their key is unlocked. */
+export function canRestoreSplitConversation(chat:SplitRestoreChatState,protection?:SplitRestoreProtectionState):boolean{
+ if(chat.archived||chat.deleted)return false;
+ if(!protection)return true;
+ const protectedFolder=!!(protection.key_protection_configured||protection.protected||protection.protected_by_ancestor);
+ return !protectedFolder||protection.unlocked===true;
+}
+
 export function shouldRestoreSplitLayout(layout:PersistedSplitLayout|null,primaryChatId:string,primaryTemporary:boolean,restoreEnabled:boolean):boolean{
  return restoreEnabled&&!primaryTemporary&&!!layout&&!!primaryChatId&&layout.primaryChatId===primaryChatId&&layout.splitChatId!==primaryChatId;
 }

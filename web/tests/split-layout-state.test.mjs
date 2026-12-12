@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clearSplitLayout,readSplitLayout,shouldRestoreSplitLayout,writeSplitLayout} from '../src/split-layout-state.ts';
+import {canRestoreSplitConversation,clearSplitLayout,readSplitLayout,shouldRestoreSplitLayout,writeSplitLayout} from '../src/split-layout-state.ts';
 
 function memoryStorage(){const values=new Map();return{values,getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};}
 
@@ -21,6 +21,18 @@ test('split restoration rejects duplicate, malformed, temporary-like, and corrup
  storage.setItem('vaikunth.chat.split.v1',JSON.stringify({version:1,primaryChatId:id,splitChatId:id,ratio:50}));
  assert.equal(readSplitLayout(storage),null);
  storage.setItem('vaikunth.chat.split.v1','{');assert.equal(readSplitLayout(storage),null);
+});
+
+test('split restoration excludes archived/deleted chats and locked protected folders',()=>{
+ const active={archived:false,deleted:false};
+ assert.equal(canRestoreSplitConversation(active),true);
+ assert.equal(canRestoreSplitConversation({...active,archived:true}),false);
+ assert.equal(canRestoreSplitConversation({...active,deleted:true}),false);
+ assert.equal(canRestoreSplitConversation(active,{key_protection_configured:true,unlocked:false}),false);
+ assert.equal(canRestoreSplitConversation(active,{protected:true,unlocked:true}),true);
+ assert.equal(canRestoreSplitConversation(active,{protected_by_ancestor:true,unlocked:false}),false);
+ assert.equal(canRestoreSplitConversation(active,{protected_by_ancestor:true,unlocked:true}),true);
+ assert.equal(canRestoreSplitConversation(active,{key_protection_configured:false,protected:false,protected_by_ancestor:false,unlocked:false}),true);
 });
 
 test('storage denial is non-fatal to split-pane use',()=>{

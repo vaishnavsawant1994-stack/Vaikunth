@@ -33,7 +33,7 @@ import {stopMediaSessions} from './media-session';
 import {createDesktopWebSocket} from './desktop-websocket';
 import {visionSessionScopeKey} from './vision-session-scope';
 import type {ContextCitation} from './chat-context';
-import {clearSplitLayout,readSplitLayout,shouldRestoreSplitLayout,writeSplitLayout} from './split-layout-state';
+import {canRestoreSplitConversation,clearSplitLayout,readSplitLayout,shouldRestoreSplitLayout,writeSplitLayout,type SplitRestoreProtectionState} from './split-layout-state';
 
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
 
@@ -389,9 +389,11 @@ function App() {
       if(savedSplit&&shouldRestoreSplitLayout(savedSplit,chosen.chat?.id||'',chosen.temporary,restoreTabs)){
         try{
           const split=await chatApi<ChatDocument>('/chats/'+encodeURIComponent(savedSplit.splitChatId)+'?include_messages=false');
-          if(split.meta.archived||split.meta.deleted)throw Error('Split conversation is not eligible for restoration.');
+          if(!canRestoreSplitConversation(split.meta))throw Error('Split conversation is archived or deleted.');
           const folderId=split.meta.folder;
-          if(folderId){const status=await chatApi<{key_protection_configured:boolean;protected?:boolean;protected_by_ancestor?:boolean;unlocked:boolean}>('/folders/'+encodeURIComponent(folderId)+'/key-protection');if((status.key_protection_configured||status.protected||status.protected_by_ancestor)&&!status.unlocked)throw Error('Protected split conversation is locked.');}
+          let protection:SplitRestoreProtectionState|undefined;
+          if(folderId)protection=await chatApi<SplitRestoreProtectionState>('/folders/'+encodeURIComponent(folderId)+'/key-protection');
+          if(!canRestoreSplitConversation(split.meta,protection))throw Error('Split conversation is archived, deleted, or protected while locked.');
           if(!cancelled){setSplitRatio(savedSplit.ratio);setSplitChatId(split.id);}
         }catch{clearSplitLayout(localStorage);}
       }else clearSplitLayout(localStorage);
