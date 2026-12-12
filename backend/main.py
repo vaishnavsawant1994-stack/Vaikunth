@@ -493,14 +493,17 @@ async def chat(request: ChatRequest, http_request: Request):
             end_request('cancelled',error='Request cancelled by user.');raise
         except Exception as exc:
             end_request('failed',error=type(exc).__name__);raise
+    ollama_is_loopback=urlsplit(OLLAMA_URL).hostname in ("localhost","127.0.0.1","::1")
+    if (request.local_only or (scope and scope["local_only"])) and not ollama_is_loopback:
+        raise HTTPException(403,"This conversation requires local AI.")
+    if request.use_local_context and not ollama_is_loopback:
+        raise HTTPException(403,"Stored context requires loopback Ollama.")
     if request.use_local_context and scope and scope.get('scoped'):
         scope=await chat_workspace.semantic_context(scope,request.workspace_chat_id,request.workspace_folder_id,request.messages[-1].content,ollama_request)
-    if (request.local_only or (scope and scope["local_only"])) and urlsplit(OLLAMA_URL).hostname not in ("localhost","127.0.0.1","::1"):raise HTTPException(403,"This conversation requires loopback Ollama.")
     system=SYSTEM
     sources=[]
     context_citations=[]
     if request.use_local_context:
-        if urlsplit(OLLAMA_URL).hostname not in ("localhost","127.0.0.1","::1"):raise HTTPException(403,"Stored context requires loopback Ollama.")
         if scope and scope["scoped"]:
             context=json.dumps([{k:v for k,v in r.items() if k!="id"} for r in scope["references"]],ensure_ascii=False);sources=[r["id"] for r in scope["references"]]
             context_citations=[{"id":r["id"],"title":r["title"],"kind":r["kind"]} for r in scope["references"]]

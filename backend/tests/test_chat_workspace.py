@@ -1414,6 +1414,31 @@ def test_cross_chat_context_is_opt_in_bounded_and_scope_isolated(api,monkeypatch
     assert fallback.status_code==200 and fallback.json()['context_retrieval']=='lexical_fallback'
     assert calls==['/api/embed','/api/chat','/api/embed','/api/chat']
 
+def test_local_context_rejects_non_loopback_before_semantic_embedding(api,monkeypatch):
+    from backend.ai_setup import Selection
+    scope=folder(api,'Non-loopback semantic retrieval')
+    current=create(api,'Current local context chat',{'folder':scope['id']})
+    related=api.post(P+'/chats',json={'title':'Scoped synthetic retrieval source','meta':{'folder':scope['id']},'messages':[
+        {'role':'user','content':'SYNTHETIC_PRIVATE_SCOPE_MARKER quartz basalt decision.'},
+    ]})
+    assert related.status_code==201,related.text
+    preferences=api.get('/api/setup/preferences').json();preferences['context_enabled']=True
+    assert api.put('/api/setup/preferences',json=preferences).status_code==200
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    monkeypatch.setattr(main,'OLLAMA_URL','https://non-loopback-embedding.invalid')
+    calls=[]
+    async def fake_ollama(method,path,**kwargs):
+        calls.append((path,kwargs.get('json',{})))
+        return {'embeddings':[[1.0,0.0],[1.0,0.0]]}
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+
+    response=api.post('/api/chat',json={'messages':[{'role':'user','content':'quartz basalt decision'}],
+        'use_local_context':True,'workspace_chat_id':current['id'],'local_only':True,'request_id':str(uuid.uuid4())})
+
+    assert response.status_code==403
+    assert response.json()['detail']=='This conversation requires local AI.'
+    assert calls==[]
+
 def test_semantic_candidates_include_older_lexical_matches_before_recent_tail(api):
     from backend.chat_workspace import related_context_candidates
     scope=folder(api,'Historical recall')
