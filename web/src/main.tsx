@@ -503,7 +503,7 @@ function App() {
   function openConversationBeside(chatId:string){
     if(!canOpenSplitConversation(activeChat?.id||'',chatId,navigationBlocked)||saveInFlight.current)return;
     if(splitChatId&&splitChatId!==chatId&&splitUnsavedState.current&&!window.confirm('Replace the conversation in the split pane? Unsaved messages or drafts in that pane may be lost.'))return;
-    setPage('chat');setChatPanel(true);setSidebarOpen(false);setSplitFocus(false);setSplitChatId(chatId);settingsDialog.current?.close();
+    setPage('chat');setChatPanel(true);setSidebarOpen(false);setSplitFocus(false);setSplitChatId(chatId);settingsDialog.current?.close();requestAnimationFrame(()=>input.current?.focus());
   }
   function captureHistoryAnchor(preferredIndex?:number){const box=scrollBox.current;if(!box)return;const preferred=preferredIndex===undefined?null:messages[preferredIndex],preferredNode=preferred?.id?box.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(preferred.id)}"]`):null;const bounds=box.getBoundingClientRect();const node=preferredNode||[...box.querySelectorAll<HTMLElement>('[data-message-id]')].find(item=>{const rect=item.getBoundingClientRect();return rect.bottom>bounds.top&&rect.top<bounds.bottom;});const id=node?.dataset.messageId;if(id)preserveAnchor.current={id,top:node!.getBoundingClientRect().top};}
   async function loadOlder(){
