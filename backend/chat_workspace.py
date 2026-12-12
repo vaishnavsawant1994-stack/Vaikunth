@@ -1569,9 +1569,12 @@ def folder_key_protection_status(ident:str,request:Request):
     with store() as c:
         folder(c,ident)
         row=c.execute('SELECT envelope FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone()
-        if not row:return {'folder_id':ident,'key_protection_configured':False,'unlocked':False,'message_body_encryption':'not_enabled','metadata_encryption':'not_enabled','attachments_encrypted':False,'attachments_encryption':'No private-folder key is configured.'}
+        protected_id=protected_folder_ancestor(c,ident)
+        if not row and not protected_id:return {'folder_id':ident,'key_protection_configured':False,'protected':False,'protected_by_ancestor':False,'unlocked':False,'message_body_encryption':'not_enabled','metadata_encryption':'not_enabled','attachments_encrypted':False,'attachments_encryption':'No private-folder key is configured.'}
+        if not row:
+            return {'folder_id':ident,'key_protection_configured':False,'protected':True,'protected_by_ancestor':True,'protection_folder_id':protected_id,'methods':[],'unlocked':chat_private.cached_unlocked_key(protected_id) is not None,'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'AES-256-GCM inherited from the protected ancestor; routing links remain plaintext','attachments_encrypted':True,'attachments_encryption':PRIVATE_ATTACHMENT_SCOPE}
         envelope=json.loads(row['envelope'])
-        return {'folder_id':ident,'key_protection_configured':True,'methods':sorted(envelope.get('wrappers',{})),'unlocked':chat_private.cached_unlocked_key(ident) is not None,'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'AES-256-GCM for folder labels/instructions, conversation title/tags and per-chat settings; routing links remain plaintext','attachments_encrypted':True,'attachments_encryption':PRIVATE_ATTACHMENT_SCOPE}
+        return {'folder_id':ident,'key_protection_configured':True,'protected':True,'protected_by_ancestor':False,'protection_folder_id':ident,'methods':sorted(envelope.get('wrappers',{})),'unlocked':chat_private.cached_unlocked_key(ident) is not None,'message_body_encryption':'AES-256-GCM on new/updated canonical messages','metadata_encryption':'AES-256-GCM for folder labels/instructions, conversation title/tags and per-chat settings; routing links remain plaintext','attachments_encrypted':True,'attachments_encryption':PRIVATE_ATTACHMENT_SCOPE}
 
 @router.post('/chats',status_code=201)
 def create_chat(p:Save,request:Request):

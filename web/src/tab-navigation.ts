@@ -16,3 +16,8 @@ export function workspaceTabAfterClose(closedIndex:number,remainingCount:number)
  if(!Number.isInteger(closedIndex)||closedIndex<0||!Number.isInteger(remainingCount)||remainingCount<1)return -1;
  return Math.min(Math.max(0,closedIndex-1),remainingCount-1);
 }
+
+export function workspaceTabFocusIndex(selectedIndex:number,remainingCount:number):number{
+ if(!Number.isInteger(selectedIndex)||!Number.isInteger(remainingCount)||remainingCount<1||selectedIndex<0||selectedIndex>=remainingCount)return -1;
+ return selectedIndex;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workspaceTabAfterClose,workspaceTabIndex,workspaceTabTabIndex} from '../src/tab-navigation.ts';
+import {workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from '../src/tab-navigation.ts';
 
 test('only the selected conversation tab participates in sequential keyboard navigation',()=>{
   assert.equal(workspaceTabTabIndex(true),0);
@@ -28,4 +28,12 @@ test('closing a tab selects the previous neighbor, or the first remaining tab',(
   assert.equal(workspaceTabAfterClose(3,4),2);
   assert.equal(workspaceTabAfterClose(2,0),-1);
   assert.equal(workspaceTabAfterClose(-1,2),-1);
+});
+
+test('closing a tab returns keyboard focus to the selected remaining tab',()=>{
+  assert.equal(workspaceTabFocusIndex(workspaceTabAfterClose(0,2),2),0);
+  assert.equal(workspaceTabFocusIndex(workspaceTabAfterClose(2,3),3),1);
+  assert.equal(workspaceTabFocusIndex(2,3),2,'closing an inactive tab preserves focus on the selected tab');
+  assert.equal(workspaceTabFocusIndex(0,0),-1);
+  assert.equal(workspaceTabFocusIndex(3,3),-1);
 });

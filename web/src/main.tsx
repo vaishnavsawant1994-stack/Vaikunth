@@ -19,7 +19,7 @@ import {withInferenceSlot} from './inference-queue';
 import {canOpenSplitConversation,hasConversationChanges,isFolderInSubtree} from './chat-state';
 import {loadFolderScopedDraft as loadDraftContent} from './chat-recovery';
 import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
-import {workspaceTabAfterClose,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
+import {workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
 import {contextCitations,relatedMessageTarget} from './chat-context';
 import {shouldCreateInactiveOriginChat,unsavedChatAutosavePayload} from './chat-autosave';
 import {comparisonResultDisclosure} from './comparison-state';
@@ -197,7 +197,11 @@ function App() {
     else if(!item.temporary&&(item.messages.length&&!item.chat||item.chat&&JSON.stringify(item.messages)!==JSON.stringify(item.chat.messages)||item.draft.trim())&&!window.confirm('Close this tab with unsaved changes? Its recoverable composer draft may remain saved.'))return;
     cancelQueuedInference(id);cancelInferenceForTab(id);
     const closed=tabsRef.current.find(t=>t.id===id);const next=tabsRef.current.filter(t=>t.id!==id);if(!next.length)next.push(emptyWorkspaceTab(crypto.randomUUID()));replaceTabs(next);if(closed&&!closed.temporary)setClosedTabs(prev=>[closed,...prev].slice(0,5));
-    if(id===activeTabId)switchTab(next[workspaceTabAfterClose(closeIndex,next.length)]?.id||next[0].id);
+    let focusIndex=-1;
+    if(id===activeTabId){focusIndex=workspaceTabAfterClose(closeIndex,next.length);switchTab(next[focusIndex]?.id||next[0].id);}
+    else focusIndex=next.findIndex(tab=>tab.id===activeTabId);
+    focusIndex=workspaceTabFocusIndex(focusIndex,next.length);
+    if(focusIndex>=0)requestAnimationFrame(()=>document.querySelectorAll<HTMLButtonElement>('[data-workspace-tab]')[focusIndex]?.focus());
   }
   function closeOtherTabs(){saveCurrentTab();const kept=tabsRef.current.find(t=>t.id===activeTabId);if(!kept)return;const others=tabsRef.current.filter(t=>t.id!==activeTabId);const dirty=others.some(t=>!t.temporary&&(t.messages.length&&!t.chat||t.chat&&JSON.stringify(t.messages)!==JSON.stringify(t.chat.messages)||t.draft.trim()));if(dirty&&!window.confirm('Close other tabs with unsaved changes? Recoverable composer drafts may remain saved.'))return;for(const tab of others){cancelQueuedInference(tab.id);cancelInferenceForTab(tab.id);}const closed=tabsRef.current.filter(t=>t.id!==activeTabId);setClosedTabs(prev=>[...closed.filter(t=>!t.temporary),...prev].slice(0,5));replaceTabs([kept]);}
   async function lockPrivateFolder(folderId:string):Promise<boolean>{

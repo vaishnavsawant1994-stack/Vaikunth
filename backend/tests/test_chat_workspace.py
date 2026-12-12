@@ -170,6 +170,29 @@ def test_protected_folder_supports_encrypted_nested_labels_and_blocks_empty_scop
         stored=c.execute('SELECT content FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT 1',(private_chat['id'],)).fetchone()['content']
         assert 'hello there' not in stored
 
+def test_inherited_private_folder_status_tracks_ancestor_lock(api):
+    root=folder(api,'Synthetic inherited protection status root')
+    phrase='synthetic inherited protection status passphrase'
+    assert api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':phrase}).status_code==200
+    child=folder(api,'Synthetic inherited protection status child',root['id'])
+
+    status=api.get(P+f"/folders/{child['id']}/key-protection")
+    assert status.status_code==200,status.text
+    assert status.json()['key_protection_configured'] is False
+    assert status.json()['protected'] is True and status.json()['protected_by_ancestor'] is True
+    assert status.json()['protection_folder_id']==root['id']
+    assert status.json()['unlocked'] is True and status.json()['attachments_encrypted'] is True
+
+    assert api.post(P+f"/folders/{root['id']}/lock").status_code==200
+    locked=api.get(P+f"/folders/{child['id']}/key-protection")
+    assert locked.status_code==200,locked.text
+    assert locked.json()['protected'] is True and locked.json()['protected_by_ancestor'] is True
+    assert locked.json()['unlocked'] is False and locked.json()['attachments_encrypted'] is True
+
+    assert api.post(P+f"/folders/{root['id']}/unlock",json={'method':'passphrase','passphrase':phrase}).status_code==200
+    reopened=api.get(P+f"/folders/{child['id']}/key-protection")
+    assert reopened.json()['unlocked'] is True
+
 def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(api):
     root=folder(api,'Export root');child=folder(api,'Nested export',root['id']);other=folder(api,'Outside export')
     create(api,'Root chat',{'folder':root['id']});create(api,'Nested chat',{'folder':child['id']});create(api,'Outside chat',{'folder':other['id']})

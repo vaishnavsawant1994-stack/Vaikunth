@@ -1,3 +1,11 @@
+### 2026-12-12 CHAT-E/G/M workspace and privacy corrections
+
+- CHAT-E now returns keyboard focus to the selected remaining conversation tab after closing a tab. Closing an inactive tab preserves focus on the active tab. Added coverage for selected neighbor and bounds; the focused frontend navigation suite passed 5/5. Browser-level keyboard interaction remains unverified.
+- CHAT-G search results are keyed to the active query, filters, page, view and refresh generation. Old hits disappear immediately when scope changes, rather than remaining clickable during the debounce/request interval. Locking a private folder also clears scoped results. Focused search-state regression passed 1/1.
+- CHAT-M protection status now distinguishes a folder with its own key from a child protected by an ancestor. Child status reports the effective protection owner and whether the inherited key is currently unlocked; a synthetic root/child lock-unlock regression passed 1/1. Whole-profile SQLite and routing/link metadata encryption remain out of scope and are still documented limitations.
+
+Verification on this source: `scripts/test-all.ps1` passed **313 backend tests and 65 frontend tests**, TypeScript and Vite (**474.87 KB JS / 139.40 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and runtime/security **3/3**. Windows CI run **48908929920** for commit `5aba712` had passed backend/frontend/Rust checks and was building the Windows installer when checked; this slice has not yet been pushed and needs its own CI run. Browser keyboard and search interaction, native tab interaction, and full v0.8 acceptance remain open. CHAT-C through CHAT-O remain partial, CHAT-P remains pending, and v0.8 remains unqualified.
+
 ### 2026-12-12 CHAT-H/L/K source hardening and CHAT-J native preview fix
 
 - CHAT-K archive restoration now records each newly created attachment blob for rollback immediately after exclusive file creation. If the subsequent write fails partway through, the transaction removes the partial blob as well as rolling back database rows. Synthetic disk-write interruption regression passed as part of the full suite.
