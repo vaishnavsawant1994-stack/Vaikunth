@@ -1,5 +1,9 @@
 export type WorkspaceTabKey='ArrowLeft'|'ArrowRight'|'Home'|'End';
 
+export function workspaceTabTabIndex(selected:boolean):0|-1{
+ return selected?0:-1;
+}
+
 export function workspaceTabIndex(current:number,count:number,key:WorkspaceTabKey):number{
  if(!Number.isInteger(count)||count<1)return -1;
  if(key==='Home')return 0;

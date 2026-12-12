@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readSplitPanePreferences,writeSplitPanePreferences} from '../src/split-pane-state.ts';
+import {SplitHistoryGate} from '../src/split-history.ts';
 
 test('split-pane model and context preferences persist independently per conversation',()=>{
   const values=new Map();
@@ -16,4 +17,18 @@ test('invalid and unavailable browser storage safely falls back to defaults',()=
   assert.equal(readSplitPanePreferences({getItem:()=>'{broken'},'chat-a'),null);
   assert.equal(readSplitPanePreferences({getItem:()=>JSON.stringify({model:'x'.repeat(201),useContext:true})},'chat-a'),null);
   assert.doesNotThrow(()=>writeSplitPanePreferences({setItem(){throw Error('blocked');}},'chat-a',{model:'',useContext:false}));
+});
+
+test('split history gate rejects duplicate paging and ignores a response from a replaced conversation',()=>{
+  const gate=new SplitHistoryGate();
+  const first=gate.begin();
+  assert.notEqual(first,null);
+  assert.equal(gate.begin(),null,'a second click cannot issue the same page concurrently');
+  gate.switchConversation();
+  assert.equal(gate.isCurrent(first),false,'the in-flight response is stale after switching chats');
+  assert.equal(gate.finish(first),false,'a stale request cannot clear the new pane loading state');
+  const next=gate.begin();
+  assert.notEqual(next,null);
+  assert.equal(gate.isCurrent(next),true);
+  assert.equal(gate.finish(next),true);
 });

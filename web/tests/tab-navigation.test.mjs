@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workspaceTabAfterClose,workspaceTabIndex} from '../src/tab-navigation.ts';
+import {workspaceTabAfterClose,workspaceTabIndex,workspaceTabTabIndex} from '../src/tab-navigation.ts';
+
+test('only the selected conversation tab participates in sequential keyboard navigation',()=>{
+  assert.equal(workspaceTabTabIndex(true),0);
+  assert.equal(workspaceTabTabIndex(false),-1);
+});
 
 test('conversation tab arrows wrap and Home/End select boundaries',()=>{
   assert.equal(workspaceTabIndex(0,3,'ArrowLeft'),2);

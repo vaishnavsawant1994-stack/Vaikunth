@@ -1,3 +1,4 @@
+import json
 import httpx
 from fastapi.testclient import TestClient
 from backend import main
@@ -61,6 +62,36 @@ def test_local_model_comparison_runs_selected_models_sequentially_without_persis
     assert body['execution']=='sequential' and body['persisted'] is False
     assert [x['reply'] for x in body['results']]==['reply from qwen2.5:3b','reply from llama3.2:latest']
     assert all(x['provider']=='local' and x['usage']['eval_count']==7 for x in body['results'])
+
+def test_local_model_comparison_reports_setup_memory_context_sources(monkeypatch):
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        return {'message':{'content':'local answer'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    reference={'source':'memory-record-1','title':'Project preference','kind':'memory','content':'Keep reports concise.'}
+    monkeypatch.setattr(main.setup_platform,'local_context',lambda query:(json.dumps({'profile':{'language':'English'},'references':[reference]}),[reference['source']]))
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'use_local_context':True,'messages':[{'role':'user','content':'Compare.'}]})
+    assert response.status_code==200,response.text
+    body=response.json()
+    assert body['context_used'] is True
+    assert body['context_profile_included'] is True
+    assert body['context_citations']==[{'id':'memory-record-1','title':'Project preference','kind':'memory'}]
+
+def test_local_model_comparison_reports_scoped_context_source_ids(monkeypatch):
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        return {'message':{'content':'scoped answer'}}
+    async def semantic(scope,*args):return scope
+    reference={'id':'related-chat:message-1','title':'Related chat · Message 2','kind':'related_conversation','content':'A scoped detail.'}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    monkeypatch.setattr(main.chat_workspace,'scoped_context',lambda *args:{'scoped':True,'local_only':True,'references':[reference],'retrieval':'lexical'})
+    monkeypatch.setattr(main.chat_workspace,'semantic_context',semantic)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'use_local_context':True,'workspace_folder_id':'folder-1','messages':[{'role':'user','content':'Compare.'}]})
+    assert response.status_code==200,response.text
+    body=response.json()
+    assert body['context_profile_included'] is False
+    assert body['context_retrieval']=='lexical'
+    assert body['context_citations']==[{'id':'related-chat:message-1','title':'Related chat · Message 2','kind':'related_conversation'}]
 
 def test_local_model_comparison_can_opt_into_bounded_collaborative_synthesis(monkeypatch):
     calls=[]
