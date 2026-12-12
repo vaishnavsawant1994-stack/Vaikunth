@@ -813,8 +813,11 @@ def upload_private_chat_attachment(chat_id:str,request:Request,file:UploadFile=F
     finally:file.file.close()
 
 @router.get('/chat-private/chats/{chat_id}/files')
-def list_private_chat_attachments(chat_id:str,request:Request):
+def list_private_chat_attachments(chat_id:str,request:Request,response:Response):
     voice.guard(request)
+    # Names and media types are decrypted folder-key metadata. Prevent ordinary
+    # HTTP caches from retaining this response after the protected view locks.
+    response.headers['Cache-Control']='no-store'
     key_folder_id,key=private_chat_attachment_context(chat_id)
     with db() as c:
         rows=c.execute('SELECT id,chat_id,folder_id,storage_name,size,metadata,created FROM private_attachments WHERE chat_id=? ORDER BY created DESC LIMIT ?', (chat_id,MAX_RECORDS)).fetchall()

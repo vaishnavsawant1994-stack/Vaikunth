@@ -1,3 +1,8 @@
+### 2026-12-12 CHAT-N protected-message planning input
+
+- Supervised Agent planning read the last 20 canonical messages directly from SQLite. Protected-chat bodies use AES-GCM ciphertext there, so the local planner received `private1.` ciphertext instead of the user's authorized plaintext. Planning now decrypts each bounded selected message through the canonical protected-content helper while the folder is unlocked. The existing conversation access check rejects locked folders before any model request.
+- Regression creates a synthetic key-protected Agent chat, confirms the local planning prompt contains its plaintext marker and no ciphertext marker, then locks the folder and confirms planning returns HTTP 423 without another model call. Verification: `.venv\Scripts\python.exe -m pytest -q backend/tests/test_chat_agents.py` passed **14 tests**; `git diff --check` passed.
+- This is backend synthetic-test evidence only; no browser or packaged-native Agent workflow was exercised. CHAT-N and v0.8 remain partial/unqualified.
 ### 2026-12-12 CHAT-D explicit retry gate for interrupted requests
 
 - Replaying an interrupted request ID through the ordinary `/api/chat` route could start inference again without the dedicated user retry action. The saved-request start guard now rejects interrupted, failed, and cancelled IDs unless the request entered through `/api/chat/requests/{id}/retry`; the retry authorization is an internal Pydantic private attribute and cannot be supplied in request JSON. Completed-request idempotency and new request IDs are unchanged. This preserves the manual-save and Temporary Chat policies.
@@ -978,3 +983,15 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Ordinary managed-file uploads now include protected-chat attachment bytes in the same 250 MB storage quota. Previously, ordinary uploads counted only the `attachments` table while protected uploads and backup restore counted both stores, allowing combined storage to exceed the configured limit.
 - Added a synthetic regression that seeds a nearly full private-attachment quota, attempts an ordinary upload, and verifies HTTP 413 with no new Knowledge record, attachment row, or blob. `backend/tests/test_setup_platform.py` passed **62/62**; this is focused module verification, not the full regression suite.
 - Managed-file browser/native lifecycle acceptance, protected-folder key migration, and full CHAT-J acceptance remain open. CHAT-J and v0.8 remain partial/unqualified.
+
+### CHAT-E reopen-closed conversation deduplication (2026-12-12)
+
+- Reopening a recently closed saved conversation now detects whether that canonical conversation is already open in another tab. It focuses the existing tab and keeps the recently closed entry available instead of creating a second live tab for the same record. The UI reports why it switched tabs.
+- Added helper coverage for existing, absent, and empty conversation IDs. npm test passed **68 frontend tests**; npm run build passed TypeScript checking and Vite (**475.80 KB JS / 139.79 KB gzip**).
+- This is unit/build evidence; no headed browser or packaged-native reopen flow was exercised. User-created unsaved tabs remain independent. CHAT-E and v0.8 remain partial/unqualified.
+
+### CHAT-M private attachment metadata cache policy (2026-12-12)
+
+- The protected per-chat attachment listing now sends `Cache-Control: no-store` because filenames and media types are decrypted with the folder key. API callers receive the same cache restriction as the current Files UI, reducing retention by ordinary HTTP caches after a protected view locks.
+- Regression verifies the private attachment listing returns the no-store response header; `backend/tests/test_setup_platform.py` passed **62/62**. This controls HTTP caching only; it does not encrypt the full database/profile or clear copies held by callers.
+- Packaged-native acceptance and whole-profile encryption remain open. CHAT-M and v0.8 remain partial/unqualified.

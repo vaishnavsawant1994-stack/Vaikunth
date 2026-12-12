@@ -19,7 +19,7 @@ import {withInferenceSlot} from './inference-queue';
 import {canOpenSplitConversation,hasConversationChanges,isFolderInSubtree} from './chat-state';
 import {loadFolderScopedDraft as loadDraftContent} from './chat-recovery';
 import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
-import {workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
+import {existingConversationTabIndex,workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
 import {contextCitations,relatedMessageTarget} from './chat-context';
 import {shouldCreateInactiveOriginChat,unsavedChatAutosavePayload} from './chat-autosave';
 import {comparisonResultDisclosure} from './comparison-state';
@@ -239,7 +239,7 @@ function App() {
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
     return true;
   }
-  function reopenClosedTab(){const item=closedTabs[0];if(!item)return;saveCurrentTab();replaceTabs([...tabsRef.current,item]);setClosedTabs(prev=>prev.slice(1));switchTab(item.id);}
+  function reopenClosedTab(){const item=closedTabs[0];if(!item)return;if(item.chat){const existingIndex=existingConversationTabIndex(tabsRef.current,item.chat.id);if(existingIndex>=0){const existing=tabsRef.current[existingIndex];switchTab(existing.id);setSavedNotice('That conversation is already open. Switched to its existing tab.');return;}}saveCurrentTab();replaceTabs([...tabsRef.current,item]);setClosedTabs(prev=>prev.slice(1));switchTab(item.id);}
   function createWorkspaceTab(folder='',temp=false,preferredModel=''){
     if(navigationBlocked||saveInFlight.current)return;voice.stopPlayback();saveCurrentTab();const tab=emptyWorkspaceTab(crypto.randomUUID(),folder,temp,preferredModel);replaceTabs([...tabsRef.current,tab]);switchTab(tab.id);setPage('chat');setChatPanel(true);setSidebarOpen(false);settingsDialog.current?.close();requestAnimationFrame(()=>input.current?.focus());
   }

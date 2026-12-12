@@ -88,6 +88,48 @@ def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkey
     assert second.json()['completed_steps'] == 2
 
 
+def test_agent_planning_decrypts_protected_chat_messages_before_local_inference(api, monkeypatch):
+    folder = api.post(P + '/folders', json={'name': 'Synthetic protected agent scope'}).json()
+    phrase = 'synthetic protected agent folder passphrase'
+    assert api.put(P + f"/folders/{folder['id']}/key-protection", json={'method': 'passphrase', 'passphrase': phrase}).status_code == 200
+    marker = 'SYNTHETIC_PROTECTED_AGENT_PROMPT_5821'
+    chat_response = api.post(P + '/chats', json={
+        'title': 'Protected agent planning',
+        'messages': [
+            {'role': 'user', 'content': marker},
+            {'role': 'assistant', 'content': 'I can prepare a local plan.'},
+        ],
+        'meta': {'mode': 'agent', 'local_only': True, 'folder': folder['id']},
+    })
+    assert chat_response.status_code == 201, chat_response.text
+    chat = chat_response.json()
+    prompts = []
+
+    async def ollama(method, path, **kwargs):
+        if path == '/api/tags':
+            return {'models': [{'name': 'synthetic-local:latest'}]}
+        prompt = kwargs['json']['messages'][-1]['content']
+        prompts.append(prompt)
+        return {'message': {'content': json.dumps({
+            'summary': 'A protected local planning check.',
+            'tasks': [{'title': 'Review protected plan input', 'description': 'Confirm local planning used the authorized conversation.'}],
+        })}}
+
+    monkeypatch.setattr(main, 'OLLAMA_URL', 'http://127.0.0.1:11434')
+    monkeypatch.setattr(main, 'ollama_request', ollama)
+    planned = api.post(P + f"/chats/{chat['id']}/agent-runs/plan", json={
+        'revision': chat['revision'], 'request_id': str(uuid.uuid4()), 'model': 'synthetic-local:latest',
+    })
+    assert planned.status_code == 200, planned.text
+    assert marker in prompts[0] and 'private1.' not in prompts[0]
+
+    assert api.post(P + f"/folders/{folder['id']}/lock").status_code == 200
+    denied = api.post(P + f"/chats/{chat['id']}/agent-runs/plan", json={
+        'revision': chat['revision'], 'request_id': str(uuid.uuid4()), 'model': 'synthetic-local:latest',
+    })
+    assert denied.status_code == 423 and len(prompts) == 1
+
+
 def test_concurrent_duplicate_approvals_create_one_local_task(api, monkeypatch):
     fake_local_planner(monkeypatch, [{
         'summary': 'One synthetic task with a concurrent approval retry.',

@@ -21,3 +21,8 @@ export function workspaceTabFocusIndex(selectedIndex:number,remainingCount:numbe
  if(!Number.isInteger(selectedIndex)||!Number.isInteger(remainingCount)||remainingCount<1||selectedIndex<0||selectedIndex>=remainingCount)return -1;
  return selectedIndex;
 }
+
+export function existingConversationTabIndex<T extends {chat?:{id:string}|null}>(tabs:readonly T[],chatId:string):number{
+ if(!chatId)return -1;
+ return tabs.findIndex(tab=>tab.chat?.id===chatId);
+}

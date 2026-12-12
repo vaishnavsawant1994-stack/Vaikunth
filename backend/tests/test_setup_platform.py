@@ -195,6 +195,7 @@ def test_protected_chat_managed_attachment_is_encrypted_scoped_and_not_indexed(c
 
     private_list=c.get(f"/api/setup/chat-private/chats/{chat['id']}/files")
     assert private_list.status_code==200 and private_list.json()['files'][0]['filename']==filename
+    assert private_list.headers.get('cache-control')=='no-store'
     assert item['id'] not in [file['id'] for file in c.get('/api/setup/files').json()['files']]
     assert not [hit for hit in c.get('/api/setup/navigation/search',params={'query':'PRIVATE_ATTACHMENT'}).json().get('results',[]) if item['id'] in str(hit)]
     assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").content==payload
