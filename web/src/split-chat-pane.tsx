@@ -7,6 +7,7 @@ import {chatInferencePolicy} from './chat-request-policy';
 import {readSplitPanePreferences,shouldClearSplitPaneDraft,splitPaneHasUnsavedChanges,writeSplitPanePreferences} from './split-pane-state';
 import {cancelSplitInference} from './split-inference-cancel';
 import {isSplitHistoryRevisionCurrent,SplitHistoryGate} from './split-history';
+import {clearSplitDraftRecoveryId,splitDraftRecoveryAllowed,splitDraftRecoveryId,splitFolderIsProtected,shouldPersistSplitDraft} from './split-draft-recovery';
 import {calculateVirtualWindow,sliceVirtualWindow} from './virtual-window';
 
 function MeasuredSplitMessage({id,onMeasure,children}:{id:string;onMeasure:(id:string,height:number)=>void;children:import('react').ReactNode}){
@@ -19,16 +20,125 @@ type Page={messages:ChatMessage[];offset:number;limit:number;total:number;has_mo
 type Props={conversationId:string;otherChats:ChatInfo[];ratio:number;focused:boolean;compact:boolean;unsavedState:{current:boolean};onSelect:(id:string)=>void;onFocus:(v:boolean)=>void;onClose:()=>void;onSwap:()=>void;onPersisted:(id:string)=>void};
 const PAGE_SIZE=50;
 export function SplitChatPane({conversationId,otherChats,ratio,focused,compact,unsavedState,onSelect,onFocus,onClose,onSwap,onPersisted}:Props){
- const [chat,setChat]=useState<ChatDocument|null>(null),[messages,setMessages]=useState<ChatMessage[]>([]),[unsaved,setUnsaved]=useState<ChatMessage[]>([]),[total,setTotal]=useState(0),[offset,setOffset]=useState(0),[draft,setDraft]=useState(''),[model,setModel]=useState(''),[useContext,setUseContext]=useState(false),[contextAllowed,setContextAllowed]=useState(false),[globalAutosave,setGlobalAutosave]=useState(false),[pending,setPending]=useState(false),[saving,setSaving]=useState(false),[paging,setPaging]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
- const controller=useRef<AbortController|null>(null),activeRequest=useRef(''),requestSnapshot=useRef<{before:ChatMessage[];userId:string;text:string}|null>(null),saveKey=useRef(''),saveBatch=useRef<ChatMessage[]|null>(null),loadGeneration=useRef(0),loadedConversationId=useRef(conversationId),historyGate=useRef(new SplitHistoryGate()),list=useRef<HTMLDivElement>(null),virtualList=useRef<HTMLDivElement>(null),scrollByConversation=useRef(new Map<string,number>()),rowHeights=useRef(new Map<string,number>());
+ const [chat,setChat]=useState<ChatDocument|null>(null),[messages,setMessages]=useState<ChatMessage[]>([]),[unsaved,setUnsaved]=useState<ChatMessage[]>([]),[total,setTotal]=useState(0),[offset,setOffset]=useState(0),[draft,setDraft]=useState(''),[draftRecoveryEnabled,setDraftRecoveryEnabled]=useState(false),[recoveryReady,setRecoveryReady]=useState(false),[draftNeedsReview,setDraftNeedsReview]=useState(false),[model,setModel]=useState(''),[useContext,setUseContext]=useState(false),[contextAllowed,setContextAllowed]=useState(false),[globalAutosave,setGlobalAutosave]=useState(false),[pending,setPending]=useState(false),[saving,setSaving]=useState(false),[paging,setPaging]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
+ const controller=useRef<AbortController|null>(null),activeRequest=useRef(''),requestSnapshot=useRef<{before:ChatMessage[];userId:string;text:string}|null>(null),saveKey=useRef(''),saveBatch=useRef<ChatMessage[]|null>(null),recoveryId=useRef(''),draftFlush=useRef(false),loadGeneration=useRef(0),loadedConversationId=useRef(conversationId),historyGate=useRef(new SplitHistoryGate()),list=useRef<HTMLDivElement>(null),virtualList=useRef<HTMLDivElement>(null),scrollByConversation=useRef(new Map<string,number>()),rowHeights=useRef(new Map<string,number>());
  const [layoutVersion,setLayoutVersion]=useState(0),[virtualWindow,setVirtualWindow]=useState({start:0,end:20,top:0,bottom:0,total:0});
- useEffect(()=>{let live=true;const generation=++loadGeneration.current;if(shouldClearSplitPaneDraft(loadedConversationId.current,conversationId))setDraft('');loadedConversationId.current=conversationId;unsavedState.current=false;historyGate.current.switchConversation();setPaging(false);controller.current?.abort();controller.current=null;activeRequest.current='';setChat(null);rowHeights.current.clear();setVirtualWindow({start:0,end:20,top:0,bottom:0,total:0});setMessages([]);setUnsaved([]);setTotal(0);setOffset(0);setError('');setStatus('');setUseContext(false);setPending(false);void Promise.all([chatApi<ChatDocument>('/chats/'+conversationId+'?include_messages=false'),fetch('/api/setup/preferences',{cache:'no-store'}).then(async r=>r.ok?await r.json():{context_enabled:false}),chatApi<{auto_save:boolean}>('/preferences').catch(()=>({auto_save:false}))]).then(async([doc,prefs,chatPrefs])=>{if(!live||generation!==loadGeneration.current)return;const savedPrefs=readSplitPanePreferences(localStorage,conversationId);setChat(doc);setModel(savedPrefs?.model??doc.meta.preferred_model??'');setUseContext(savedPrefs?.useContext??false);setContextAllowed(prefs.context_enabled===true);setGlobalAutosave(chatPrefs.auto_save===true);const nextOffset=Math.max(0,(doc.message_count||0)-PAGE_SIZE);const page=await chatApi<Page>('/chats/'+conversationId+'/messages?offset='+nextOffset+'&limit='+PAGE_SIZE);if(!live||generation!==loadGeneration.current)return;setMessages(page.messages);setOffset(page.offset);setTotal(page.total);requestAnimationFrame(()=>{if(!list.current)return;const saved=scrollByConversation.current.get(conversationId);list.current.scrollTop=saved??list.current.scrollHeight;});}).catch(e=>{if(live)setError(e instanceof Error?e.message:'Could not open this conversation.');});return()=>{live=false;if(list.current)scrollByConversation.current.set(conversationId,list.current.scrollTop);cancelSplitInference(activeRequest.current,controller.current);controller.current=null;activeRequest.current='';requestSnapshot.current=null;unsavedState.current=false;};},[conversationId,unsavedState]);
+ useEffect(()=>{
+  let live=true;
+  const generation=++loadGeneration.current;
+  if(shouldClearSplitPaneDraft(loadedConversationId.current,conversationId))setDraft('');
+  loadedConversationId.current=conversationId;
+  recoveryId.current='';setRecoveryReady(false);setDraftNeedsReview(false);
+  unsavedState.current=false;historyGate.current.switchConversation();setPaging(false);
+  controller.current?.abort();controller.current=null;activeRequest.current='';setChat(null);
+  rowHeights.current.clear();setVirtualWindow({start:0,end:20,top:0,bottom:0,total:0});
+  setMessages([]);setUnsaved([]);setTotal(0);setOffset(0);setError('');setStatus('');setUseContext(false);setPending(false);
+  void Promise.all([
+   chatApi<ChatDocument>('/chats/'+conversationId+'?include_messages=false'),
+   fetch('/api/setup/preferences',{cache:'no-store'}).then(async r=>r.ok?await r.json():{context_enabled:false}),
+   chatApi<{auto_save:boolean;draft_recovery?:boolean}>('/preferences').catch(()=>({auto_save:false,draft_recovery:false})),
+  ]).then(async([doc,prefs,chatPrefs])=>{
+   if(!live||generation!==loadGeneration.current)return;
+   const savedPrefs=readSplitPanePreferences(localStorage,conversationId);
+   setChat(doc);setModel(savedPrefs?.model??doc.meta.preferred_model??'');
+   setUseContext(savedPrefs?.useContext??false);setContextAllowed(prefs.context_enabled===true);
+   setGlobalAutosave(chatPrefs.auto_save===true);setDraftRecoveryEnabled(chatPrefs.draft_recovery===true);
+   const nextOffset=Math.max(0,(doc.message_count||0)-PAGE_SIZE);
+   const page=await chatApi<Page>('/chats/'+conversationId+'/messages?offset='+nextOffset+'&limit='+PAGE_SIZE);
+   if(!live||generation!==loadGeneration.current)return;
+   setMessages(page.messages);setOffset(page.offset);setTotal(page.total);
+   if(chatPrefs.draft_recovery){
+    let protectedFolder=false,unlocked=false;
+    if(doc.meta.folder){
+     try{const key=await chatApi<{key_protection_configured:boolean;protected?:boolean;protected_by_ancestor?:boolean;unlocked:boolean}>('/folders/'+encodeURIComponent(doc.meta.folder)+'/key-protection');protectedFolder=splitFolderIsProtected(key);unlocked=key.unlocked;}
+     catch{protectedFolder=true;unlocked=false;}
+    }
+    if(!live||generation!==loadGeneration.current)return;
+    if(splitDraftRecoveryAllowed(true,protectedFolder,unlocked)){
+     const id=splitDraftRecoveryId(localStorage,conversationId,true,()=>crypto.randomUUID());
+     recoveryId.current=id;
+     if(id){
+      try{
+       const recovered=await chatApi<{content:string;conflict:boolean}>('/drafts/'+encodeURIComponent(id));
+       if(!live||generation!==loadGeneration.current)return;
+       const content=typeof recovered.content==='string'?recovered.content.slice(0,12000):'';
+       if(content)setDraft(content);
+       if(content&&recovered.conflict){setDraftNeedsReview(true);setStatus('Recovered split draft is based on an earlier conversation revision. Review it before sending.');}
+      }catch(e){if(live)setStatus('Split draft recovery could not be loaded: '+(e instanceof Error?e.message:'recovery error'));}
+     }else setStatus('Split draft recovery is unavailable because local browser storage could not save its recovery ID.');
+    }else{
+     setStatus('Unlock this protected folder before recovering a split-pane draft.');
+    }
+   }else{
+    clearSplitDraftRecoveryId(localStorage,conversationId);
+   }
+   if(!live||generation!==loadGeneration.current)return;
+   setRecoveryReady(true);
+   requestAnimationFrame(()=>{if(!list.current)return;const saved=scrollByConversation.current.get(conversationId);list.current.scrollTop=saved??list.current.scrollHeight;});
+  }).catch(e=>{if(live)setError(e instanceof Error?e.message:'Could not open this conversation.');});
+  return()=>{live=false;loadGeneration.current++;draftFlush.current=false;if(list.current)scrollByConversation.current.set(conversationId,list.current.scrollTop);cancelSplitInference(activeRequest.current,controller.current);controller.current=null;activeRequest.current='';requestSnapshot.current=null;unsavedState.current=false;};
+ },[conversationId,unsavedState]);
+ useEffect(()=>{
+  const changed=(event:Event)=>{
+   const enabled=(event as CustomEvent<unknown>).detail;
+   if(typeof enabled!=='boolean')return;
+   setDraftRecoveryEnabled(enabled);
+   if(!enabled){
+    recoveryId.current='';clearSplitDraftRecoveryId(localStorage,conversationId);setRecoveryReady(true);
+    setDraftNeedsReview(false);setStatus(draft.trim()?'Draft recovery is off. This split draft remains only in memory.':'');
+    return;
+   }
+   if(!chat)return;
+   let protectedFolder=false,unlocked=false;
+   const ensureId=async()=>{
+    if(chat.meta.folder){
+     try{const key=await chatApi<{key_protection_configured:boolean;protected?:boolean;protected_by_ancestor?:boolean;unlocked:boolean}>('/folders/'+encodeURIComponent(chat.meta.folder)+'/key-protection');protectedFolder=splitFolderIsProtected(key);unlocked=key.unlocked;}
+     catch{protectedFolder=true;unlocked=false;}
+    }
+    if(!splitDraftRecoveryAllowed(true,protectedFolder,unlocked)){
+     recoveryId.current='';setStatus('Unlock this protected folder before recovering a split-pane draft.');return;
+    }
+    const id=splitDraftRecoveryId(localStorage,conversationId,true,()=>crypto.randomUUID());
+    recoveryId.current=id;setRecoveryReady(true);
+    if(id&&draft.trim())setStatus('Split draft recovery enabled.');
+    else if(!id)setStatus('Split draft recovery is unavailable because local browser storage could not save its recovery ID.');
+   };
+   void ensureId();
+  };
+  window.addEventListener('vaikunth-draft-recovery-changed',changed);
+  return()=>window.removeEventListener('vaikunth-draft-recovery-changed',changed);
+ },[chat?.id,chat?.meta.folder,conversationId,draft]);
+ useEffect(()=>{
+  if(!chat||!shouldPersistSplitDraft({enabled:draftRecoveryEnabled,ready:recoveryReady,pending,needsReview:draftNeedsReview,draftId:recoveryId.current}))return;
+  const id=recoveryId.current,content=draft,revision=chat.revision,chatId=chat.id,folderId=chat.meta.folder;
+  const timer=window.setTimeout(()=>{
+   void chatApi('/drafts/'+encodeURIComponent(id),'PUT',{content,revision,chat_id:chatId,folder_id:folderId}).then(()=>{
+    if(recoveryId.current===id&&draft===content)setStatus(content?'Split draft recovery saved.':'');
+   }).catch(e=>{
+    if(recoveryId.current!==id)return;
+    const message=e instanceof Error?e.message:'draft save error';
+    if(message.includes('Enable draft recovery')){setDraftRecoveryEnabled(false);clearSplitDraftRecoveryId(localStorage,chatId);setStatus('Draft recovery is disabled. This split draft remains only in memory.');}
+    else setStatus('Split draft recovery failed: '+message);
+   });
+  },500);
+  return()=>window.clearTimeout(timer);
+ },[chat?.id,chat?.revision,chat?.meta.folder,draft,draftRecoveryEnabled,recoveryReady,draftNeedsReview,pending]);
  useEffect(()=>{if(chat)writeSplitPanePreferences(localStorage,chat.id,{model,useContext});},[chat?.id,model,useContext]);
  const unsavedChanges=splitPaneHasUnsavedChanges(unsaved.length,draft);
  async function loadOlder(){if(!chat||offset<=0)return;const token=historyGate.current.begin();if(token===null)return;const generation=loadGeneration.current,chatId=chat.id,revision=chat.revision,box=list.current,oldHeight=box?.scrollHeight||0,oldTop=box?.scrollTop||0;setPaging(true);try{const next=Math.max(0,offset-PAGE_SIZE),page=await chatApi<Page>('/chats/'+chatId+'/messages?offset='+next+'&limit='+Math.min(PAGE_SIZE,offset-next));if(generation!==loadGeneration.current||!historyGate.current.isCurrent(token))return;if(!isSplitHistoryRevisionCurrent(revision,page.revision)){setError('This conversation changed elsewhere. Close and reopen the split pane to load its latest history.');return;}setMessages(old=>[...page.messages,...old].slice(0,200));setOffset(page.offset);setTotal(page.total);requestAnimationFrame(()=>{if(generation===loadGeneration.current&&list.current)list.current.scrollTop=oldTop+(list.current.scrollHeight-oldHeight);});}catch(e){if(generation===loadGeneration.current&&historyGate.current.isCurrent(token))setError(e instanceof Error?e.message:'Could not load older messages.');}finally{if(historyGate.current.finish(token))setPaging(false);}}
  async function loadNewer(){if(!chat||offset+messages.length>=total)return;const token=historyGate.current.begin();if(token===null)return;const generation=loadGeneration.current,chatId=chat.id,revision=chat.revision;setPaging(true);try{const next=Math.min(total-PAGE_SIZE,offset+PAGE_SIZE),page=await chatApi<Page>('/chats/'+chatId+'/messages?offset='+next+'&limit='+PAGE_SIZE);if(generation!==loadGeneration.current||!historyGate.current.isCurrent(token))return;if(!isSplitHistoryRevisionCurrent(revision,page.revision)){setError('This conversation changed elsewhere. Close and reopen the split pane to load its latest history.');return;}setMessages(page.messages);setOffset(page.offset);setTotal(page.total);if(list.current)list.current.scrollTop=0;}catch(e){if(generation===loadGeneration.current&&historyGate.current.isCurrent(token))setError(e instanceof Error?e.message:'Could not load newer messages.');}finally{if(historyGate.current.finish(token))setPaging(false);}}
  async function persist(items:ChatMessage[]){if(!chat||!items.length||saving)return;setSaving(true);setError('');if(!saveKey.current)saveKey.current=crypto.randomUUID();const batch=saveBatch.current||items;saveBatch.current=batch;try{const result=await chatApi<{revision:string;message_count:number;messages:ChatMessage[];meta:Meta}>('/chats/'+chat.id+'/messages/append','POST',{revision:chat.revision,expected_count:total,messages:batch,idempotency_key:saveKey.current,meta:chat.meta});const updated={...chat,revision:result.revision,message_count:result.message_count,meta:result.meta};setChat(updated);setMessages(old=>{const merged=new Map(old.map(m=>[m.id||crypto.randomUUID(),m]));for(const m of result.messages)merged.set(m.id||crypto.randomUUID(),m);return [...merged.values()].slice(-200);});setTotal(result.message_count);setOffset(Math.max(0,result.message_count-200));setUnsaved([]);unsavedState.current=draft.trim().length>0;saveKey.current='';saveBatch.current=null;setStatus('Saved.');onPersisted(chat.id);}catch(e){setError(e instanceof Error?e.message:'Save failed.');}finally{setSaving(false);}}
- async function submit(e:FormEvent){e.preventDefault();const text=draft.trim();if(!text||!chat||pending)return;unsavedState.current=true;setDraft('');setError('');setStatus('Request running.');const user:ChatMessage={id:crypto.randomUUID(),created:new Date().toISOString(),role:'user',content:text};const before=unsaved;setMessages(old=>[...old,user]);setUnsaved(old=>[...old,user]);setPending(true);const requestId=crypto.randomUUID(),abort=new AbortController();controller.current=abort;activeRequest.current=requestId;requestSnapshot.current={before,userId:user.id!,text};try{const response=await withInferenceSlot(()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:abort.signal,body:JSON.stringify({messages:[{role:'user',content:text}],user_message_id:user.id,use_local_context:contextAllowed&&useContext,workspace_chat_id:chat.id,...chatInferencePolicy(chat.meta,false,!!(chat.meta.folder||chat.meta.project||chat.meta.task||chat.meta.linked_files.length||chat.meta.linked_memories.length)),local_model:model,request_id:requestId})}),abort.signal);const result=await response.json();if(activeRequest.current!==requestId||abort.signal.aborted)return;if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'The request was not accepted.');if(typeof result.reply!=='string'||!result.reply.trim())throw Error('The model returned an empty response.');const assistant:ChatMessage={id:crypto.randomUUID(),created:new Date().toISOString(),role:'assistant',content:result.reply,parent_id:user.id,provider:result.provider||'',model:result.model||model};setMessages(old=>[...old,assistant]);const pendingMessages=[...before,user,assistant];unsavedState.current=true;setUnsaved(pendingMessages);const citations=Array.isArray(result.context_citations)?result.context_citations.map((x:{title?:string})=>x.title||'Linked reference'):[],autoModelNotice=result.auto_selected===true&&typeof result.model==='string'?'Automatically selected local model: '+result.model+'. ':'';setStatus(autoModelNotice+(result.context_retrieval==='semantic'?'Semantic local context used.':result.context_retrieval==='lexical_fallback'?'Keyword context fallback used.':'Response received.')+(citations.length?' Sources: '+citations.join('; '):''));if(chat.meta.auto_save==='always'||chat.meta.auto_save==='inherit'&&globalAutosave)await persist(pendingMessages);}catch(e){if(!abort.signal.aborted){setDraft(text);setMessages(old=>old.filter(m=>m.id!==user.id));setUnsaved(before);unsavedState.current=splitPaneHasUnsavedChanges(before.length,text);setError(e instanceof Error?e.message:'Inference failed.');setStatus('');}}finally{if(activeRequest.current===requestId){controller.current=null;activeRequest.current='';requestSnapshot.current=null;setPending(false);}}}
+ async function submit(e:FormEvent){e.preventDefault();const text=draft.trim();if(draftNeedsReview){setStatus('Review the recovered split draft before sending it.');return;}if(!text||!chat||pending||draftFlush.current)return;
+ if(draftRecoveryEnabled&&recoveryReady&&recoveryId.current){
+  const id=recoveryId.current,generation=loadGeneration.current,currentChat=chat;
+  draftFlush.current=true;setPending(true);setStatus('Saving split draft for recovery�');
+  try{await chatApi('/drafts/'+encodeURIComponent(id),'PUT',{content:text,revision:currentChat.revision,chat_id:currentChat.id,folder_id:currentChat.meta.folder});}
+  catch(e){draftFlush.current=false;setPending(false);setStatus('Could not protect the split draft before sending: '+(e instanceof Error?e.message:'draft save error'));return;}
+  draftFlush.current=false;
+  if(generation!==loadGeneration.current)return;
+  setPending(false);
+ }
+ unsavedState.current=true;setDraft('');setError('');setStatus('Request running.');const user:ChatMessage={id:crypto.randomUUID(),created:new Date().toISOString(),role:'user',content:text};const before=unsaved;setMessages(old=>[...old,user]);setUnsaved(old=>[...old,user]);setPending(true);const requestId=crypto.randomUUID(),abort=new AbortController();controller.current=abort;activeRequest.current=requestId;requestSnapshot.current={before,userId:user.id!,text};try{const response=await withInferenceSlot(()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:abort.signal,body:JSON.stringify({messages:[{role:'user',content:text}],user_message_id:user.id,use_local_context:contextAllowed&&useContext,workspace_chat_id:chat.id,...chatInferencePolicy(chat.meta,false,!!(chat.meta.folder||chat.meta.project||chat.meta.task||chat.meta.linked_files.length||chat.meta.linked_memories.length)),local_model:model,request_id:requestId})}),abort.signal);const result=await response.json();if(activeRequest.current!==requestId||abort.signal.aborted)return;if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'The request was not accepted.');if(typeof result.reply!=='string'||!result.reply.trim())throw Error('The model returned an empty response.');const assistant:ChatMessage={id:crypto.randomUUID(),created:new Date().toISOString(),role:'assistant',content:result.reply,parent_id:user.id,provider:result.provider||'',model:result.model||model};setMessages(old=>[...old,assistant]);const pendingMessages=[...before,user,assistant];unsavedState.current=true;setUnsaved(pendingMessages);const citations=Array.isArray(result.context_citations)?result.context_citations.map((x:{title?:string})=>x.title||'Linked reference'):[],autoModelNotice=result.auto_selected===true&&typeof result.model==='string'?'Automatically selected local model: '+result.model+'. ':'';setStatus(autoModelNotice+(result.context_retrieval==='semantic'?'Semantic local context used.':result.context_retrieval==='lexical_fallback'?'Keyword context fallback used.':'Response received.')+(citations.length?' Sources: '+citations.join('; '):''));if(chat.meta.auto_save==='always'||chat.meta.auto_save==='inherit'&&globalAutosave)await persist(pendingMessages);}catch(e){if(!abort.signal.aborted){setDraft(text);setMessages(old=>old.filter(m=>m.id!==user.id));setUnsaved(before);unsavedState.current=splitPaneHasUnsavedChanges(before.length,text);setError(e instanceof Error?e.message:'Inference failed.');setStatus('');}}finally{if(activeRequest.current===requestId){controller.current=null;activeRequest.current='';requestSnapshot.current=null;setPending(false);}}}
  function cancelCurrentRequest(){const snapshot=requestSnapshot.current;if(snapshot){setMessages(old=>old.filter(m=>m.id!==snapshot.userId));setUnsaved(snapshot.before);setDraft(snapshot.text);unsavedState.current=splitPaneHasUnsavedChanges(snapshot.before.length,snapshot.text);}setStatus('Cancellation requested.');cancelSplitInference(activeRequest.current,controller.current);}
  const visible=[...messages,...unsaved.filter(m=>!messages.some(x=>x.id===m.id))];
  const recordRowHeight=useCallback((id:string,height:number)=>{const previous=rowHeights.current.get(id)||0;if(Math.abs(previous-height)>1){rowHeights.current.set(id,height);setLayoutVersion(version=>version+1);}},[]);
@@ -38,6 +148,6 @@ export function SplitChatPane({conversationId,otherChats,ratio,focused,compact,u
   <header className="split-pane-header"><strong title={chat?.title}>{chat?.title||'Opening conversation…'}</strong><div><select aria-label="Choose split conversation" value={conversationId} onChange={e=>{if(unsavedChanges&&!window.confirm('Switch this split pane with unsaved messages or draft?'))return;onSelect(e.target.value);}}>{otherChats.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select><button type="button" onClick={()=>onFocus(!focused)}>{focused?'Show primary':'Focus pane'}</button><button type="button" onClick={()=>{if(unsavedChanges&&!window.confirm('Swap panes with unsaved messages or draft?'))return;onSwap();}}>Swap</button><button type="button" onClick={()=>{if(unsavedChanges&&!window.confirm('Close split pane with unsaved messages or draft?'))return;onClose();}}>Close</button></div></header>
   <div className="split-pane-settings"><span>{messages.length} loaded; {total} saved</span><label>Model <input aria-label="Split chat model" value={model} maxLength={200} onChange={e=>setModel(e.target.value)} placeholder="Use default model"/></label>{contextAllowed&&!chat?.meta.archived&&!chat?.meta.deleted&&(chat?.meta.folder||chat?.meta.project||chat?.meta.task)&&<label><input type="checkbox" checked={useContext} onChange={e=>setUseContext(e.target.checked)}/> Include linked context</label>}{unsaved.length>0&&<button type="button" disabled={saving||pending} onClick={()=>void persist(unsaved)}>{saving?'Saving…':'Save messages'}</button>}</div>
   <div className="split-pane-messages" ref={list} onScroll={e=>{scrollByConversation.current.set(conversationId,e.currentTarget.scrollTop);refreshVirtualWindow();}}>{offset>0&&<button type="button" disabled={!chat||paging} onClick={()=>void loadOlder()}>Load older messages</button>}{offset+messages.length<total&&<button type="button" disabled={!chat||paging} onClick={()=>void loadNewer()}>Load newer messages</button>}<div className="split-pane-virtual-list" ref={virtualList} role="list" aria-label="Split conversation messages">{virtualWindow.start>0&&<div className="split-pane-virtual-spacer" aria-hidden="true" style={{height:virtualWindow.top}}/>}{sliceVirtualWindow(visible,virtualWindow).map((m,j)=>{const i=virtualWindow.start+j,id=m.id||`split-${offset+i}`;return <MeasuredSplitMessage key={id} id={id} onMeasure={recordRowHeight}><div className={'split-pane-message '+m.role} role="listitem" aria-posinset={offset+i+1} aria-setsize={total}><strong>{m.role==='user'?'You':'Vaikunth'}</strong><p>{m.content}</p></div></MeasuredSplitMessage>;})}{virtualWindow.end<visible.length&&<div className="split-pane-virtual-spacer" aria-hidden="true" style={{height:virtualWindow.bottom}}/>}</div>{error&&<p className="error" role="alert">{error}</p>}</div>
-  <footer className="split-pane-composer">{status&&<p role="status">{status}</p>}<form onSubmit={submit}><textarea aria-label="Split chat message" value={draft} maxLength={12000} rows={2} disabled={!chat||pending||saving} placeholder="Message this conversation…" onChange={e=>{setDraft(e.target.value);unsavedState.current=splitPaneHasUnsavedChanges(unsaved.length,e.target.value);}}/><button type="submit" disabled={!chat||pending||saving||!draft.trim()}>Send</button>{pending&&<button type="button" onClick={cancelCurrentRequest}>Cancel</button>}</form></footer>
+  <footer className="split-pane-composer">{status&&<p role="status">{status}</p>}{draftNeedsReview&&<button type="button" onClick={()=>{setDraftNeedsReview(false);setStatus('Recovered split draft accepted for review.');}}>Use recovered draft</button>}<form onSubmit={submit}><textarea aria-label="Split chat message" value={draft} maxLength={12000} rows={2} disabled={!chat||pending||saving} placeholder="Message this conversation?" onChange={e=>{setDraftNeedsReview(false);setDraft(e.target.value);unsavedState.current=splitPaneHasUnsavedChanges(unsaved.length,e.target.value);}}/><button type="submit" disabled={!chat||pending||saving||!draft.trim()||draftNeedsReview}>Send</button>{pending&&<button type="button" onClick={cancelCurrentRequest}>Cancel</button>}</form></footer>
  </section>;
 }

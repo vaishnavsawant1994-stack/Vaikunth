@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {clearSplitLayout,readSplitLayout,shouldRestoreSplitLayout,writeSplitLayout} from '../src/split-layout-state.ts';
+
+function memoryStorage(){const values=new Map();return{values,getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};}
+
+test('eligible saved primary and split conversation IDs persist with a bounded pane ratio',()=>{
+ const storage=memoryStorage(),layout={primaryChatId:'11111111-1111-4111-8111-111111111111',splitChatId:'22222222-2222-4222-8222-222222222222',ratio:75};
+ assert.equal(writeSplitLayout(storage,layout),true);
+ assert.deepEqual(readSplitLayout(storage),{...layout,ratio:70});
+ assert.equal(shouldRestoreSplitLayout(readSplitLayout(storage),layout.primaryChatId,false,true),true);
+ assert.equal(shouldRestoreSplitLayout(readSplitLayout(storage),layout.primaryChatId,true,true),false);
+ assert.equal(shouldRestoreSplitLayout(readSplitLayout(storage),layout.primaryChatId,false,false),false);
+ assert.equal(shouldRestoreSplitLayout(readSplitLayout(storage),layout.splitChatId,false,true),false);
+ clearSplitLayout(storage);assert.equal(readSplitLayout(storage),null);
+});
+
+test('split restoration rejects duplicate, malformed, temporary-like, and corrupt state',()=>{
+ const storage=memoryStorage(),id='11111111-1111-4111-8111-111111111111';
+ assert.equal(writeSplitLayout(storage,{primaryChatId:id,splitChatId:id,ratio:50}),false);
+ storage.setItem('vaikunth.chat.split.v1',JSON.stringify({version:1,primaryChatId:id,splitChatId:id,ratio:50}));
+ assert.equal(readSplitLayout(storage),null);
+ storage.setItem('vaikunth.chat.split.v1','{');assert.equal(readSplitLayout(storage),null);
+});
+
+test('storage denial is non-fatal to split-pane use',()=>{
+ const storage={getItem(){throw Error('denied');},setItem(){throw Error('denied');},removeItem(){throw Error('denied');}};
+ assert.equal(readSplitLayout(storage),null);
+ assert.equal(writeSplitLayout(storage,{primaryChatId:'11111111-1111-4111-8111-111111111111',splitChatId:'22222222-2222-4222-8222-222222222222',ratio:52}),false);
+ assert.doesNotThrow(()=>clearSplitLayout(storage));
+});
