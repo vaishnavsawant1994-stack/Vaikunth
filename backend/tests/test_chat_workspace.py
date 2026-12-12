@@ -1000,7 +1000,6 @@ def test_message_model_filter_does_not_attribute_unstamped_messages_to_preferenc
     })
     assert saved.status_code==201,saved.text
     chat_id=saved.json()['id']
-
     def ids(model):
         result=api.get(P+'/search',params={'query':marker,'model':model})
         assert result.status_code==200,result.text
@@ -1008,6 +1007,23 @@ def test_message_model_filter_does_not_attribute_unstamped_messages_to_preferenc
 
     assert ids('qwen2.5:3b')=={'qwen-model-hit'}
     assert ids('llama3.2:latest')==set()
+
+def test_bookmarked_search_only_returns_matching_bookmarked_messages(api):
+    marker='bookmarksearchspecificmessage48106'
+    created=api.post(P+'/chats',json={
+        'title':'Bookmark search message filter',
+        'messages':[{'role':'user','content':marker+' first'},
+                    {'role':'assistant','content':marker+' selected'},
+                    {'role':'user','content':marker+' third'}],
+        'meta':{'bookmarks':[1]},
+    })
+    assert created.status_code==201,created.text
+    chat=created.json();bookmark_id=chat['meta']['bookmark_ids'][0]
+    result=api.get(P+'/search',params={'query':marker,'view':'bookmarked'})
+    assert result.status_code==200,result.text
+    hits=[item for item in result.json()['results'] if item['kind']=='message']
+    assert len(hits)==1
+    assert hits[0]['chat_id']==chat['id'] and hits[0]['message_id']==bookmark_id and hits[0]['ordinal']==1
 
 def test_search_rejects_invalid_or_reversed_date_filters(api):
     for params in (

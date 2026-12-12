@@ -1366,7 +1366,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
     terms=re.findall(r"[\w'-]+",query,flags=re.UNICODE)
     if not terms:raise HTTPException(422,'Search query must contain a word or number.')
     match=' AND '.join('"'+term.replace('"','""')+'"*' for term in terms)
-    def allowed(meta,raw,created='',message_model='',message_provider='',is_message=False):
+    def allowed(meta,raw,created='',message_model='',message_provider='',is_message=False,message_id='',ordinal=-1):
         if raw.get('kind')!='conversation':return False
         if meta.folder and folder_is_key_protected(c,meta.folder):
             if chat_private.cached_unlocked_key(protected_folder_ancestor(c,meta.folder)) is None:return False
@@ -1374,6 +1374,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             if not meta.archived or meta.deleted:return False
         elif meta.archived or meta.deleted:return False
         if view=='pinned' and not meta.pinned or view=='favorites' and not meta.favorite or view=='bookmarked' and not (meta.bookmarks or meta.bookmark_ids):return False
+        if view=='bookmarked' and is_message and message_id not in meta.bookmark_ids and ordinal not in meta.bookmarks:return False
         if folder_id and meta.folder!=folder_id or project_id and meta.project!=project_id or task_id and meta.task!=task_id or mode and meta.mode!=mode:return False
         if tag and tag.casefold() not in {v.strip().casefold() for v in raw.get('tags','').split(',')}:return False
         selected_model=message_model if is_message else meta.preferred_model
@@ -1425,7 +1426,7 @@ def search(request:Request,query:str,offset:int=0,limit:int=30,folder_id:str='',
             rows=c.execute(message_select+' ORDER BY rank,m.created DESC',(match,))
         for row in rows:
             raw,chat_meta=record_and_meta(row)
-            if not allowed(chat_meta,raw,row['created'],row['model'],row['provider'],is_message=True):continue
+            if not allowed(chat_meta,raw,row['created'],row['model'],row['provider'],is_message=True,message_id=row['message_id'],ordinal=row['ordinal']):continue
             matched_message_chats.add(row['chat_id'])
             add_result({'chat_id':row['chat_id'],'title':raw.get('title','Conversation'),'tags':raw.get('tags',''),'updated':raw.get('updated',''),'meta':chat_meta.model_dump(),'message_id':row['message_id'],'ordinal':row['ordinal'],'role':row['role'],'created':row['created'],'model':row['model'],'provider':row['provider'],'excerpt':row['excerpt'],'kind':'message','rank':row['rank']})
         if message_total is not None:total=message_total

@@ -170,6 +170,22 @@ def test_local_model_comparison_rejects_malformed_capabilities_without_inference
     assert 'not installed locally' in response.json()['detail']
     assert calls==[]
 
+def test_local_model_comparison_rejects_explicitly_empty_capabilities(monkeypatch):
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':
+            return {'models':[{'name':'no-capabilities:latest','capabilities':[]},{'name':'chat-capable:latest','capabilities':['completion']}]}
+        calls.append(path)
+        return {'message':{'content':'must not run'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={
+        'models':['no-capabilities:latest','chat-capable:latest'],
+        'messages':[{'role':'user','content':'Compare these models.'}],
+    })
+    assert response.status_code==409
+    assert 'not installed locally' in response.json()['detail']
+    assert calls==[]
+
 def test_local_model_comparison_rejects_aliases_of_the_same_installed_model(monkeypatch):
     calls=[]
     async def fake(method,path,**kwargs):

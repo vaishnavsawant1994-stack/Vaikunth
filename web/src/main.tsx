@@ -23,6 +23,7 @@ import {existingConversationTabIndex,workspaceTabAfterClose,workspaceTabFocusInd
 import {contextCitations,relatedMessageTarget} from './chat-context';
 import {shouldCreateInactiveOriginChat,unsavedChatAutosavePayload} from './chat-autosave';
 import {comparisonResultDisclosure} from './comparison-state';
+import {canApplyAutoTitleToTab} from './chat-title-state';
 import {stopMediaSessions} from './media-session';
 import {createDesktopWebSocket} from './desktop-websocket';
 import type {ContextCitation} from './chat-context';
@@ -377,8 +378,10 @@ function App() {
     try{
       const titled=await chatApi<ChatDocument>('/chats/'+saved.id+'/auto-title','POST',{revision:saved.revision,expected_title:expected,model});
       const tab=tabsRef.current.find(item=>item.id===tabId);
-      if(tab&&(!tab.chat||tab.chat.id===saved.id)&&(!tab.chat||tab.chat.revision===saved.revision)){updateWorkspaceTab(tabId,{chat:{...(tab.chat||saved),...titled,messages:tab.chat?.messages||saved.messages},title:titled.title,savedNotice:'Conversation saved with an AI-generated title.'});}
-      if(activeTabIdRef.current===tabId){setActiveChat(current=>!current||current.id===saved.id?{...(current||saved),...titled,messages:current?.messages||saved.messages}:current);setSavedNotice('Conversation saved with an AI-generated title.');}
+      const currentTarget=tab?.chat?{chatId:tab.chat.id,revision:tab.chat.revision}:null;
+      const canApply=!!tab&&canApplyAutoTitleToTab(currentTarget,saved.id,saved.revision);
+      if(canApply&&tab){updateWorkspaceTab(tabId,{chat:{...(tab.chat||saved),...titled,messages:tab.chat?.messages||saved.messages},title:titled.title,savedNotice:'Conversation saved with an AI-generated title.'});}
+      if(activeTabIdRef.current===tabId&&canApply){setActiveChat(current=>!current||current.id===saved.id&&current.revision===saved.revision?{...(current||saved),...titled,messages:current?.messages||saved.messages}:current);setSavedNotice('Conversation saved with an AI-generated title.');}
       setChatRefresh(x=>x+1);
     }catch{/* Title generation is optional; the saved conversation remains intact. */}
   }

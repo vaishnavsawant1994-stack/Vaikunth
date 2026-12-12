@@ -309,7 +309,9 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
                 # Older Ollama versions omit this field; retain compatibility.
                 chat_capable=True
             elif isinstance(capabilities,list):
-                chat_capable=not capabilities or any(value in {'completion','tools','vision'} for value in capabilities if isinstance(value,str))
+                # An explicitly empty capability list is a declaration that the
+                # model has no supported chat capability, not a legacy omission.
+                chat_capable=any(value in {'completion','tools','vision'} for value in capabilities if isinstance(value,str))
             else:
                 # A malformed capability declaration must not make an
                 # embedding-only model look safe for chat comparison.

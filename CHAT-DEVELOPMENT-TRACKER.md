@@ -1,3 +1,8 @@
+### 2026-12-12 CHAT-I explicit capability denial for model comparison
+
+- Model comparison previously treated an explicit empty Ollama `capabilities` list as chat-capable. The compatibility exception now applies only when older Ollama responses omit the field; a present list must include a recognized chat capability (`completion`, `tools`, or `vision`). Models with no declared chat capability are rejected before inference.
+- Regression confirms a model with `capabilities: []` is rejected even when paired with an installed completion model, and no model request is made. Verification: `.venv\Scripts\python.exe -m pytest -q backend/tests/test_chat.py` passed **23 tests**; `git diff --check` passed.
+- This is metadata-fixture test evidence only; no Ollama installation, real model inference, browser or native comparison was exercised. CHAT-I and v0.8 remain partial/unqualified.
 ### 2026-12-12 CHAT-N protected-message planning input
 
 - Supervised Agent planning read the last 20 canonical messages directly from SQLite. Protected-chat bodies use AES-GCM ciphertext there, so the local planner received `private1.` ciphertext instead of the user's authorized plaintext. Planning now decrypts each bounded selected message through the canonical protected-content helper while the folder is unlocked. The existing conversation access check rejects locked folders before any model request.
@@ -995,3 +1000,14 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - The protected per-chat attachment listing now sends `Cache-Control: no-store` because filenames and media types are decrypted with the folder key. API callers receive the same cache restriction as the current Files UI, reducing retention by ordinary HTTP caches after a protected view locks.
 - Regression verifies the private attachment listing returns the no-store response header; `backend/tests/test_setup_platform.py` passed **62/62**. This controls HTTP caching only; it does not encrypt the full database/profile or clear copies held by callers.
 - Packaged-native acceptance and whole-profile encryption remain open. CHAT-M and v0.8 remain partial/unqualified.
+
+### CHAT-G bookmarked-message search filter (2026-12-12)
+
+- The indexed search view=bookmarked filter previously admitted every matching message from a conversation that had any bookmark. It now checks each message hit against that conversation's stable bookmark IDs (and legacy ordinal bookmarks), while retaining conversation-level metadata matching behavior.
+- Added a synthetic regression with three messages matching the query and only the middle message bookmarked; the result contains exactly that bookmarked message. Focused tests passed **2/2** with .venv Python (test_bookmarked_search_only_returns_matching_bookmarked_messages and test_indexed_search_filter_matrix).
+- The focused backend coverage does not constitute a full regression run or browser/native search acceptance. CHAT-G remains partial and v0.8 unqualified.
+### CHAT-F auto-title response revision guard (2026-12-12)
+
+- Auto-title responses now update the active Chat state only when its canonical tab still targets the same conversation revision used for title generation. Previously the tab snapshot had a revision guard but the active-chat state checked only the tab ID, allowing a delayed response to overwrite newer in-memory metadata.
+- Regression covers matching revision, changed revision, switched conversation, and the unsaved-tab case. Focused test passed **1/1**; TypeScript checking and Vite passed (**475.92 KB JS / 139.86 KB gzip**); `git diff --check` passed.
+- This is unit/build evidence only; no live model, browser, or packaged-native title flow was exercised. CHAT-F and v0.8 remain partial/unqualified.
