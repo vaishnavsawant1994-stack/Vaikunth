@@ -834,7 +834,9 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
             encoded=reveal_inference_result(c,item['meta']['folder'],request_id,row['result'])
             completed_result=json.loads(encoded)
             return {'status':'completed','result':completed_result}
-        if row and row['status']=='running' and row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
+        if row and row['status']=='running':
+            if row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
+            raise HTTPException(409,'This inference request is still running in another Vaikunth runtime.')
         if row and row['status'] in ('interrupted','failed','cancelled') and not explicit_retry:
             raise HTTPException(409,'This request stopped before completion. Use the explicit retry action to run it again.')
         auto_save=auto_save_enabled(c,Meta.model_validate(item['meta']))
@@ -1776,7 +1778,18 @@ def purge(ident:str,request:Request,confirm:bool=False):
     with store(True) as c:
         item=conversation(c,ident)
         if not confirm or not item['meta']['deleted']:raise HTTPException(409,'Move to Recently Deleted and confirm permanent deletion first.')
-        c.execute('DELETE FROM records WHERE id=?',(ident,));sp.audit(c,'chat_purged','memory',ident);return {'deleted':True}
+        private_attachment_ids=[row['id'] for row in c.execute('SELECT id FROM private_attachments WHERE chat_id=?',(ident,)).fetchall()]
+        c.execute('DELETE FROM records WHERE id=?',(ident,));sp.audit(c,'chat_purged','memory',ident)
+    # Deletion triggers queued private-blob cleanup. Run it after the chat delete
+    # transaction commits so a failed database commit cannot leave a live row
+    # pointing at a blob that was already removed. The setup DB context retries
+    # queued unlinks and leaves failed items durable for the next request/startup.
+    with sp.db() as c:
+        sp.cleanup_private_attachment_files(c)
+        pending=bool(private_attachment_ids and c.execute(
+            'SELECT 1 FROM private_attachment_cleanup WHERE id IN ('+','.join('?' for _ in private_attachment_ids)+') LIMIT 1',
+            tuple(private_attachment_ids)).fetchone())
+    return {'deleted':True,'private_attachment_cleanup_pending':pending}
 
 _CONTEXT_QUERY_STOPWORDS=frozenset('a an and are as at be been but by can could did do does for from had has have how i if in into is it its may me might my of on or our please should so than that the their them then there these they this those through to too was we were what when where which who will with would you your'.split())
 MAX_CONTEXT_EMBEDDING_DIMENSIONS=8192

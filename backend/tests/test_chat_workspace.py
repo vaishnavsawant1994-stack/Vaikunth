@@ -2250,6 +2250,32 @@ def test_saved_inference_request_is_idempotent_and_restart_marks_interrupted(api
     state=api.get('/api/chat/requests/'+second).json()
     assert state['status']=='interrupted' and state['chat_id']==saved['id']
 
+def test_running_inference_request_cannot_be_replaced_by_another_runtime(api,monkeypatch):
+    from backend.ai_setup import Selection
+    saved=create(api,'Cross-runtime duplicate request',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','llama3.2:latest','local',user_id,'one authorized prompt')
+    monkeypatch.setattr(main,'RUNTIME_ID','runtime-b')
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    calls=[]
+    async def unexpected(*args,**kwargs):
+        calls.append(True)
+        return {'message':{'content':'duplicate response must not run'}}
+    monkeypatch.setattr(main,'ollama_request',unexpected)
+
+    response=api.post('/api/chat',json={
+        'request_id':request_id,'workspace_chat_id':saved['id'],'user_message_id':user_id,
+        'messages':[{'role':'user','content':'one authorized prompt'}],
+    })
+
+    assert response.status_code==409
+    assert 'another vaikunth runtime' in response.json()['detail'].lower()
+    assert calls==[]
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT status,runtime_id FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        assert tuple(row)==('running','runtime-a')
+
 def test_activity_lists_completed_and_interrupted_saved_requests(api):
     saved=create(api,'Request activity')
     completed,interrupted=str(uuid.uuid4()),str(uuid.uuid4())

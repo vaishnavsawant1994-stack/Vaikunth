@@ -1,3 +1,7 @@
+### 2026-12-12 CHAT-D cross-runtime request guard and CHAT-J private purge cleanup
+
+- Saved inference request IDs already running under another Vaikunth runtime now return HTTP 409 without contacting the model or replacing the original runtime state. Permanent-chat purge now removes private attachment blobs after the database deletion commits; failed unlinks remain in the durable cleanup queue for retry.
+- Focused synthetic checks passed: CHAT-D **1/1**; CHAT-J **2/2**. These are focused regressions only, not a full backend suite or packaged UI acceptance. CHAT-D/J and v0.8 remain partial/unqualified.
 ### 2026-12-12 CHAT-C native 10,000-message acceptance and virtual-list accessibility
 
 - Main and split virtual message lists now expose `role=list` / `role=listitem`, absolute `aria-posinset` values based on the loaded page offset, and the canonical full `aria-setsize`. Previously the attributes restarted at 1 and advertised only the currently loaded page. Two frontend regressions cover both renderers.

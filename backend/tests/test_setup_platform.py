@@ -238,6 +238,59 @@ def test_private_attachment_requires_a_protected_canonical_chat_and_same_key_sco
     with s.db() as db:db.execute('UPDATE private_attachments SET folder_id=? WHERE id=?',(second['id'],upload.json()['id']))
     assert c.get(f"/api/setup/chat-private/files/{upload.json()['id']}/content").status_code==409
 
+def test_permanent_chat_purge_cleans_private_attachment_blobs_after_commit(c):
+    folder,chat=make_protected_chat(c,'Synthetic purge attachment cleanup')
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('purge-private.txt',b'purge private attachment bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment=uploaded.json()
+    with s.db() as db:
+        storage=db.execute('SELECT storage_name FROM private_attachments WHERE id=?',(attachment['id'],)).fetchone()['storage_name']
+    blob=s.ROOT/'attachments'/storage
+    assert blob.exists()
+
+    detail=c.get(f"/api/chat-workspace/chats/{chat['id']}").json()
+    deleted=c.put(f"/api/chat-workspace/chats/{chat['id']}/organize",json={
+        'title':detail['title'],'tags':detail['tags'],'revision':detail['revision'],
+        'meta':{**detail['meta'],'deleted':True},
+    })
+    assert deleted.status_code==200,deleted.text
+    purged=c.delete(f"/api/chat-workspace/chats/{chat['id']}",params={'confirm':True})
+    assert purged.status_code==200 and purged.json()=={'deleted':True,'private_attachment_cleanup_pending':False}
+    assert not blob.exists()
+    with s.db() as db:
+        assert db.execute('SELECT 1 FROM private_attachments WHERE id=?',(attachment['id'],)).fetchone() is None
+        assert db.execute('SELECT 1 FROM private_attachment_cleanup WHERE id=?',(attachment['id'],)).fetchone() is None
+
+def test_permanent_chat_purge_keeps_private_blob_cleanup_retryable(c,monkeypatch):
+    folder,chat=make_protected_chat(c,'Synthetic retry purge attachment cleanup')
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('purge-retry-private.txt',b'retry private attachment bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment=uploaded.json()
+    with s.db() as db:
+        storage=db.execute('SELECT storage_name FROM private_attachments WHERE id=?',(attachment['id'],)).fetchone()['storage_name']
+    blob=s.ROOT/'attachments'/storage
+    real_unlink=Path.unlink
+    def fail_target(self,*args,**kwargs):
+        if self==blob:raise OSError('synthetic temporary filesystem failure')
+        return real_unlink(self,*args,**kwargs)
+    detail=c.get(f"/api/chat-workspace/chats/{chat['id']}").json()
+    deleted=c.put(f"/api/chat-workspace/chats/{chat['id']}/organize",json={
+        'title':detail['title'],'tags':detail['tags'],'revision':detail['revision'],
+        'meta':{**detail['meta'],'deleted':True},
+    })
+    assert deleted.status_code==200,deleted.text
+    monkeypatch.setattr(Path,'unlink',fail_target)
+    purged=c.delete(f"/api/chat-workspace/chats/{chat['id']}",params={'confirm':True})
+    assert purged.status_code==200 and purged.json()=={'deleted':True,'private_attachment_cleanup_pending':True}
+    assert blob.exists()
+    with s.db() as db:
+        assert db.execute('SELECT 1 FROM private_attachment_cleanup WHERE id=?',(attachment['id'],)).fetchone()
+
+    monkeypatch.setattr(Path,'unlink',real_unlink)
+    with s.db() as db:
+        assert db.execute('SELECT 1 FROM private_attachment_cleanup WHERE id=?',(attachment['id'],)).fetchone() is None
+    assert not blob.exists()
+
 def test_private_attachment_store_migrates_additively_for_existing_setup_database(monkeypatch,tmp_path):
     old_root=tmp_path/'legacy-setup';old_root.mkdir()
     monkeypatch.setattr(s,'ROOT',old_root)
