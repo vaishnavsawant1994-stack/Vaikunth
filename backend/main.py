@@ -250,6 +250,7 @@ async def plan_agent_run(chat_id:str,body:chat_agents.PlanRequest,http_request:R
         if item['revision']!=body.revision:
             raise HTTPException(409,'Conversation changed; reload before planning.')
         rows=c.execute('SELECT message_id,role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 20',(chat_id,)).fetchall()[::-1]
+        has_user_request=c.execute("SELECT 1 FROM chat_messages WHERE chat_id=? AND role='user' LIMIT 1",(chat_id,)).fetchone() is not None
         selected=[];budget=24000
         for row in reversed(rows):
             content=chat_workspace.reveal_chat_content(c,item['meta']['folder'],row['message_id'],row['content'])
@@ -260,7 +261,7 @@ async def plan_agent_run(chat_id:str,body:chat_agents.PlanRequest,http_request:R
             budget-=len(content)
             if budget<=0:break
         selected.reverse()
-    if not rows:
+    if not rows or not has_user_request:
         raise HTTPException(409,'Save a user request in this Agent chat before planning.')
     model=ai_setup.valid_model(body.model or item['meta']['preferred_model'] or ai_setup.selection().model)
     try:

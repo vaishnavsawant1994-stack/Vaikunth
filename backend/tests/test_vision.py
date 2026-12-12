@@ -182,6 +182,18 @@ def test_consent_bound_to_provider_and_model(client,monkeypatch):
 def test_upload_gate(client):
     assert client.post('/api/vision/analyze',content=b'',headers={'Content-Length':str(vision.MAX_UPLOAD+65537)}).status_code==413
 
+@pytest.mark.parametrize('options',[
+    '{',
+    ' '*16001,
+    json.dumps({'masks':[{'x':0,'y':0,'w':.1,'h':.1}]*17}),
+    '{"seconds":NaN}',
+])
+def test_invalid_vision_options_are_rejected_before_image_preparation(client,monkeypatch,options):
+    def unexpected(*_args,**_kwargs):raise AssertionError('Invalid options must be rejected before image processing.')
+    monkeypatch.setattr(vision,'prepare',unexpected)
+    result=client.post('/api/vision/analyze',files={'file':('fixture.png',sample(),'image/png')},data={'options':options})
+    assert result.status_code==422
+
 @pytest.mark.parametrize('provider',['huggingface','azure-openai','custom'])
 def test_additional_multimodal(client,monkeypatch,provider):
     from backend import vision_providers as vp

@@ -221,6 +221,55 @@ def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(a
     invalid=api.post(P+'/export/scope',json={'scope':'folder','scope_id':str(uuid.uuid4()),'format':'json'})
     assert invalid.status_code==404
 
+def test_folder_tree_import_normalizes_case_variant_uuid_references(api):
+    root=folder(api,'Synthetic uppercase UUID export root')
+    child=folder(api,'Synthetic uppercase UUID export child',root['id'])
+    saved=create(api,'Synthetic uppercase UUID folder chat',{'folder':child['id']})
+    exported=api.post(P+'/export/scope',json={'scope':'folder','scope_id':root['id'],'format':'json'})
+    assert exported.status_code==200,exported.text
+    bundle=exported.json()
+    folders={item['id']:item for item in bundle['folders']}
+    root_id=root['id'].upper();child_id=child['id'].upper()
+    folders[root['id']]['id']=root_id
+    folders[child['id']]['id']=child_id
+    folders[child['id']]['folder']['parent']=root_id
+    chat=next(item for item in bundle['chats'] if item['title']==saved['title'])
+    chat['meta']['folder']=child_id
+
+    preview=api.post(P+'/import/folder-tree/preview',json=bundle)
+    assert preview.status_code==200,preview.text
+    imported=api.post(P+'/import/folder-tree',json=bundle)
+    assert imported.status_code==201,imported.text
+    restored=api.get(P+'/chats/'+imported.json()['chats'][0]['id']).json()
+    library=api.get(P+'/library').json()['folders']
+    copied_root=next(item for item in library if item['name']==root['name'] and item['id']!=root['id'])
+    copied_child=next(item for item in library if item['name']==child['name'] and item['id']!=child['id'])
+    assert copied_child['parent']==copied_root['id']
+    assert restored['meta']['folder']==copied_child['id']
+
+def test_encrypted_archive_import_normalizes_case_variant_attachment_links(api):
+    uploaded=api.post('/api/setup/files',files={'file':('uppercase-id.txt',b'case variant UUID attachment payload','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    chat=create(api,'Synthetic uppercase attachment link archive',{'linked_files':[uploaded.json()['record_id']]})
+    password='synthetic uppercase attachment archive password'
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':password})
+    assert exported.status_code==200,exported.text
+    archive=sp.decrypt_chat_archive(exported.json()['envelope'],password)
+    record_id=archive['attachments'][0]['record_id']
+    attachment_id=archive['attachments'][0]['id']
+    archive['attachments'][0]['record_id']=record_id.upper()
+    archive['attachments'][0]['id']=attachment_id.upper()
+    archive['chats'][0]['meta']['linked_files']=[record_id.upper()]
+    envelope=sp.encrypt_chat_archive(json.dumps(archive,separators=(',',':')).encode(),password)
+
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':envelope,'password':password})
+    assert preview.status_code==200 and preview.json()['attachment_count']==1,preview.text
+    imported=api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password,'confirm':True})
+    assert imported.status_code==201,imported.text
+    restored=api.get(P+'/chats/'+imported.json()['chats'][0]['id']).json()
+    assert len(restored['meta']['linked_files'])==1
+    assert api.get('/api/setup/files/'+next(item for item in api.get('/api/setup/files').json()['files'] if item['record_id']==restored['meta']['linked_files'][0])['id']+'/content').content==b'case variant UUID attachment payload'
+
 def test_empty_folder_tree_can_be_exported_and_restored(api):
     empty=folder(api,'वाइकुंठ export root');child=folder(api,'資料 export folder',empty['id'])
     plain=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'json'})

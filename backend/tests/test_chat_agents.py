@@ -259,6 +259,38 @@ def test_agent_mode_and_local_only_are_required(api, monkeypatch):
     assert api.get(P + '/chats/' + ordinary['id'] + '/agent-runs').status_code == 403
 
 
+def test_agent_planning_requires_a_saved_user_request_before_model_call(api, monkeypatch):
+    calls=[]
+
+    async def ollama(method, path, **kwargs):
+        calls.append((method,path))
+        if path=='/api/tags':
+            return {'models':[{'name':'synthetic-local:latest'}]}
+        return {'message':{'content':json.dumps({
+            'summary':'An assistant-only conversation must not create a plan.',
+            'tasks':[{'title':'Review synthetic plan','description':'Record the local planning check.'}],
+        })}}
+
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    monkeypatch.setattr(main,'ollama_request',ollama)
+    response=api.post(P+'/chats',json={
+        'title':'Assistant-only synthetic agent conversation',
+        'messages':[{'role':'assistant','content':'A prior assistant-only suggestion.'}],
+        'meta':{'mode':'agent','local_only':True},
+    })
+    assert response.status_code==201,response.text
+    chat=response.json()
+
+    planned=plan(api,chat)
+    assert planned.status_code==409,planned.text
+    assert planned.json()['detail']=='Save a user request in this Agent chat before planning.'
+    assert calls==[]
+    assert api.get(P+f"/chats/{chat['id']}/agent-runs").json()['runs']==[]
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM chat_agent_runs WHERE chat_id=?",(chat['id'],)).fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==0
+
+
 def test_agent_planner_rejects_external_execution_suggestions(api, monkeypatch):
     fake_local_planner(monkeypatch, [{
         'summary': 'Inspect the benchmark.',

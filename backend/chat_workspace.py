@@ -2315,8 +2315,8 @@ def prepare_import(p:ImportChat,folder_map:dict[str,str]|None=None,file_map:dict
     messages=[Message(id=ids[n],role=x.role,content=x.content,parent_id=mapping.get(x.parent_id,'') if x.parent_id else '',provider=x.provider,model=x.model) for n,x in enumerate(p.messages)]
     bookmark_ids=[mapping[x] for x in p.meta.bookmark_ids if x in mapping]
     bookmark_ids.extend(ids[n] for n in p.meta.bookmarks if 0<=n<len(ids))
-    mapped_folder=(folder_map or {}).get(p.meta.folder,'')
-    mapped_files=list(dict.fromkeys((file_map or {})[ident] for ident in p.meta.linked_files if ident in (file_map or {})))
+    mapped_folder=(folder_map or {}).get(archive_uuid_reference(p.meta.folder),'')
+    mapped_files=list(dict.fromkeys((file_map or {})[archive_uuid_reference(ident)] for ident in p.meta.linked_files if archive_uuid_reference(ident) in (file_map or {})))
     return Save(title=p.title,tags=p.tags,messages=messages,meta=Meta(local_only=True,folder=mapped_folder,mode=p.meta.mode,notes=p.meta.notes,summary=p.meta.summary,bookmark_ids=list(dict.fromkeys(bookmark_ids)),linked_files=mapped_files))
 
 def validate_folder_tree_import(p:FolderTreeImport):
@@ -2325,7 +2325,9 @@ def validate_folder_tree_import(p:FolderTreeImport):
         try:ident=str(uuid.UUID(item.id))
         except ValueError:raise HTTPException(422,'Folder bundle contains an invalid folder ID.')
         if ident in folders:raise HTTPException(422,'Folder bundle contains duplicate folder IDs.')
-        folders[ident]=item.folder
+        try:parent=str(uuid.UUID(item.folder.parent)) if item.folder.parent else ''
+        except (ValueError,TypeError):raise HTTPException(422,'Folder bundle contains an invalid parent folder ID.')
+        folders[ident]=item.folder.model_copy(update={'parent':parent})
     for ident,item in folders.items():
         if item.parent and item.parent not in folders:raise HTTPException(422,'Folder bundle has a parent reference outside its folder tree.')
     depths={}
@@ -2341,10 +2343,18 @@ def validate_folder_tree_import(p:FolderTreeImport):
     for number,item in enumerate(p.chats,1):
         source_ids=[message.id for message in item.messages if message.id]
         if len(set(source_ids))!=len(source_ids):raise HTTPException(422,f'Chat {number} contains duplicate message IDs.')
-        if item.meta.folder and item.meta.folder not in folders:raise HTTPException(422,f'Chat {number} references a folder outside the exported tree.')
+        if item.meta.folder:
+            try:folder_id=str(uuid.UUID(item.meta.folder))
+            except (ValueError,TypeError):raise HTTPException(422,f'Chat {number} contains an invalid folder ID.')
+            if folder_id not in folders:raise HTTPException(422,f'Chat {number} references a folder outside the exported tree.')
         if item.meta.project or item.meta.task or item.meta.linked_files or item.meta.linked_memories:
             warnings.append(f'{item.title}: project, task and linked-record relationships are omitted; imported chats remain local-only.')
     return folders,depths,warnings
+
+def archive_uuid_reference(value):
+    """Normalize UUID-shaped references so valid archives are portable across case variants."""
+    try:return str(uuid.UUID(value))
+    except (ValueError,TypeError,AttributeError):return value
 
 @router.post('/import/folder-tree/preview')
 def preview_folder_tree_import(p:FolderTreeImport,request:Request,allow_attachments=False):
@@ -2352,11 +2362,11 @@ def preview_folder_tree_import(p:FolderTreeImport,request:Request,allow_attachme
     if p.attachments and not allow_attachments:raise HTTPException(403,'Managed attachment bytes can only be restored from a password-encrypted Chat archive.')
     folders,_,warnings=validate_folder_tree_import(p)
     if p.attachments:
-        attached={item.record_id for item in p.attachments}
+        attached={archive_uuid_reference(item.record_id) for item in p.attachments}
         warnings=[warning for warning in warnings if 'linked-record relationships' not in warning]
         for chat in p.chats:
-            if chat.meta.project or chat.meta.task or chat.meta.linked_memories or any(ident not in attached for ident in chat.meta.linked_files):warnings.append(f'{chat.title}: project, task, memory, and non-attachment linked records are omitted; included managed attachments will be restored locally.')
-    return {'valid':True,'folder_count':len(folders),'chat_count':len(p.chats),'message_count':sum(len(chat.messages) for chat in p.chats),'titles':[chat.title for chat in p.chats],'folder_names':[folders[item.id].name for item in p.folders],'warnings':warnings,'creates_new_folder_tree_and_local_copies':True,'message_ids_will_be_remapped':True}
+            if chat.meta.project or chat.meta.task or chat.meta.linked_memories or any(archive_uuid_reference(ident) not in attached for ident in chat.meta.linked_files):warnings.append(f'{chat.title}: project, task, memory, and non-attachment linked records are omitted; included managed attachments will be restored locally.')
+    return {'valid':True,'folder_count':len(folders),'chat_count':len(p.chats),'message_count':sum(len(chat.messages) for chat in p.chats),'titles':[chat.title for chat in p.chats],'folder_names':[folders[archive_uuid_reference(item.id)].name for item in p.folders],'warnings':warnings,'creates_new_folder_tree_and_local_copies':True,'message_ids_will_be_remapped':True}
 
 @router.post('/import/folder-tree',status_code=201)
 def import_folder_tree(p:FolderTreeImport,request:Request):
@@ -2781,7 +2791,7 @@ def validate_v4_private_attachments(archive:EncryptedArchiveV4):
             if ident in seen or chat_id not in chats or folder_id not in protected:raise ValueError()
             seen.add(ident)
             chat=chats[chat_id]
-            current=chat.meta.folder;seen_folders=set();key_folder=''
+            current=str(uuid.UUID(chat.meta.folder)) if chat.meta.folder else '';seen_folders=set();key_folder=''
             while current:
                 if current in seen_folders or current not in folders or len(seen_folders)>=32:raise ValueError()
                 seen_folders.add(current)
@@ -2803,7 +2813,11 @@ def validate_v4_private_attachments(archive:EncryptedArchiveV4):
 
 def validate_archive_attachments(archive):
     attachments=getattr(archive,'attachments',[])
-    linked={ident for chat in getattr(archive,'chats',[archive]) for ident in chat.meta.linked_files}
+    linked=set()
+    for chat in getattr(archive,'chats',[archive]):
+        for ident in chat.meta.linked_files:
+            try:linked.add(str(uuid.UUID(ident)))
+            except (ValueError,TypeError):linked.add(ident)
     decoded=[];total=0;seen_ids=set();seen_record_ids=set()
     for item in attachments:
         try:
