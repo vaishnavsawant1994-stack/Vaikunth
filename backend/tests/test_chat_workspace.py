@@ -389,6 +389,26 @@ def test_encrypted_chat_archive_rejects_attachment_path_outside_storage_root(api
     assert 'invalid storage reference' in response.json()['detail']
     assert outside.read_bytes()==payload
 
+
+def test_encrypted_archive_preview_rejects_case_variant_duplicate_attachment_record_ids(api):
+    uploaded=api.post('/api/setup/files',files={'file':('canonical-id.txt',b'canonical ID test bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment=uploaded.json()
+    chat=create(api,'Canonical attachment ID chat',{'linked_files':[attachment['record_id']]})
+    password='synthetic canonical attachment archive passphrase'
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':password})
+    assert exported.status_code==200,exported.text
+    payload=sp.decrypt_chat_archive(exported.json()['envelope'],password)
+    original=payload['attachments'][0]
+    duplicate={**original,'id':str(uuid.uuid4()),'record_id':original['record_id'].upper()}
+    assert duplicate['record_id']!=original['record_id']
+    payload['attachments'].append(duplicate)
+    malformed=sp.encrypt_chat_archive(json.dumps(payload,separators=(',',':')).encode(),password)
+
+    preview=api.post(P+'/import/encrypted/preview',json={'envelope':malformed,'password':password})
+    assert preview.status_code==422
+    assert preview.json()['detail']=='Encrypted Chat archive contains duplicate attachment IDs.'
+
 def test_encrypted_folder_archive_deduplicates_shared_attachment_and_preserves_links(api):
     root=folder(api,'Shared attachment archive root')
     child=folder(api,'Shared attachment archive child',root['id'])
@@ -1182,6 +1202,23 @@ def test_local_ai_analysis_rejects_oversized_review_items_without_saving(api,mon
     assert response.status_code==502
     assert response.json()['detail']=='The local model returned invalid analysis; no suggestion was saved.'
     assert api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']==[]
+
+def test_local_ai_analysis_rejects_whitespace_only_title_without_saving(api,monkeypatch):
+    from backend.ai_setup import Selection
+    chat=create(api,'Whitespace title rejection')
+    async def fake_ollama(method,path,**kwargs):
+        if method=='GET':return {'models':[{'name':'local:3b'}]}
+        return {'message':{'content':json.dumps({'title':' \t\n ','summary':'A supported summary.'})}}
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+    response=api.post(P+f"/chats/{chat['id']}/analyze",json={'revision':chat['revision']})
+    assert response.status_code==502
+    assert response.json()['detail']=='The local model returned invalid analysis; no suggestion was saved.'
+    assert api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions']==[]
+
+def test_local_ai_analysis_normalizes_suggested_title_whitespace():
+    analysis=chat_workspace.ChatAnalysis(title='  Local   conversation\n summary  ',summary='A grounded summary.')
+    assert analysis.title=='Local conversation summary'
 
 def test_schema_v3_suggestion_migration_preserves_summary_provenance(api):
     chat=create(api,'Schema v3 AI summary')

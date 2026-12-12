@@ -309,6 +309,13 @@ class ChatAnalysis(Strict):
     open_questions: list[SuggestionText]=Field(default_factory=list,max_length=12)
     next_steps: list[SuggestionText]=Field(default_factory=list,max_length=12)
 
+    @field_validator('title')
+    @classmethod
+    def normalize_title(cls,value:str)->str:
+        normalized=' '.join(value.split())
+        if not normalized:raise ValueError('Suggested title cannot be blank.')
+        return normalized
+
 class AnalysisDecision(Strict):
     action: Literal['accept','dismiss']
     revision: str=Field(min_length=1,max_length=64)
@@ -2780,13 +2787,17 @@ def validate_v4_private_attachments(archive:EncryptedArchiveV4):
 
 def validate_archive_attachments(archive):
     attachments=getattr(archive,'attachments',[])
-    if len({item.id for item in attachments})!=len(attachments) or len({item.record_id for item in attachments})!=len(attachments):
-        raise HTTPException(422,'Encrypted Chat archive contains duplicate attachment IDs.')
     linked={ident for chat in getattr(archive,'chats',[archive]) for ident in chat.meta.linked_files}
-    decoded=[];total=0
+    decoded=[];total=0;seen_ids=set();seen_record_ids=set()
     for item in attachments:
         try:
             ident=str(uuid.UUID(item.id));record_id=str(uuid.UUID(item.record_id))
+        except (ValueError,TypeError) as exc:
+            raise HTTPException(422,'Encrypted Chat archive contains invalid attachment data.') from exc
+        if ident in seen_ids or record_id in seen_record_ids:
+            raise HTTPException(422,'Encrypted Chat archive contains duplicate attachment IDs.')
+        seen_ids.add(ident);seen_record_ids.add(record_id)
+        try:
             record=sp.validate_record(item.record)
             ext=Path(item.filename).suffix.casefold()
             if '/' in item.filename or '\\' in item.filename or Path(item.filename).name!=item.filename or record.module!='knowledge' or record.kind!='document' or ext not in sp.ATTACHMENT_TYPES or item.media_type not in sp.ATTACHMENT_TYPES[ext]:raise ValueError()
