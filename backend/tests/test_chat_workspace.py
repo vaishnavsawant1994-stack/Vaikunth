@@ -1345,6 +1345,24 @@ def test_summary_history_becomes_outdated_when_new_messages_are_appended(api):
     assert appended.status_code==200,appended.text
     assert api.get(history_path).json()['versions'][0]['outdated'] is True
 
+@pytest.mark.parametrize('state', ['archived','deleted'])
+def test_summary_restore_requires_conversation_to_be_active(api,state):
+    chat=create(api,'Inactive summary restore')
+    analysis=chat_workspace.ChatAnalysis(title='Inactive summary restore',summary='Earlier reviewed summary.')
+    suggestion=chat_workspace.save_ai_suggestion(chat['id'],chat['revision'],'local:test',0,1,analysis)
+    accepted=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_summary':True})
+    assert accepted.status_code==200,accepted.text
+    version=accepted.json()['summary_version_id']
+    current=api.get(P+f"/chats/{chat['id']}").json()
+    edited=api.put(P+f"/chats/{chat['id']}",json={'title':current['title'],'messages':current['messages'],'revision':current['revision'],'tags':current['tags'],'meta':{**current['meta'],'summary':'Newer user summary.'}})
+    assert edited.status_code==200,edited.text
+    inactive=organize(api,edited.json(),**{state:True})
+    assert inactive.status_code==200,inactive.text
+    restored=api.post(P+f"/chats/{chat['id']}/summaries/{version}/restore",json={'revision':inactive.json()['revision']})
+    assert restored.status_code==409
+    unchanged=api.get(P+f"/chats/{chat['id']}").json()
+    assert unchanged['meta']['summary']=='Newer user summary.'
+
 def test_ai_task_suggestion_requires_current_reviewable_revision(api):
     chat=create(api,'Task suggestion revision guard')
     analysis=chat_workspace.ChatAnalysis(title='Reviewed',summary='',task_suggestions=['Inspect the test fixture'])

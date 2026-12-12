@@ -681,6 +681,7 @@ def restore_summary_version(ident:str,version_id:str,p:SummaryRestoreRequest,req
     except ValueError:raise HTTPException(422,'Summary version ID must be a UUID.')
     with store(True) as c:
         item=conversation(c,ident,include_messages=False)
+        if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before restoring a summary version.')
         if item['revision']!=p.revision:raise HTTPException(409,'Conversation changed; reload before restoring a summary.')
         row=c.execute('SELECT * FROM chat_summary_versions WHERE id=? AND chat_id=?',(version_id,ident)).fetchone()
         if not row:raise HTTPException(404,'Summary version not found in this conversation.')

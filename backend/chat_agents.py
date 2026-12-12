@@ -144,12 +144,16 @@ def _run(c, run_id):
     row = c.execute('SELECT * FROM chat_agent_runs WHERE run_id=?', (run_id,)).fetchone()
     if not row:
         raise HTTPException(404, 'Agent run not found.')
+    item = cw.conversation(c, row['chat_id'], include_messages=False)
+    folder_id = item['meta']['folder']
+    summary = cw.reveal_private_json(c, folder_id, f"agent-run:{run_id}:summary", row['summary'])
     steps = []
     for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index', (run_id,)):
+        arguments = cw.reveal_private_json(c, folder_id, f"agent-run:{run_id}:step:{step['step_index']}", step['arguments'])
         record = sp.get_record(c, step['record_id']) if step['record_id'] else None
         steps.append({
             'index': step['step_index'], 'tool': step['tool'],
-            'arguments': json.loads(step['arguments']), 'status': step['status'],
+            'arguments': json.loads(arguments), 'status': step['status'],
             'attempt_count': step['attempt_count'], 'last_error': step['last_error'],
             'result': ({'task': record} if record else None),
         })
@@ -159,7 +163,7 @@ def _run(c, run_id):
         run_status = 'failed'
     return {
         'run_id': row['run_id'], 'chat_id': row['chat_id'], 'request_id': row['request_id'],
-        'revision': row['revision'], 'model': row['model'], 'summary': row['summary'],
+        'revision': row['revision'], 'model': row['model'], 'summary': summary,
         'status': run_status, 'created': row['created'], 'updated': row['updated'],
         'steps': steps, 'completed_steps': sum(s['status'] == 'completed' for s in steps),
         'total_steps': len(steps),
@@ -183,12 +187,15 @@ def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
             raise HTTPException(409, 'Conversation changed while the agent plan was generated.')
         run_id = str(uuid.uuid4())
         now = sp.now()
+        summary = cw.protect_private_json(c, item['meta']['folder'], f'agent-run:{run_id}:summary', plan.summary)
         c.execute('INSERT INTO chat_agent_runs VALUES (?,?,?,?,?,?,?,?,?)', (
-            run_id, chat_id, request_id, revision, model, plan.summary, 'awaiting_approval', now, now,
+            run_id, chat_id, request_id, revision, model, summary, 'awaiting_approval', now, now,
         ))
         for index, task in enumerate(plan.tasks):
+            arguments = task.model_dump_json()
+            arguments = cw.protect_private_json(c, item['meta']['folder'], f'agent-run:{run_id}:step:{index}', arguments)
             c.execute('INSERT INTO chat_agent_steps(run_id,step_index,tool,arguments,status,record_id,created,updated) VALUES (?,?,?,?,?,?,?,?)', (
-                run_id, index, 'create_workspace_task', task.model_dump_json(),
+                run_id, index, 'create_workspace_task', arguments,
                 'awaiting_approval', None, now, now,
             ))
         sp.audit(c, 'chat_agent_plan_created', 'workspace', run_id)
@@ -253,7 +260,8 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             raise HTTPException(409, 'This agent step is no longer awaiting approval.')
         if step['tool'] != 'create_workspace_task':
             raise HTTPException(403, 'This tool is not in the restricted local registry.')
-        args = ProposedTask.model_validate_json(step['arguments'])
+        arguments = cw.reveal_private_json(c, item['meta']['folder'], f"agent-run:{run_id}:step:{step_index}", step['arguments'])
+        args = ProposedTask.model_validate_json(arguments)
         if not safe_task(args):
             raise HTTPException(409, 'This saved plan contains a task requiring external access or execution. Generate a fresh plan before approving actions.')
         now = sp.now()

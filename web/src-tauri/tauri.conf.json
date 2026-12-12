@@ -17,7 +17,7 @@
         "title": "Vaikunth Desktop",
         "width": 1280,
         "height": 850,
-        "minWidth": 900,
+        "minWidth": 720,
         "minHeight": 650,
         "center": true,
         "resizable": true,

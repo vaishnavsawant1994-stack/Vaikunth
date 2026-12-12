@@ -1,4 +1,5 @@
 import json
+import asyncio
 import httpx
 from fastapi.testclient import TestClient
 from backend import main
@@ -114,6 +115,34 @@ def test_local_model_comparison_runs_selected_models_sequentially_without_persis
     assert body['execution']=='sequential' and body['persisted'] is False
     assert [x['reply'] for x in body['results']]==['reply from qwen2.5:3b','reply from llama3.2:latest']
     assert all(x['provider']=='local' and x['usage']['eval_count']==7 for x in body['results'])
+
+def test_aborted_comparison_cancels_the_in_flight_local_model_request(monkeypatch):
+    cancelled=[]
+
+    class DisconnectingRequest:
+        def __init__(self):self.checks=0
+        async def is_disconnected(self):
+            self.checks+=1
+            return self.checks>=3
+
+    async def fake(method,path,**kwargs):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.append((method,path))
+            raise
+
+    monkeypatch.setattr(main,'ollama_request',fake)
+
+    async def run():
+        try:
+            await main.ollama_request_for_client(DisconnectingRequest(),'POST','/api/chat')
+        except asyncio.CancelledError:
+            return
+        assert False, 'A disconnected comparison should cancel its active model call.'
+
+    asyncio.run(run())
+    assert cancelled==[('POST','/api/chat')]
 
 def test_local_model_comparison_reports_setup_memory_context_sources(monkeypatch):
     async def fake(method,path,**kwargs):

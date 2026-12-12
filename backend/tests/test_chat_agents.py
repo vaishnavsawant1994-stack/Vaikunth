@@ -123,6 +123,20 @@ def test_agent_planning_decrypts_protected_chat_messages_before_local_inference(
     assert planned.status_code == 200, planned.text
     assert marker in prompts[0] and 'private1.' not in prompts[0]
 
+    # Protected chat content may be used by explicitly local planning, but its
+    # derived plan must remain encrypted at rest until protected derived-data
+    # storage can be handled as a first-class feature.
+    run_id = planned.json()['run_id']
+    with sp.db() as c:
+        run_row = c.execute('SELECT summary FROM chat_agent_runs WHERE run_id=?', (run_id,)).fetchone()
+        step_row = c.execute('SELECT arguments FROM chat_agent_steps WHERE run_id=?', (run_id,)).fetchone()
+        assert run_row['summary'].startswith('private1.')
+        assert step_row['arguments'].startswith('private1.')
+        assert 'A protected local planning check.' not in run_row['summary']
+        assert 'Review protected plan input' not in step_row['arguments']
+    assert planned.json()['summary'] == 'A protected local planning check.'
+    assert planned.json()['steps'][0]['arguments']['title'] == 'Review protected plan input'
+
     assert api.post(P + f"/folders/{folder['id']}/lock").status_code == 200
     denied = api.post(P + f"/chats/{chat['id']}/agent-runs/plan", json={
         'revision': chat['revision'], 'request_id': str(uuid.uuid4()), 'model': 'synthetic-local:latest',
