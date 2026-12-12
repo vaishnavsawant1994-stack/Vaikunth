@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSplitPanePreferences,writeSplitPanePreferences} from '../src/split-pane-state.ts';
+import {readSplitPanePreferences,splitPaneHasUnsavedChanges,writeSplitPanePreferences} from '../src/split-pane-state.ts';
 import {isSplitHistoryRevisionCurrent,SplitHistoryGate} from '../src/split-history.ts';
 
 test('split-pane model and context preferences persist independently per conversation',()=>{
@@ -37,4 +37,11 @@ test('split history pages from a changed conversation revision are rejected',()=
   assert.equal(isSplitHistoryRevisionCurrent('rev-a','rev-a'),true);
   assert.equal(isSplitHistoryRevisionCurrent('rev-a','rev-b'),false);
   assert.equal(isSplitHistoryRevisionCurrent('','rev-a'),false);
+});
+
+test('clean split pane does not require a destructive-transition confirmation',()=>{
+  assert.equal(splitPaneHasUnsavedChanges(0,''),false);
+  assert.equal(splitPaneHasUnsavedChanges(0,'  \n  '),false);
+  assert.equal(splitPaneHasUnsavedChanges(1,''),true);
+  assert.equal(splitPaneHasUnsavedChanges(0,'unsent draft'),true);
 });

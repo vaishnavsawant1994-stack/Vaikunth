@@ -6,3 +6,4 @@ export function readSplitPanePreferences(storage:Pick<Storage,'getItem'>,chatId:
 export function writeSplitPanePreferences(storage:Pick<Storage,'setItem'>,chatId:string,value:SplitPanePreferences):void{
  try{storage.setItem(key(chatId),JSON.stringify(value));}catch{/* Storage restrictions must not prevent using the split pane. */}
 }
+export function splitPaneHasUnsavedChanges(messageCount:number,draft:string):boolean{return messageCount>0||draft.trim().length>0;}
