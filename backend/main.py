@@ -438,6 +438,8 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
 @app.post("/api/chat")
 async def chat(request: ChatRequest, http_request: Request):
     voice.guard(http_request)
+    if request.request_id and cancelled_request(request.request_id):
+        raise HTTPException(409,'Inference request was cancelled before it started.')
     if request.request_id:
         task=asyncio.current_task()
         if task:

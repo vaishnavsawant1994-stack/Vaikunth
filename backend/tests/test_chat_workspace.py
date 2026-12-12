@@ -2537,6 +2537,25 @@ def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
     response=api.post('/api/chat',json={'request_id':request_id,'messages':[{'role':'user','content':'cancelled'}]})
     assert response.status_code==409 and not calls
 
+def test_cancelled_request_id_is_rejected_before_context_preflight(api,monkeypatch):
+    from backend.ai_setup import Selection
+    saved=create(api,'Reject cancelled request before retrieval',meta={'local_only':True})
+    request_id=str(uuid.uuid4());scoped=[];semantic=[];model_calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    monkeypatch.setattr(main.chat_workspace,'scoped_context',lambda *args:scoped.append(True) or {'scoped':True,'local_only':True,'references':[],'retrieval':'semantic'})
+    async def semantic_context(scope,*args):semantic.append(True);return scope
+    monkeypatch.setattr(main.chat_workspace,'semantic_context',semantic_context)
+    async def unexpected(*args,**kwargs):model_calls.append(True);return {'message':{'content':'must not run'}}
+    monkeypatch.setattr(main,'ollama_request',unexpected)
+    assert api.post('/api/chat/requests/'+request_id+'/cancel').json()['status']=='cancelled'
+    response=api.post('/api/chat',json={
+        'request_id':request_id,'workspace_chat_id':saved['id'],'local_only':True,'use_local_context':True,
+        'messages':[{'role':'user','content':'This cancelled request must not retrieve context.'}],
+    })
+    assert response.status_code==409 and 'cancelled before it started' in response.json()['detail'].lower()
+    assert scoped==semantic==model_calls==[] and request_id not in main.ACTIVE_REQUESTS
+
 def test_cancel_during_context_preflight_stops_the_active_request(api,monkeypatch):
     from starlette.requests import Request
     saved=create(api,'Cancel context preflight',meta={'local_only':True})
