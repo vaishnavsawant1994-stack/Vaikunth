@@ -1160,3 +1160,21 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 ### 2026-12-12 Integrated frontend regression after CHAT-F/K updates
 
 - Current web source passed **81/81 frontend tests**; TypeScript/Vite build passed (**478.03 KB JS / 140.52 KB gzip**). The run covers search-page reset, summary-restore safeguards, bookmark navigation, file-deletion messaging, and virtual-window geometry. CHAT-K PDF Unicode behavior passed its focused backend export tests; full workflow CI for the newer source is pending. No interactive browser/native summary, search, or PDF-viewer flow was performed; these phases remain partial.
+
+
+### CHAT-M dual-wrapper API unlock acceptance (2026-12-12)
+
+- Added route-level regression for the user-selected **Passphrase and this Windows account** configuration. A deterministic DPAPI test double verifies the configure response exposes both independent wrapper methods, then locks and unlocks the same folder first with the passphrase and again with the current-account method.
+- `.venv\Scripts\python.exe -m pytest backend/tests/test_chat_workspace.py -k dual_folder_key_protection_unlocks_with_either_method_through_api -q` passed **1/1** on Windows; the test is explicitly skipped on non-Windows because the route correctly refuses DPAPI there.
+- This adds API contract coverage, not real machine DPAPI portability/recovery, UI interaction or packaged-native acceptance. CHAT-M and v0.8 remain partial/unqualified.
+
+
+### 2026-12-12 CHAT-G isolated browser search-page reset acceptance
+
+- On the current web app, created only disposable synthetic local conversations in `.local/qa-chat-search-ui` and used the actual Chat sidebar search. Query `needle` showed **66 indexed results** and successfully paged from **1-30** to **31-60**. Changing the query to `otherneedle` produced **35 indexed results**, reset the offset, showed **1-30 of 35**, and disabled Previous. No AI/model inference was used; Ollama was offline.
+- Sanitized local screenshots: `.local/qa-chat-search-ui/evidence/search-page-reset.png`, `.local/qa-chat-search-ui/evidence/results-page-31-60.png`, `.local/qa-chat-search-ui/evidence/results-page-1-30-of-35.png`. The API, Vite server and browser session were stopped afterward; QA ports 18280/15273 are closed.
+- This is web-only search pagination acceptance with synthetic data. Native interactive search, other filters, and full CHAT-G qualification remain open. CHAT-G and v0.8 remain partial/unqualified.
+
+### 2026-12-12 Windows CI verification of recent main commits
+
+- GitHub Windows workflows **48928287798** (`8bb894e`), **48928910929** (`7295676`), **48929367881** (`c6913c3`), **48930145740** (`90e19cc`) and **48930592825** (`b0a5d2e`) all completed successfully, including installer/artifact steps. This verifies those exact commits; it does not qualify v0.8 or cover uncommitted work.

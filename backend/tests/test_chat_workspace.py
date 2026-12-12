@@ -1856,6 +1856,24 @@ def test_folder_key_protection_refuses_existing_chat_assignment(api):
     rejected=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic phrase'})
     assert rejected.status_code==409
 
+def test_dual_folder_key_protection_unlocks_with_either_method_through_api(api,monkeypatch):
+    if os.name!='nt':pytest.skip('The dual DPAPI wrapper is available only on Windows.')
+    monkeypatch.setattr(chat_workspace.chat_private,'_dpapi_protect',lambda key,entropy:b'test-dpapi:'+key+entropy)
+    monkeypatch.setattr(chat_workspace.chat_private,'_dpapi_unprotect',lambda blob,entropy:blob[len(b'test-dpapi:'):-len(entropy)])
+    created=api.post(P+'/folders',json={'name':'Synthetic dual-wrapper folder'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'both','passphrase':'synthetic dual recovery phrase'})
+    assert configured.status_code==200,configured.text
+    assert configured.json()['methods']==['dpapi','passphrase']
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
+
+    passphrase_unlock=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic dual recovery phrase'})
+    assert passphrase_unlock.status_code==200 and passphrase_unlock.json()['unlocked']
+    assert api.post(P+f'/folders/{folder_id}/lock').status_code==200
+    account_unlock=api.post(P+f'/folders/{folder_id}/unlock',json={'method':'dpapi'})
+    assert account_unlock.status_code==200 and account_unlock.json()['unlocked']
+
 def test_locked_private_folder_hides_chat_and_folder_metadata(api):
     created=api.post(P+'/folders',json={'name':'Synthetic private label','instructions':'synthetic secret instruction'})
     assert created.status_code==201,created.text
