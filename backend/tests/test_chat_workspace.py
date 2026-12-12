@@ -1180,15 +1180,20 @@ def test_organize_metadata_uses_bounded_message_reads(api,monkeypatch):
 def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkeypatch,tmp_path):
     from backend.ai_setup import Selection
     chat=create(api,'Analysis acceptance')
+    explicit_preference=api.patch(P+f"/chats/{chat['id']}/messages/{chat['messages'][0]['id']}",json={'revision':chat['revision'],'content':'I prefer to keep chat messages in normalized SQLite storage.','idempotency_key':str(uuid.uuid4())})
+    assert explicit_preference.status_code==200,explicit_preference.text
+    chat=api.get(P+f"/chats/{chat['id']}").json()
     target_folder=folder(api,'Development')
-    response_json={'title':'Reviewed title','summary':'The saved conversation discusses a local indexed search feature.','tags':['chat','search'],'folder_suggestion':'Development','decisions':['Use a local FTS index.'],'task_suggestions':['Measure 10k search latency.'],'memory_suggestions':['Remember this local preference.'],'knowledge_suggestions':['Keep this implementation note.'],'open_questions':['How should filters be ranked?'],'next_steps':['Run native search acceptance.']}
+    response_json={'title':'Reviewed title','summary':'The saved conversation discusses a local indexed search feature.','tags':['chat','search'],'folder_suggestion':'Development','decisions':['Use a local FTS index.'],'task_suggestions':['Measure 10k search latency.'],'memory_suggestions':['I prefer to keep chat messages in normalized SQLite storage.'],'knowledge_suggestions':['Keep this implementation note.'],'open_questions':['How should filters be ranked?'],'next_steps':['Run native search acceptance.']}
     calls=[]
     async def fake_ollama(method,path,**kwargs):
         calls.append((method,path,kwargs))
         if method=='GET':return {'models':[{'name':'local:3b'}]}
         request=kwargs['json'];assert request['model']=='local:3b' and request['format']=='json'
-        supplied=json.loads(request['messages'][-1]['content']);assert supplied['source_range']=={'first_ordinal':0,'last_ordinal':1}
-        assert [m['content'] for m in supplied['messages']]==['hello there','hi']
+        assert 'memory is only an explicitly stated durable user preference' in request['messages'][0]['content']
+        supplied=json.loads(request['messages'][-1]['content']);assert supplied['source_range']=={'first_ordinal':0,'last_ordinal':0}
+        assert 'Development' in supplied['allowed_folder_suggestions']
+        assert [m['content'] for m in supplied['messages']]==['I prefer to keep chat messages in normalized SQLite storage.']
         return {'message':{'content':json.dumps(response_json)}}
     monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
     monkeypatch.setattr(main,'ollama_request',fake_ollama)
@@ -1262,6 +1267,29 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     assert suggestions[0]['task_actions'][0]['record_id']==task.json()['task']['id']
     restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
     assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'
+
+def test_local_ai_analysis_rejects_unknown_folders_and_deduplicates_suggestions(api,monkeypatch):
+    from backend.ai_setup import Selection
+    chat=create(api,'Suggestion sanitization')
+    folder(api,'Development')
+    output={'title':'Search notes','summary':'A saved local search discussion.','tags':['Search',' search ','SQLite'],
+        'folder_suggestion':'Invented Folder','decisions':['Use FTS5','use fts5'],
+        'task_suggestions':['Measure latency','Measure  latency'],'memory_suggestions':['durable user preference: use normalized SQLite storage'],
+        'knowledge_suggestions':[],'open_questions':[],'next_steps':['Benchmark search','benchmark search']}
+    async def fake_ollama(method,path,**kwargs):
+        if method=='GET':return {'models':[{'name':'local:3b'}]}
+        return {'message':{'content':json.dumps(output)}}
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+    response=api.post('/api/chat-workspace/chats/'+chat['id']+'/analyze',json={'revision':chat['revision']})
+    assert response.status_code==200,response.text
+    analysis=response.json()['analysis']
+    assert analysis['folder_suggestion']==''
+    assert analysis['tags']==['Search','SQLite']
+    assert analysis['decisions']==['Use FTS5']
+    assert analysis['task_suggestions']==['Measure latency']
+    assert analysis['memory_suggestions']==[]
+    assert analysis['next_steps']==['Benchmark search']
 
 def test_local_ai_analysis_rejects_oversized_review_items_without_saving(api,monkeypatch):
     from backend.ai_setup import Selection

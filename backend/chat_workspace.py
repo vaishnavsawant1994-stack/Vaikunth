@@ -317,6 +317,29 @@ class ChatAnalysis(Strict):
         if not normalized:raise ValueError('Suggested title cannot be blank.')
         return normalized
 
+def sanitize_chat_analysis(analysis:ChatAnalysis,available_folders:list[str],source_messages:list[dict])->ChatAnalysis:
+    """Keep model suggestions concise and restrict organization to real folders."""
+    payload=analysis.model_dump(mode='json')
+    for field in ('tags','decisions','task_suggestions','memory_suggestions','knowledge_suggestions','open_questions','next_steps'):
+        seen=set();clean=[]
+        for value in payload[field]:
+            text=' '.join(value.split())
+            key=text.casefold()
+            if text and key not in seen:
+                clean.append(text);seen.add(key)
+        payload[field]=clean
+    folder_names={name.strip().casefold():name.strip() for name in available_folders if name.strip()}
+    suggested=payload['folder_suggestion'].strip()
+    payload['folder_suggestion']=folder_names.get(suggested.casefold(),'')
+    user_text=' '.join(str(message.get('content','')) for message in source_messages if message.get('role')=='user')
+    explicit_preference=re.search(r'\b(?:i|we)\s+(?:prefer|like|want|always|usually|need)\b|\bmy preference\b|\bremember that\b',user_text,re.IGNORECASE)
+    if not explicit_preference:
+        payload['memory_suggestions']=[]
+    else:
+        source_words={word.casefold() for word in re.findall(r"[\w']+",user_text) if len(word)>2}
+        payload['memory_suggestions']=[value for value in payload['memory_suggestions'] if len(source_words & {word.casefold() for word in re.findall(r"[\w']+",value) if len(word)>2})>=4]
+    return ChatAnalysis.model_validate(payload)
+
 class AnalysisDecision(Strict):
     action: Literal['accept','dismiss']
     revision: str=Field(min_length=1,max_length=64)
