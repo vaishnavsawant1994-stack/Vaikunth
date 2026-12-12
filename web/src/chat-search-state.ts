@@ -18,3 +18,8 @@ export function chatSearchResultKey(hit:{chat_id:string;message_id?:string;folde
   const base=`${hit.chat_id}:${hit.kind}:${hit.excerpt}`;
   return hit.kind==='attachment'?`${base}:${index}`:base;
 }
+
+/** Do not jump using an ordinal/page if the stable target changed between reads. */
+export function searchTargetPageMatches(messageId:string,targetRevision:string,pageRevision:string,pageMessageIds:readonly string[],expectedRevision?:string):boolean{
+  return !!messageId&&targetRevision===pageRevision&&(!expectedRevision||targetRevision===expectedRevision)&&pageMessageIds.includes(messageId);
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chatSearchCriteriaKey,searchPageMatchesCriteria,shouldResetSearchOffset,chatSearchResultKey} from '../src/chat-search-state.ts';
+import {chatSearchCriteriaKey,searchPageMatchesCriteria,shouldResetSearchOffset,chatSearchResultKey,searchTargetPageMatches} from '../src/chat-search-state.ts';
 
 test('search result pages are hidden as soon as query or filters change',()=>{
   const original=chatSearchCriteriaKey(['selenium',0,'folder-a','','','','','','','','','all',1]);
@@ -28,4 +28,11 @@ test('same-chat attachment results with identical excerpts receive distinct row 
   assert.notEqual(chatSearchResultKey(first,0),chatSearchResultKey(second,1));
   assert.equal(chatSearchResultKey({...first,message_id:'message-7'},0),'chat-a:message:message-7');
   assert.equal(chatSearchResultKey({...first,folder_id:'folder-2'},0),'folder:folder-2');
+});
+
+test('exact message navigation requires matching revisions and the stable ID on the fetched page',()=>{
+  assert.equal(searchTargetPageMatches('message-8','rev-1','rev-1',['message-7','message-8'],'rev-1'),true);
+  assert.equal(searchTargetPageMatches('message-8','rev-1','rev-2',['message-8'],'rev-1'),false);
+  assert.equal(searchTargetPageMatches('message-8','rev-1','rev-1',['message-7'],'rev-1'),false);
+  assert.equal(searchTargetPageMatches('message-8','rev-1','rev-1',['message-8'],'rev-2'),false);
 });
