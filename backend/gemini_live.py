@@ -1,5 +1,5 @@
 """Local websocket bridge to Gemini Live. Audio-only; no tools, no keys in browser."""
-import asyncio, os, re
+import asyncio, hmac, os, re
 from fastapi import WebSocket, WebSocketDisconnect
 from backend import ai_setup
 
@@ -16,6 +16,15 @@ async def bridge(socket:WebSocket):
     from backend import voice
     if not allowed(socket): await socket.close(code=1008); return
     await socket.accept()
+    runtime_token=os.getenv('VAIKUNTH_RUNTIME_TOKEN')
+    if runtime_token:
+        try:
+            auth=await asyncio.wait_for(socket.receive_json(),timeout=5)
+        except Exception:
+            await socket.close(code=1008);return
+        if not isinstance(auth,dict) or auth.get('type')!='authenticate' or not isinstance(auth.get('token'),str) or not hmac.compare_digest(auth['token'],runtime_token):
+            await socket.send_json({'type':'error','message':'Desktop runtime authentication required.'})
+            await socket.close(code=1008);return
     if not voice.prefs().cloud_allowed or not key():
         await socket.send_json({'type':'error','message':'Enable cloud audio and connect Gemini under Setup AI first.'});await socket.close(code=1008);return
     try:

@@ -444,6 +444,27 @@ def test_encrypted_selected_chat_archive_includes_attachments_and_restores_as_co
     assert api.get('/api/setup/files/'+restored_file['id']+'/content').content==b'selected archive attachment payload'
     assert api.post(P+'/export/encrypted',json={'chat_ids':[chat['id'],chat['id']],'password':password}).status_code==422
 
+def test_encrypted_archive_export_rejects_conversation_changed_during_snapshot(api,monkeypatch):
+    chat=create(api,'Synthetic archive snapshot race')
+    original_export=chat_workspace.export_chats_data
+    appended={'done':False}
+
+    def export_then_append(payload,request,*,allow_private=False):
+        response=original_export(payload,request,allow_private=allow_private)
+        if not appended['done']:
+            current=api.get(P+f"/chats/{chat['id']}").json()
+            change=api.post(P+f"/chats/{chat['id']}/messages/append",json={
+                'revision':current['revision'],'expected_count':current['message_count'],
+                'messages':[{'id':str(uuid.uuid4()),'role':'assistant','content':'Synthetic concurrent archive change'}],
+                'idempotency_key':'synthetic-archive-race-key-01','meta':current['meta']})
+            assert change.status_code==200,change.text
+            appended['done']=True
+        return response
+
+    monkeypatch.setattr(chat_workspace,'export_chats_data',export_then_append)
+    result=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':'synthetic archive race passphrase'})
+    assert result.status_code==409 and 'changed during encrypted export' in result.json()['detail']
+
 def test_encrypted_archive_rejects_unlinked_attachment_before_any_import_writes(api):
     uploaded=api.post('/api/setup/files',files={'file':('linked-note.txt',b'valid synthetic archive payload','text/plain')})
     assert uploaded.status_code==201,uploaded.text
@@ -1398,6 +1419,18 @@ def test_semantic_context_rejects_oversized_embedding_dimensions(api,monkeypatch
     assert len(calls)==1
     assert result['retrieval']=='lexical_fallback'
     assert result['references']==scope['references']
+
+def test_semantic_context_uses_overflow_safe_cosine_for_finite_embeddings(api,monkeypatch):
+    lexical={'id':'lexical-chat:message-1','title':'Lexical match','content':'Authorized excerpt.','kind':'related_conversation'}
+    scope={'scoped':True,'references':[lexical],'retrieval':'lexical'}
+    monkeypatch.setattr(chat_workspace,'related_context_candidates',lambda *args,**kwargs:[
+        {'id':'semantic-chat:message-1','chat_id':'semantic-chat','title':'Unrelated semantic candidate','ordinal':0,'role':'user','content':'Authorized but unrelated excerpt.'},
+    ])
+    async def huge_finite_embeddings(*args,**kwargs):
+        return {'embeddings':[[1e308,1e308],[1e308,-1e308]]}
+    result=asyncio.run(chat_workspace.semantic_context(scope,'current-chat','','synthetic query',huge_finite_embeddings))
+    assert result['retrieval']=='lexical'
+    assert result['references']==[lexical]
 
 def test_semantic_candidates_decrypt_only_unlocked_private_chat_content(api):
     from backend.chat_workspace import related_context_candidates

@@ -1905,14 +1905,14 @@ async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
         if not isinstance(vectors,list) or len(vectors)!=len(candidates)+1:raise ValueError('Invalid embedding response.')
         if not isinstance(vectors[0],list) or not vectors[0] or len(vectors[0])>MAX_CONTEXT_EMBEDDING_DIMENSIONS:raise ValueError('Embedding dimension exceeds the retrieval limit.')
         if not all(isinstance(v,list) and len(v)==len(vectors[0]) and len(v)>0 and all(isinstance(x,(int,float)) and math.isfinite(float(x)) for x in v) for v in vectors):raise ValueError('Invalid embedding vector.')
-        q=vectors[0];qnorm=math.sqrt(sum(float(x)*float(x) for x in q))
-        if not qnorm:raise ValueError('Empty query embedding.')
+        q=vectors[0];qnorm=math.hypot(*(float(x) for x in q))
+        if not math.isfinite(qnorm) or not qnorm:raise ValueError('Invalid query embedding norm.')
         ranked=[]
         for candidate,vector in zip(candidates,vectors[1:]):
-            norm=math.sqrt(sum(float(x)*float(x) for x in vector))
-            if not norm:continue
-            score=sum(float(a)*float(b) for a,b in zip(q,vector))/(qnorm*norm)
-            ranked.append((score,candidate))
+            norm=math.hypot(*(float(x) for x in vector))
+            if not math.isfinite(norm) or not norm:continue
+            score=sum((float(a)/qnorm)*(float(b)/norm) for a,b in zip(q,vector))
+            if math.isfinite(score):ranked.append((score,candidate))
         # Similar embedding scores are common for short/near-duplicate chats;
         # break ties by stable IDs so retrieval does not depend on SQLite row order.
         ranked.sort(key=lambda item:(-item[0],item[1]['chat_id'],item[1]['id']))
@@ -2620,7 +2620,9 @@ def encrypted_chat_archive_response(payload:dict,password:str,*,source_ids:list[
             if folder_is_key_protected(c,ident):protected_folder_ids.add(ident)
         for source_id,chat_export in zip(source_ids,payload.get('chats',[])):
             current=conversation(c,source_id)
-            if current['title']!=chat_export.get('title') or Meta.model_validate(current['meta']).model_dump(mode='json')!=Meta.model_validate(chat_export.get('meta',{})).model_dump(mode='json'):
+            if (current['title']!=chat_export.get('title')
+                    or Meta.model_validate(current['meta']).model_dump(mode='json')!=Meta.model_validate(chat_export.get('meta',{})).model_dump(mode='json')
+                    or current.get('messages')!=chat_export.get('messages')):
                 raise HTTPException(409,'A selected conversation changed during encrypted export; refresh and retry.')
             folder_id=Meta.model_validate(current['meta']).folder
             if folder_id:

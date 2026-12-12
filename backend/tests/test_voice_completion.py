@@ -110,6 +110,19 @@ def test_gemini_accepts_only_configured_local_ui_origin(client,monkeypatch):
     with client.websocket_connect('/api/voice/gemini-live',headers={'Origin':'http://127.0.0.1:5174'}) as ws:
         assert 'Enable cloud audio' in ws.receive_json()['message']
 
+def test_gemini_desktop_websocket_requires_launch_token_before_provider_setup(client,monkeypatch):
+    monkeypatch.setenv('VAIKUNTH_RUNTIME_TOKEN','fixture-desktop-token')
+    monkeypatch.setenv('VAIKUNTH_ALLOWED_ORIGIN','http://tauri.localhost')
+    monkeypatch.setattr(gemini_live,'key',lambda:None)
+    with client.websocket_connect('/api/voice/gemini-live',headers={'Origin':'http://tauri.localhost'}) as ws:
+        ws.send_json({'type':'authenticate','token':'wrong-token'})
+        rejected=ws.receive_json()
+        assert rejected=={'type':'error','message':'Desktop runtime authentication required.'}
+        with pytest.raises(WebSocketDisconnect):ws.receive_text()
+    with client.websocket_connect('/api/voice/gemini-live',headers={'Origin':'http://tauri.localhost'}) as ws:
+        ws.send_json({'type':'authenticate','token':'fixture-desktop-token'})
+        assert ws.receive_json()['message']=='Enable cloud audio and connect Gemini under Setup AI first.'
+
 @pytest.mark.skipif(not (shutil.which('espeak-ng') or shutil.which('espeak')),reason='eSpeak unavailable')
 def test_real_offline_synthesis(client):
     client.put('/api/voice/preferences',json={'tts':'espeak','language':'en'})

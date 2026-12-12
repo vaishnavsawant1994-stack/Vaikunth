@@ -24,6 +24,7 @@ import {contextCitations,relatedMessageTarget} from './chat-context';
 import {shouldCreateInactiveOriginChat,unsavedChatAutosavePayload} from './chat-autosave';
 import {comparisonResultDisclosure} from './comparison-state';
 import {stopMediaSessions} from './media-session';
+import {createDesktopWebSocket} from './desktop-websocket';
 import type {ContextCitation} from './chat-context';
 
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
@@ -33,6 +34,7 @@ async function installDesktopBridge(){
   if(!isTauri())return;
   desktopShell=true;
   const config=await invoke<DesktopRuntimeConfig>('desktop_runtime_config');
+  window.__vaikunthOpenDesktopWebSocket=(path)=>createDesktopWebSocket(config.apiBaseUrl,config.token,path);
   const original=window.fetch.bind(window);
   window.fetch=((input:RequestInfo|URL,init?:RequestInit)=>{
     const source=input instanceof Request?input.url:String(input);
