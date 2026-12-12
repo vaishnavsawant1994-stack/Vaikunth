@@ -1745,6 +1745,7 @@ def purge(ident:str,request:Request,confirm:bool=False):
         c.execute('DELETE FROM records WHERE id=?',(ident,));sp.audit(c,'chat_purged','memory',ident);return {'deleted':True}
 
 _CONTEXT_QUERY_STOPWORDS=frozenset('a an and are as at be been but by can could did do does for from had has have how i if in into is it its may me might my of on or our please should so than that the their them then there these they this those through to too was we were what when where which who will with would you your'.split())
+MAX_CONTEXT_EMBEDDING_DIMENSIONS=8192
 
 def context_query_terms(query:str,limit:int=12):
     """Select a bounded, de-duplicated sample of informative terms across the query."""
@@ -1899,6 +1900,7 @@ async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
         response=await embed_request('POST','/api/embed',json={'model':model,'input':[query[:2000],*[f"{r['title']}: {r['content']}" for r in candidates]]},timeout=45)
         vectors=response.get('embeddings') if isinstance(response,dict) else None
         if not isinstance(vectors,list) or len(vectors)!=len(candidates)+1:raise ValueError('Invalid embedding response.')
+        if not isinstance(vectors[0],list) or not vectors[0] or len(vectors[0])>MAX_CONTEXT_EMBEDDING_DIMENSIONS:raise ValueError('Embedding dimension exceeds the retrieval limit.')
         if not all(isinstance(v,list) and len(v)==len(vectors[0]) and len(v)>0 and all(isinstance(x,(int,float)) and math.isfinite(float(x)) for x in v) for v in vectors):raise ValueError('Invalid embedding vector.')
         q=vectors[0];qnorm=math.sqrt(sum(float(x)*float(x) for x in q))
         if not qnorm:raise ValueError('Empty query embedding.')
@@ -2827,8 +2829,8 @@ def restore_encrypted_archive(kind,archive,request,*,password='',folder_passphra
                 from backend import attachment_crypto
                 stored=attachment_crypto.encrypt(new_attachment_ids[item['id']],item['blob'])
                 fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-                with os.fdopen(fd,'wb') as output:output.write(stored)
                 written.append(target)
+                with os.fdopen(fd,'wb') as output:output.write(stored)
                 c.execute('INSERT INTO attachments(id,record_id,filename,media_type,size,sha256,storage_name,created,encrypted) VALUES (?,?,?,?,?,?,?,?,1)',(new_attachment_ids[item['id']],record_id,item['filename'],item['media_type'],item['size'],item['sha256'],storage_name,created))
             for item in chats:
                 saved=save(c,prepare_import(item,source_folder_map,source_file_map))

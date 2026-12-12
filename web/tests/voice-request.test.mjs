@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applyIfCurrentVoiceRequest,isCurrentVoiceRequest} from '../src/voice-request.ts';
+import {applyIfCurrentVoiceRequest,discardFailedVoiceRecording,isCurrentVoiceRequest} from '../src/voice-request.ts';
 
 test('a cancelled voice request cannot apply its delayed result or unlock a newer request',()=>{
  const firstRequest=4;
@@ -14,4 +14,13 @@ test('a cancelled voice request cannot apply its delayed result or unlock a newe
  assert.equal(released,false);
  assert.equal(applyIfCurrentVoiceRequest(newerRequest,newerRequest,()=>{released=true;}),true);
  assert.equal(released,true);
+});
+
+test('a failed microphone recorder discards trailing stop/data events and releases its tracks',()=>{
+ const recorder={onstop:()=>{},ondataavailable:()=>{}};
+ let stops=0;
+ discardFailedVoiceRecording(recorder,{getTracks:()=>[{stop:()=>stops++},{stop:()=>stops++}]});
+ assert.equal(recorder.onstop,null);
+ assert.equal(recorder.ondataavailable,null);
+ assert.equal(stops,2);
 });

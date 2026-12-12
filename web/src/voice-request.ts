@@ -12,3 +12,13 @@ export function applyIfCurrentVoiceRequest(
   apply();
   return true;
 }
+
+/** Discard an errored recorder before its trailing stop event can submit partial audio. */
+export function discardFailedVoiceRecording(
+  recorder:Pick<MediaRecorder,'onstop'|'ondataavailable'>,
+  stream:Pick<MediaStream,'getTracks'>|null,
+):void{
+  recorder.onstop=null;
+  recorder.ondataavailable=null;
+  stream?.getTracks().forEach(track=>track.stop());
+}

@@ -481,6 +481,42 @@ def test_encrypted_archive_restore_rolls_back_if_attachment_encryption_fails(api
     assert len(api.get(P+'/library').json()['chats'])==before_chats
     assert set((sp.ROOT/'attachments').glob('*'))==before_disk
 
+def test_encrypted_archive_restore_removes_blob_after_partial_write_failure(api,monkeypatch):
+    uploaded=api.post('/api/setup/files',files={'file':('partial-restore.txt',b'synthetic partial archive restore payload','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    chat=create(api,'Synthetic partial restore rollback',{'linked_files':[uploaded.json()['record_id']]})
+    password='synthetic partial restore archive password'
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':password})
+    assert exported.status_code==200,exported.text
+    envelope=exported.json()['envelope']
+    before_files=api.get('/api/setup/files').json()['total_files']
+    before_chats=len(api.get(P+'/library').json()['chats'])
+    with sp.db() as db:
+        before_records=db.execute('SELECT COUNT(*) FROM records').fetchone()[0]
+        before_attachments=db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]
+    before_disk=set((sp.ROOT/'attachments').glob('*'))
+    real_fdopen=chat_workspace.os.fdopen
+
+    def fail_after_partial_write(fd,mode):
+        output=real_fdopen(fd,mode)
+        class FailingWriter:
+            def __enter__(self):return self
+            def write(self,data):
+                output.write(data[:8]);output.flush()
+                raise OSError('synthetic archive restore disk-full interruption')
+            def __exit__(self,*_args):output.close()
+        return FailingWriter()
+
+    monkeypatch.setattr(chat_workspace.os,'fdopen',fail_after_partial_write)
+    with pytest.raises(OSError,match='synthetic archive restore disk-full interruption'):
+        api.post(P+'/import/encrypted',json={'envelope':envelope,'password':password,'confirm':True})
+    with sp.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM records').fetchone()[0]==before_records
+        assert db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==before_attachments
+    assert api.get('/api/setup/files').json()['total_files']==before_files
+    assert len(api.get(P+'/library').json()['chats'])==before_chats
+    assert set((sp.ROOT/'attachments').glob('*'))==before_disk
+
 def test_v4_encrypted_archive_rekeys_private_attachments_after_id_remap(api,monkeypatch):
     root=folder(api,'Synthetic private archive folder')
     assert api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':'source private folder passphrase'}).status_code==200
@@ -1324,6 +1360,21 @@ def test_semantic_context_tie_scores_choose_stable_distinct_scoped_chats(api):
     assert selected==sorted(candidate_ids)[:3]
     assert len(selected)==len(set(selected))==3
     assert current['id'] not in selected and outside.json()['id'] not in selected
+
+def test_semantic_context_rejects_oversized_embedding_dimensions(api,monkeypatch):
+    scope={'scoped':True,'references':[{'id':'lexical-chat:message-1','title':'Lexical match','content':'Authorized excerpt.','kind':'related_conversation'}],'retrieval':'lexical'}
+    monkeypatch.setattr(chat_workspace,'related_context_candidates',lambda *args,**kwargs:[
+        {'id':'semantic-chat:message-1','chat_id':'semantic-chat','title':'Semantic match','ordinal':0,'role':'user','content':'Authorized semantic excerpt.'},
+    ])
+    calls=[]
+    async def oversized_embeddings(*args,**kwargs):
+        calls.append(kwargs['json']['input'])
+        vector=[1.0]*(chat_workspace.MAX_CONTEXT_EMBEDDING_DIMENSIONS+1)
+        return {'embeddings':[vector,vector.copy()]}
+    result=asyncio.run(chat_workspace.semantic_context(scope,'current-chat','','synthetic query',oversized_embeddings))
+    assert len(calls)==1
+    assert result['retrieval']=='lexical_fallback'
+    assert result['references']==scope['references']
 
 def test_semantic_candidates_decrypt_only_unlocked_private_chat_content(api):
     from backend.chat_workspace import related_context_candidates
