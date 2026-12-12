@@ -4,7 +4,9 @@
 - Fixed a native split-view layout defect where session controls could collapse the primary message viewport to zero height. The split-specific session bar now stays compact/scrollable and leaves a usable message area.
 - Isolated browser acceptance verified: saved Alpha/Beta split layout survived reload; the independent secondary draft recovered exactly and did not appear in localStorage; browser inference requests were associated with the correct conversation while switching tabs; Temporary Chat cleared persisted split layout. Synthetic API responses were used, not model inference.
 - Current-source native development WebView acceptance used isolated synthetic chats: opened Alpha and Beta in split view; resized to 740 px and verified compact single-pane mode exposed `Show split pane`; activating it displayed the split conversation pane. This is not packaged-installer acceptance.
+- Built the isolated unsigned Windows NSIS QA installer (**118.17 MiB**) with the QA application identifier, installed it in per-user mode to an isolated path, and launched its packaged Tauri window with a separate synthetic SQLite profile. Packaged launch succeeded; split interactions in the installed package were not verified.
 - Verification: `scripts/test-all.ps1` passed **374 backend tests**, **105 frontend tests**, TypeScript and Vite (**492.94 KB JS / 144.98 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. Browser and native data were synthetic and isolated.
+- Commit `44a7b6213e6ab9432989df6df94dc3942926d3cf` was pushed to `main`; Windows Desktop CI Run **353** passed.
 - CHAT-E remains partial. The complete cancellation/concurrent-request/process-restart matrix, packaged-native layout acceptance and full tab restoration matrix remain open. CHAT-P/v0.8 remain unqualified; later tracker rows still describe CHAT-F through CHAT-O as partial.
 
 # 2026-12-12 CHAT-F/I/M correctness and integrated regression
