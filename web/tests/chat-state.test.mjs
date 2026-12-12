@@ -63,8 +63,10 @@ test('split pane opens only for a different saved conversation when navigation i
 
 test('split width slider remains exposed to accessibility APIs',()=>{
   const source=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
+  const desktop=JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json',import.meta.url),'utf8'));
   assert.match(source,/<div className="split-divider"><input type="range" aria-label="Primary pane width"/);
   assert.doesNotMatch(source,/<div className="split-divider" role="separator"/);
+  assert.ok(desktop.app.windows[0].minWidth<=760,'Native minimum width must allow the compact split-pane fallback.');
 });
 
 test('locking a protected folder includes every descendant and handles malformed ancestry safely',()=>{
