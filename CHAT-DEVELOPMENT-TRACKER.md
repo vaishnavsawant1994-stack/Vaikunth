@@ -1,3 +1,8 @@
+### 2026-12-12 CHAT-D explicit retry gate for interrupted requests
+
+- Replaying an interrupted request ID through the ordinary `/api/chat` route could start inference again without the dedicated user retry action. The saved-request start guard now rejects interrupted, failed, and cancelled IDs unless the request entered through `/api/chat/requests/{id}/retry`; the retry authorization is an internal Pydantic private attribute and cannot be supplied in request JSON. Completed-request idempotency and new request IDs are unchanged. This preserves the manual-save and Temporary Chat policies.
+- Regression coverage proves ordinary replay returns HTTP 409 without contacting the model, while the explicit retry route invokes the pinned local model and succeeds. Verification: `.venv\Scripts\python.exe -m pytest -q backend/tests/test_chat_workspace.py` passed **114 tests**; `git diff --check` passed.
+- This is backend synthetic-test evidence. No browser or packaged-native recovery interaction was performed in this slice. Broader interrupted-response process termination/restart acceptance remains open; CHAT-D and v0.8 remain partial/unqualified.
 ### 2026-12-12 CHAT-L native Gemini Live websocket authentication
 
 - The Gemini Live websocket previously relied only on an Origin allowlist. The desktop launch-token middleware covers HTTP requests, so a local process able to imitate the allowed Origin could open the live provider websocket without the per-launch token. The Tauri bridge now builds the socket URL from its actual loopback backend URL and sends the launch token as the first websocket frame; the token is not placed in the URL. Desktop runtime configuration sets the release WebView Origin to `http://tauri.localhost` (and debug mode to `http://127.0.0.1:5173`); `gemini_live.allowed` admits the configured origin while still restricting the socket host to loopback. The desktop handshake regression now uses the exact release Origin and verifies that a wrong token is rejected while a correct token advances only to provider configuration checks. The backend verifies that first frame with constant-time comparison before checking provider configuration or starting a Gemini session. Browser development continues without a desktop token and retains the existing Origin policy.
@@ -961,3 +966,15 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Semantic retrieval now uses overflow-safe vector norms and normalized dot products. Finite but extremely large embedding values can no longer produce NaN cosine scores that slip past the relevance threshold; invalid/non-finite scores are ignored while the existing lexical fallback remains available.
 - Synthetic regression uses orthogonal vectors with `1e308` components and verifies the unrelated semantic candidate is not selected. Focused semantic-ranking tests passed **3/3**; Python compilation and `git diff --check` passed.
 - This is source-level malformed-response coverage only. CHAT-H relevance/privacy review and actual browser/native retrieval acceptance remain open; CHAT-H remains partial and v0.8 unqualified.
+
+### CHAT-C split-pane history revision consistency (2026-12-12)
+
+- Split-pane older/newer page requests now compare the returned page revision with the loaded conversation revision before changing the bounded message window. If another client edits the conversation between page requests, the pane keeps its existing messages and reports that it must be reopened to load the latest history; page totals update only after a matching revision.
+- Added regression coverage for matching, changed, and missing revisions. `npm test` passed **67 frontend tests**; `npm run build` passed TypeScript checking and Vite (**475.58 KB JS / 139.70 KB gzip**).
+- This validates the revision guard logic and build, not a live multi-client browser/native race. Existing browser long-history evidence covers earlier paging behavior; packaged native concurrency acceptance and remaining CHAT-C gates are still open. CHAT-C remains partial and v0.8 unqualified.
+
+### CHAT-J shared managed-attachment storage quota (2026-12-12)
+
+- Ordinary managed-file uploads now include protected-chat attachment bytes in the same 250 MB storage quota. Previously, ordinary uploads counted only the `attachments` table while protected uploads and backup restore counted both stores, allowing combined storage to exceed the configured limit.
+- Added a synthetic regression that seeds a nearly full private-attachment quota, attempts an ordinary upload, and verifies HTTP 413 with no new Knowledge record, attachment row, or blob. `backend/tests/test_setup_platform.py` passed **62/62**; this is focused module verification, not the full regression suite.
+- Managed-file browser/native lifecycle acceptance, protected-folder key migration, and full CHAT-J acceptance remain open. CHAT-J and v0.8 remain partial/unqualified.

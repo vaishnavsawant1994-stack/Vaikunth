@@ -24,3 +24,8 @@ export class SplitHistoryGate {
     return true;
   }
 }
+
+/** A split pane must not combine pages from different conversation revisions. */
+export function isSplitHistoryRevisionCurrent(expected: string, received: string): boolean {
+  return !!expected && expected === received;
+}

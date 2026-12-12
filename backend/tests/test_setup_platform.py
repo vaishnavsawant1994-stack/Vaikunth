@@ -66,6 +66,20 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
     assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
 
+def test_ordinary_upload_respects_shared_private_attachment_storage_quota(c):
+    chat=create(c,'memory','conversation',title='Synthetic quota owner',content=json.dumps([
+        {'role':'user','content':'Synthetic quota fixture.'},
+    ]))
+    with s.db() as db:
+        db.execute('INSERT INTO private_attachments(id,chat_id,folder_id,storage_name,size,metadata,created) VALUES (?,?,?,?,?,?,?)',(
+            'synthetic-private-quota-file',chat['id'],'synthetic-folder','synthetic-private-quota.vpa',s.MAX_ATTACHMENT_STORAGE-1,'sealed-metadata',s.now()))
+    before_records=len(c.get('/api/setup/records',params={'module':'knowledge'}).json()['records'])
+    response=c.post('/api/setup/files',files={'file':('quota.txt',b'ok','text/plain')})
+    assert response.status_code==413 and response.json()['detail']=='Managed attachment storage quota reached.'
+    assert c.get('/api/setup/files').json()['total_files']==0
+    assert len(c.get('/api/setup/records',params={'module':'knowledge'}).json()['records'])==before_records
+    assert not list((s.ROOT/'attachments').glob('*'))
+
 def test_managed_attachment_filename_and_type_are_separate_from_record_metadata(c):
     uploaded=c.post('/api/setup/files',files={'file':('identity.txt',b'original managed attachment bytes','text/plain')})
     assert uploaded.status_code==201,uploaded.text

@@ -2271,6 +2271,28 @@ def test_explicit_local_retry_after_restart_reuses_request_id_and_recovers_once(
     assert [m['content'] for m in messages[-2:]]==['retry this exact input','retried answer']
     assert api.post(P+f"/chats/{saved['id']}/requests/{request_id}/recover").json()['already_saved'] is True
 
+def test_interrupted_request_replay_requires_explicit_retry_action(api,monkeypatch):
+    from backend.ai_setup import Selection
+    saved=create(api,'Manual interrupted retry gate',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],'old-runtime','llama3.2:latest','local',user_id,'only retry on request')
+    assert api.get('/api/chat/requests/'+request_id).json()['status']=='interrupted'
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    calls=[]
+    async def fake(method,path,**kwargs):
+        calls.append(path)
+        if path=='/api/tags':return {'models':[{'name':'llama3.2:latest'}]}
+        return {'message':{'content':'explicit retry answer'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    replay=api.post('/api/chat',json={'workspace_chat_id':saved['id'],'request_id':request_id,'user_message_id':user_id,'messages':[{'role':'user','content':'only retry on request'}]})
+    assert replay.status_code==409 and 'explicit retry' in replay.json()['detail'].lower()
+    assert calls==[]
+
+    retried=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert retried.status_code==200,retried.text
+    assert retried.json()['reply']=='explicit retry answer' and calls==['/api/tags','/api/chat']
+
 def test_cloud_request_retry_is_manual_provider_pinned_and_recovers_once(api,monkeypatch):
     from backend.ai_setup import Selection
     saved=create(api,'Retry cloud request',meta={'auto_save':'always','local_only':False})

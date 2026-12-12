@@ -818,7 +818,7 @@ def clear_completed_response_cache(chat_id:str|None=None)->None:
         if owner==chat_id:_COMPLETED_RESPONSE_CACHE.pop(request_id,None)
 
 
-def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_message_id='',request_input=''):
+def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_message_id='',request_input='',explicit_retry=False):
     with store(True) as c:
         item=conversation(c,chat_id,include_messages=False)
         row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
@@ -828,6 +828,8 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
             completed_result=json.loads(encoded)
             return {'status':'completed','result':completed_result}
         if row and row['status']=='running' and row['runtime_id']==runtime_id:raise HTTPException(409,'This inference request is already running.')
+        if row and row['status'] in ('interrupted','failed','cancelled') and not explicit_retry:
+            raise HTTPException(409,'This request stopped before completion. Use the explicit retry action to run it again.')
         auto_save=auto_save_enabled(c,Meta.model_validate(item['meta']))
         retain_input=bool(auto_save and user_message_id and request_input)
         if user_message_id:

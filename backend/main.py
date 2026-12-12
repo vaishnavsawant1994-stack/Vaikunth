@@ -11,7 +11,7 @@ from typing import Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from backend import ai_setup, voice, gemini_live, vision, setup_platform, chat_workspace, chat_agents
-from pydantic import BaseModel, Field, field_validator, ValidationError
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, ValidationError
 
 RUNTIME_ID=str(uuid.uuid4())
 ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
@@ -39,6 +39,7 @@ class Message(BaseModel):
         return value
 
 class ChatRequest(BaseModel):
+    _explicit_retry: bool = PrivateAttr(default=False)
     use_local_context: bool = False
     workspace_chat_id: str = Field(default="", max_length=64)
     local_only: bool = False
@@ -412,7 +413,7 @@ async def chat(request: ChatRequest, http_request: Request):
         if not request.request_id:return None
         if cancelled_request(request.request_id):raise HTTPException(409,'Inference request was cancelled before it started.')
         if request.workspace_chat_id:
-            state=chat_workspace.begin_inference_request(request.request_id,request.workspace_chat_id,RUNTIME_ID,model,provider,request.user_message_id,request.messages[-1].content)
+            state=chat_workspace.begin_inference_request(request.request_id,request.workspace_chat_id,RUNTIME_ID,model,provider,request.user_message_id,request.messages[-1].content,explicit_retry=request._explicit_retry)
             if state['status']=='completed':
                 saved=state.get('result') or {}
                 if isinstance(saved,dict) and isinstance(saved.get('reply'),str):return saved
@@ -526,6 +527,7 @@ async def retry_chat_request(request_id:str,http_request:Request):
         if not selected.cloud_allowed or not ai_setup.credential(selected.provider):
             raise HTTPException(409,'Explicitly enable cloud use and reconnect the original provider before retrying.')
         body=ChatRequest(workspace_chat_id=saved['chat_id'],request_id=request_id,user_message_id=saved['user_message_id'],messages=[Message(role='user',content=saved['request_input'])])
+    body._explicit_retry=True
     return await chat(body,http_request)
 
 @app.post('/api/chat/requests/{request_id}/cancel')

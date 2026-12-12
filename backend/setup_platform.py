@@ -679,7 +679,7 @@ def upload_attachment(request:Request,file:UploadFile=File(...)):
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
-            used=c.execute('SELECT COALESCE(SUM(size),0) FROM attachments').fetchone()[0]
+            used=c.execute('SELECT COALESCE((SELECT SUM(size) FROM attachments),0)+COALESCE((SELECT SUM(size) FROM private_attachments),0)').fetchone()[0]
             if used+len(data)>MAX_ATTACHMENT_STORAGE:raise HTTPException(413,'Managed attachment storage quota reached.')
             c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,'knowledge',record.model_dump_json(),at,at))
             c.execute('INSERT INTO attachments(id,record_id,filename,media_type,size,sha256,storage_name,created,encrypted) VALUES (?,?,?,?,?,?,?,?,1)',(ident,record_id,filename,media,len(data),digest,storage,at))

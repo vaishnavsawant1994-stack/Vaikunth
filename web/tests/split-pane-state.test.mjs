@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readSplitPanePreferences,writeSplitPanePreferences} from '../src/split-pane-state.ts';
-import {SplitHistoryGate} from '../src/split-history.ts';
+import {isSplitHistoryRevisionCurrent,SplitHistoryGate} from '../src/split-history.ts';
 
 test('split-pane model and context preferences persist independently per conversation',()=>{
   const values=new Map();
@@ -31,4 +31,10 @@ test('split history gate rejects duplicate paging and ignores a response from a 
   assert.notEqual(next,null);
   assert.equal(gate.isCurrent(next),true);
   assert.equal(gate.finish(next),true);
+});
+
+test('split history pages from a changed conversation revision are rejected',()=>{
+  assert.equal(isSplitHistoryRevisionCurrent('rev-a','rev-a'),true);
+  assert.equal(isSplitHistoryRevisionCurrent('rev-a','rev-b'),false);
+  assert.equal(isSplitHistoryRevisionCurrent('','rev-a'),false);
 });
