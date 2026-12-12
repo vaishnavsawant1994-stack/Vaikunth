@@ -1,3 +1,9 @@
+### 2026-12-12 CHAT-J/K protected attachment archive validation
+
+- Encrypted Chat archive export now validates decrypted private attachment filename containment, extension/media-type pairing and file signature before packaging. Previously a tampered but authenticated private metadata filename could produce an archive that the importer later rejected; export now fails with HTTP 409 before generating a misleading archive.
+- Synthetic regression reseals `../outside.txt` into a private attachment metadata row and verifies export rejection. Focused private archive/path tests passed **3/3**. Full `backend/tests/test_chat_workspace.py` passed **118 tests in 72.06s**. `git diff --check` passed.
+- No web build or UI acceptance was performed for this backend-only change. Packaged-native archive interaction, broader conflict/reconstruction tests and overall CHAT-J/K qualification remain open; v0.8 remains unqualified.
+
 ### 2026-12-12 CHAT-D retry refuses changed conversation context
 
 - A retry previously checked the conversation revision only when the original user message was absent. If that stable user message had been saved and an earlier message was edited afterward, the user message could still be at the tail and the retry would reassemble inference context from changed history. Retry preparation now requires the canonical conversation revision to match the revision captured when the request started, regardless of whether the user message is already present.
@@ -1069,3 +1075,20 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Ran the current web UI against an isolated SQLite profile and loopback synthetic Ollama endpoint. With a saved local-only conversation set to **Always autosave**, sent a synthetic request and force-stopped only the verified QA Uvicorn worker while its model call was blocked. After restarting the API and reopening the chat, Activity showed the request as **interrupted** and offered explicit retry; no automatic model replay occurred.
 - Clicked **Retry request and recover response**. The chat displayed the synthetic response `SYNTHETIC BROWSER RETRY VERIFIED`. Read-only checks found one durable request transitioned to `completed`, exactly one test prompt and one reply in the canonical conversation, exactly two model calls (initial interrupted attempt plus explicit retry), and SQLite `PRAGMA integrity_check = ok`.
 - Scope: this is headed-browser UI integration against a synthetic loopback model and an isolated disposable profile. It is not real Ollama/model evidence, packaged-installer/native UI acceptance, cloud-provider retry validation, or full CHAT-D qualification. CHAT-D/CHAT-O remain partial; CHAT-P pending; v0.8 unqualified.
+
+### CHAT-H reject malformed boolean embedding coordinates (2026-12-12)
+
+- Local semantic retrieval now rejects embedding vectors containing JSON booleans. Python considers `bool` a subclass of `int`, so the previous numeric check accepted `true`/`false` coordinates as valid values and could rank malformed responses. Invalid embeddings retain the already-authorized lexical fallback and do not replace its references.
+- Added regression coverage for boolean coordinates. Focused CHAT-H tests passed **3/3** (boolean-coordinate rejection, oversized-dimension rejection, and overflow-safe cosine behavior); `git diff --check` passed.
+- This does not verify live embedding-provider behavior or browser/native retrieval. CHAT-H and v0.8 remain partial/unqualified.
+
+### CHAT-L bounded Vision model output (2026-12-12)
+
+- Local Ollama Vision and OpenAI-compatible cloud Vision requests now set an explicit 1,200-token output ceiling; Anthropic uses the same ceiling. Specialized text/label providers are checked at the shared response boundary. Responses exceeding 24,000 characters fail with an explicit error and no partial answer is returned. This bounds ordinary response/render memory and discourages unbounded provider output; providers may enforce token accounting differently, so the character guard remains the final response bound.
+- Focused `backend/tests/test_vision.py -q` passed **36 tests**, with **5 skipped**. Coverage verifies the local and cloud generation limits, plus oversized response rejection without leaking partial text. Existing local-only/provider-consent and no-fallback tests pass in the same focused suite. No frontend, browser, native device, or live provider acceptance was performed for this slice; CHAT-L and v0.8 remain partial/unqualified.
+
+
+### 2026-12-12 Integrated regression after CHAT-H/J/K/L slices
+
+- Combined current-source verification passed: `scripts/test-all.ps1` ? **325 backend tests**, **73 frontend tests**, TypeScript and Vite (**477.21 KB JS / 140.19 KB gzip**); `scripts/test-desktop.ps1` ? Rust **2/2**, Cargo check, and desktop runtime/security **3/3**. `git diff --check` passed.
+- The included CHAT-H malformed-embedding, CHAT-K private-archive metadata, and CHAT-L bounded Vision-response changes are covered by focused regressions as described in their entries above. Windows CI for these combined source changes is pending the new commit. Browser/native Vision or archive workflows were not exercised in this verification slice; CHAT-C through CHAT-O remain partial, CHAT-P pending, and v0.8 unqualified.

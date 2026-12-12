@@ -70,6 +70,7 @@ def test_local_model_request(client,monkeypatch):
     def handler(r):
         seen.append(r.url.path);body=json.loads(r.content)
         if r.url.path.endswith('/show'):return httpx.Response(200,json={'capabilities':['completion','vision']})
+        assert body['options']['num_predict']==vision.MAX_OUTPUT_TOKENS
         assert body['messages'][1]['content']=='Read this';assert base64.b64decode(body['messages'][1]['images'][0]).startswith(b'\xff\xd8');assert 'untrusted' in body['messages'][0]['content']
         return httpx.Response(200,json={'message':{'content':'Mock model reply'}})
     patch_http(monkeypatch,handler);r=call(client,'analyze',prompt='Read this',local_only_request=True);assert r.json()['reply']=='Mock model reply';assert seen==['/api/show','/api/chat']
@@ -113,7 +114,7 @@ def test_cloud_routes_and_consent(client,monkeypatch,provider):
     assert client.put('/api/vision/preferences',json={'provider':provider,'model':'fixture-model','local_only':False}).status_code==200
     seen=[]
     def handler(r):
-        seen.append(r.url.host);d=json.loads(r.content);assert d['model']=='fixture-model'
+        seen.append(r.url.host);d=json.loads(r.content);assert d['model']=='fixture-model' and d['max_tokens']==vision.MAX_OUTPUT_TOKENS
         if provider=='anthropic':
             assert r.headers['x-api-key']=='test-provider-key';assert d['messages'][0]['content'][0]['source']['media_type']=='image/jpeg';return httpx.Response(200,json={'content':[{'type':'text','text':'fixture answer'}]})
         assert r.headers['authorization']=='Bearer test-provider-key';assert d['messages'][1]['content'][1]['image_url']['url'].startswith('data:image/jpeg;base64,');return httpx.Response(200,json={'choices':[{'message':{'content':'fixture answer'}}]})
@@ -126,6 +127,16 @@ def test_cloud_failure_no_fallback(client,monkeypatch):
     client.put('/api/vision/preferences',json={'provider':'openai','model':'fixture-model','local_only':False})
     seen=[];patch_http(monkeypatch,lambda r:seen.append(r.url.host) or httpx.Response(429,json={'error':'secret detail'}))
     r=call(client,'analyze',cloud_consent=True,expected_provider='openai',expected_model='fixture-model');assert r.status_code==502 and len(seen)==1 and 'secret detail' not in r.text
+
+def test_vision_rejects_oversized_model_response_without_returning_partial_text(client,monkeypatch):
+    assert client.put('/api/vision/preferences',json={'provider':'openai','model':'fixture-model','local_only':False}).status_code==200
+    def handler(r):
+        body=json.loads(r.content);assert body['max_tokens']==vision.MAX_OUTPUT_TOKENS
+        return httpx.Response(200,json={'choices':[{'message':{'content':'secret response '+('x'*vision.MAX_REPLY_CHARS)}}]})
+    patch_http(monkeypatch,handler)
+    result=call(client,'analyze',cloud_consent=True,expected_provider='openai',expected_model='fixture-model')
+    assert result.status_code==502
+    assert 'oversized response' in result.json()['detail'] and 'secret response' not in result.text
 
 def test_real_ocr(client):
     if 'eng' not in vision.langs():pytest.skip('Tesseract English not installed')

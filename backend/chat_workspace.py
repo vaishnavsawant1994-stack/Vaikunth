@@ -1907,7 +1907,7 @@ async def semantic_context(scope,ident,unsaved_folder,query,embed_request):
         vectors=response.get('embeddings') if isinstance(response,dict) else None
         if not isinstance(vectors,list) or len(vectors)!=len(candidates)+1:raise ValueError('Invalid embedding response.')
         if not isinstance(vectors[0],list) or not vectors[0] or len(vectors[0])>MAX_CONTEXT_EMBEDDING_DIMENSIONS:raise ValueError('Embedding dimension exceeds the retrieval limit.')
-        if not all(isinstance(v,list) and len(v)==len(vectors[0]) and len(v)>0 and all(isinstance(x,(int,float)) and math.isfinite(float(x)) for x in v) for v in vectors):raise ValueError('Invalid embedding vector.')
+        if not all(isinstance(v,list) and len(v)==len(vectors[0]) and len(v)>0 and all(isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(float(x)) for x in v) for v in vectors):raise ValueError('Invalid embedding vector.')
         q=vectors[0];qnorm=math.hypot(*(float(x) for x in q))
         if not math.isfinite(qnorm) or not qnorm:raise ValueError('Invalid query embedding norm.')
         ranked=[]
@@ -2650,6 +2650,12 @@ def encrypted_chat_archive_response(payload:dict,password:str,*,source_ids:list[
                     blob=sp.attachment_path(row['storage_name']).read_bytes()
                     from backend import chat_private
                     clear=chat_private.unseal_attachment(row['folder_id'],row['id'],blob,key)
+                    filename=metadata['filename'];extension=Path(filename).suffix.casefold()
+                    if ('/' in filename or '\\' in filename or Path(filename).name!=filename
+                            or extension not in sp.ATTACHMENT_TYPES
+                            or metadata['media_type'] not in sp.ATTACHMENT_TYPES[extension]
+                            or not sp.valid_attachment_content(extension,clear)):
+                        raise ValueError('Private attachment metadata or content is invalid.')
                 except (OSError,ValueError,HTTPException) as exc:
                     raise HTTPException(409,'A private attachment failed validation; repair or remove it before export.') from exc
                 if len(clear)!=row['size'] or not hmac.compare_digest(hashlib.sha256(clear).hexdigest(),metadata['sha256']):

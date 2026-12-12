@@ -629,6 +629,25 @@ def test_v4_encrypted_archive_rekeys_private_attachments_after_id_remap(api,monk
     assert unlocked.status_code==200,unlocked.text
     assert api.get('/api/setup/chat-private/chats/'+restored_chat['id']+'/files').status_code==200
 
+def test_private_archive_export_rejects_tampered_filename_metadata(api):
+    root=folder(api,'Synthetic private export metadata folder')
+    phrase='synthetic private export metadata folder passphrase'
+    assert api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':phrase}).status_code==200
+    chat=create(api,'Synthetic private export metadata chat',{'folder':root['id']})
+    uploaded=api.post('/api/setup/chat-private/chats/'+chat['id']+'/files',files={'file':('safe-private.txt',b'synthetic private export attachment','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment_id=uploaded.json()['id']
+    key=chat_workspace.chat_private.cached_unlocked_key(root['id'])
+    with sp.db() as db:
+        row=db.execute('SELECT folder_id,metadata FROM private_attachments WHERE id=?',(attachment_id,)).fetchone()
+        metadata=json.loads(chat_workspace.chat_private.unseal(row['folder_id'],f'attachment-meta:{attachment_id}',row['metadata'],key))
+        metadata['filename']='../outside.txt'
+        sealed=chat_workspace.chat_private.seal(row['folder_id'],f'attachment-meta:{attachment_id}',json.dumps(metadata).encode(),key)
+        db.execute('UPDATE private_attachments SET metadata=? WHERE id=?',(sealed,attachment_id))
+
+    exported=api.post(P+'/export/encrypted',json={'chat_ids':[chat['id']],'password':'synthetic private export archive password'})
+    assert exported.status_code==409 and 'failed validation' in exported.json()['detail']
+
 def test_scoped_export_selects_project_and_task_conversations(api):
     project=link(api,'project','Export project');task=link(api,'task','Export task')
     create(api,'Project-linked',{'project':project});create(api,'Task-linked',{'task':task});create(api,'Unlinked')
@@ -1435,6 +1454,18 @@ def test_semantic_context_rejects_oversized_embedding_dimensions(api,monkeypatch
     assert len(calls)==1
     assert result['retrieval']=='lexical_fallback'
     assert result['references']==scope['references']
+
+def test_semantic_context_rejects_boolean_embedding_coordinates(api,monkeypatch):
+    lexical={'id':'lexical-chat:message-1','title':'Lexical match','content':'Authorized excerpt.','kind':'related_conversation'}
+    scope={'scoped':True,'references':[lexical],'retrieval':'lexical'}
+    monkeypatch.setattr(chat_workspace,'related_context_candidates',lambda *args,**kwargs:[
+        {'id':'semantic-chat:message-1','chat_id':'semantic-chat','title':'Malformed candidate','ordinal':0,'role':'user','content':'Authorized candidate.'},
+    ])
+    async def boolean_embeddings(*args,**kwargs):
+        return {'embeddings':[[True,False],[False,True]]}
+    result=asyncio.run(chat_workspace.semantic_context(scope,'current-chat','','synthetic query',boolean_embeddings))
+    assert result['retrieval']=='lexical_fallback'
+    assert result['references']==[lexical]
 
 def test_semantic_context_uses_overflow_safe_cosine_for_finite_embeddings(api,monkeypatch):
     lexical={'id':'lexical-chat:message-1','title':'Lexical match','content':'Authorized excerpt.','kind':'related_conversation'}
