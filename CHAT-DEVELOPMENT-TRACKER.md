@@ -180,7 +180,7 @@ This snapshot is authoritative for current phase status. Detailed entries and th
 | CHAT-O | Partial | Windows Tauri builds, unsigned installer generation and selected isolated native acceptance. | Complete installer install/upgrade/reinstall data preservation, signed-release decision, packaged feature matrix and hardware acceptance. |
 | CHAT-P | Pending | No v0.8 qualification. | Close all mandatory CHAT-C through CHAT-O gates, run integrated acceptance, update version/release evidence only after passing. |
 
-**Current count: 4 phases implemented/passed (CHAT-A/B/C/D), 11 partial (CHAT-E/O), 1 pending (CHAT-P).** This is phase coverage, not a completion percentage. Do not infer release readiness from implementation presence or older test counts.
+**Current count: 8 phases implemented/passed (CHAT-A through CHAT-H), 7 partial (CHAT-I through CHAT-O), 1 pending (CHAT-P).** This counts phase labels in the matrix, not every acceptance item or a completion percentage. Do not infer release readiness from implementation presence or older test counts.
 
 ### 2026-12-12 CHAT-D native first-message persistence and packaged restart/retry acceptance
 
