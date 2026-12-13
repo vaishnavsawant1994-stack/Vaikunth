@@ -1,3 +1,10 @@
+# 2026-12-14 native restore geometry acceptance follow-up
+
+- The run 406 package and its off-screen state fixture exposed two independent geometry issues: fallback monitor selection, then the difference between persisted outer-window dimensions and the inner client size required by Tauri's size setter. The former was fixed in `903d782`; native development acceptance with the synthetic 1655 x 1822 state then showed the latter.
+- Restore now subtracts the current native frame (`outer_size - inner_size`) from the clamped saved outer dimensions before calling `set_size`. A focused unit covers normal and saturating frame subtraction. The source was compiled and launched through the actual Tauri desktop development runtime with isolated data, log, window-state, and WebView2 paths. UI Automation confirmed the restored outer bounds were **x=265, y=0, 1655 x 1080, right=1920, bottom=1080** on a 1920 x 1080 desktop; the composer and Send button were reachable, with Send bottom at y=1000. The state file persisted the clamped dimensions. No AI inference or personal chat content was used.
+- `cargo fmt --check`, Rust tests **10/10**, and `cargo check --jobs 1` passed. This frame-size change is currently in the local worktree and requires its own commit, Windows CI, and packaged-install retest; run 407 was started for the preceding monitor-fallback change.
+- The screenshot tool captured a **1536 x 864** DPI-virtualized image while Windows UI Automation reported the app and desktop in 1920 x 1080 coordinates. Bounds acceptance is based on UI Automation's monitor coordinate system; do not infer physical pixel memory/performance from that screenshot.
+
 # 2026-12-14 packaged monitor-fallback regression and web comparison preview
 
 - Windows CI run **49165426952** (run **406**) completed successfully for source `71a166174d8871605f879722beea8fc557d2f9e0`. The unsigned installer artifact is **117,840,288 bytes**; downloaded ZIP SHA-256 `0084a5d34d9d32adc3ce490b8831c5bae224a11fa6523a2b7c25993ed7f9627b` matches GitHub's artifact digest. Both executable and NSIS installer SHA-256 values matched `SHA256SUMS.txt`.

@@ -88,6 +88,18 @@ fn fit_saved_window(
         height,
     })
 }
+
+fn inner_size_for_saved_outer_size(
+    outer_width: u32,
+    outer_height: u32,
+    frame_width: u32,
+    frame_height: u32,
+) -> (u32, u32) {
+    (
+        outer_width.saturating_sub(frame_width).max(1),
+        outer_height.saturating_sub(frame_height).max(1),
+    )
+}
 impl Default for RuntimeProcess {
     fn default() -> Self {
         Self {
@@ -370,7 +382,23 @@ fn restore_window(app: &tauri::AppHandle) {
         if let Some(bounds) =
             fit_saved_window(&saved, position.x, position.y, size.width, size.height)
         {
-            let _ = window.set_size(tauri::PhysicalSize::new(bounds.width, bounds.height));
+            // Persisted geometry uses outer bounds, while Tauri's set_size
+            // takes the client/inner size. Account for the current native
+            // frame so the restored outer window remains inside the monitor.
+            let frame = window
+                .outer_size()
+                .ok()
+                .zip(window.inner_size().ok())
+                .map(|(outer, inner)| {
+                    (
+                        outer.width.saturating_sub(inner.width),
+                        outer.height.saturating_sub(inner.height),
+                    )
+                })
+                .unwrap_or_default();
+            let inner =
+                inner_size_for_saved_outer_size(bounds.width, bounds.height, frame.0, frame.1);
+            let _ = window.set_size(tauri::PhysicalSize::new(inner.0, inner.1));
             let _ = window.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
             return;
         }
@@ -657,6 +685,15 @@ mod tests {
                 height: 864
             }
         );
+    }
+
+    #[test]
+    fn restored_outer_window_size_subtracts_native_frame() {
+        assert_eq!(
+            inner_size_for_saved_outer_size(1536, 864, 18, 47),
+            (1518, 817)
+        );
+        assert_eq!(inner_size_for_saved_outer_size(8, 8, 20, 20), (1, 1));
     }
 
     #[test]
