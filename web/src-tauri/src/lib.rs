@@ -21,12 +21,41 @@ struct RuntimeProcess {
     base_url: String,
     token: String,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 struct SavedWindow {
     x: i32,
     y: i32,
     width: u32,
     height: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MonitorBounds {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+fn select_saved_monitor_index(
+    saved: &SavedWindow,
+    monitors: &[MonitorBounds],
+    primary_index: Option<usize>,
+) -> Option<usize> {
+    let contains_origin = |monitor: &MonitorBounds| {
+        let right = monitor
+            .x
+            .saturating_add(i32::try_from(monitor.width).unwrap_or(i32::MAX));
+        let bottom = monitor
+            .y
+            .saturating_add(i32::try_from(monitor.height).unwrap_or(i32::MAX));
+        saved.x >= monitor.x && saved.y >= monitor.y && saved.x < right && saved.y < bottom
+    };
+    monitors
+        .iter()
+        .position(contains_origin)
+        .or_else(|| primary_index.filter(|index| *index < monitors.len()))
+        .or_else(|| (!monitors.is_empty()).then_some(0))
 }
 
 fn fit_saved_window(
@@ -308,22 +337,32 @@ fn restore_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    let monitor = window.available_monitors().ok().and_then(|monitors| {
-        monitors.into_iter().find(|monitor| {
+    let monitors = window.available_monitors().unwrap_or_default();
+    let primary = window.primary_monitor().ok().flatten();
+    let monitor_bounds: Vec<_> = monitors
+        .iter()
+        .map(|monitor| {
             let position = monitor.position();
             let size = monitor.size();
-            saved.x >= position.x
-                && saved.y >= position.y
-                && saved.x
-                    < position
-                        .x
-                        .saturating_add(i32::try_from(size.width).unwrap_or(i32::MAX))
-                && saved.y
-                    < position
-                        .y
-                        .saturating_add(i32::try_from(size.height).unwrap_or(i32::MAX))
+            MonitorBounds {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }
         })
+        .collect();
+    let primary_index = primary.as_ref().and_then(|primary| {
+        let position = primary.position();
+        let size = primary.size();
+        monitors
+            .iter()
+            .position(|monitor| monitor.position() == position && monitor.size() == size)
     });
+    let selected_index = select_saved_monitor_index(&saved, &monitor_bounds, primary_index);
+    let monitor = selected_index
+        .and_then(|index| monitors.get(index).cloned())
+        .or(primary);
 
     if let Some(monitor) = monitor {
         let position = monitor.position();
@@ -576,6 +615,48 @@ mod tests {
 
         assert!(fit_saved_window(&saved, 0, 0, 0, 1080).is_none());
         assert!(fit_saved_window(&saved, 0, 0, 1920, 0).is_none());
+    }
+
+    #[test]
+    fn offscreen_saved_origin_selects_primary_monitor_for_clamping() {
+        let saved = SavedWindow {
+            x: 1600,
+            y: 300,
+            width: 1655,
+            height: 1822,
+        };
+        let monitors = [
+            MonitorBounds {
+                x: -1920,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            MonitorBounds {
+                x: 0,
+                y: 0,
+                width: 1536,
+                height: 864,
+            },
+        ];
+
+        assert_eq!(
+            select_saved_monitor_index(&saved, &monitors, Some(1)),
+            Some(1)
+        );
+        assert_eq!(select_saved_monitor_index(&saved, &monitors, None), Some(0));
+        assert_eq!(select_saved_monitor_index(&saved, &[], None), None);
+        let restored = fit_saved_window(&saved, 0, 0, monitors[1].width, monitors[1].height)
+            .expect("primary monitor must clamp the off-screen size");
+        assert_eq!(
+            restored,
+            SavedWindow {
+                x: 0,
+                y: 0,
+                width: 1536,
+                height: 864
+            }
+        );
     }
 
     #[test]
