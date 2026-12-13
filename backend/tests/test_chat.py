@@ -67,6 +67,26 @@ def test_automatic_model_selection_uses_installed_local_coding_model(monkeypatch
     assert response.json()['provider']=='local' and response.json()['auto_selected'] is True
     assert calls==['qwen2.5-coder:7b']
 
+def test_automatic_model_selection_uses_qwen_candidate_within_three_gib_budget(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='missing:latest'))
+    monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:3*1024**3)
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':
+            return {'models':[
+                {'name':'smollm2:135m','size':270898672,'capabilities':['completion']},
+                {'name':'qwen2.5:0.5b-instruct','size':397821319,'capabilities':['completion']},
+                {'name':'llama3.2:latest','size':2019393189,'capabilities':['completion']},
+            ]}
+        calls.append(kwargs['json']['model'])
+        return {'message':{'content':'local Qwen response'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat',json={'auto_select_local_model':True,'local_only':True,'messages':[{'role':'user','content':'Summarize a paragraph clearly.'}]})
+    assert response.status_code==200,response.text
+    assert response.json()['model']=='qwen2.5:0.5b-instruct'
+    assert response.json()['provider']=='local' and response.json()['auto_selected'] is True
+    assert calls==['qwen2.5:0.5b-instruct']
+
 def test_automatic_model_selection_rejects_cloud_without_local_consent(monkeypatch):
     calls=[]
     monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='openai',model='gpt-4o',cloud_allowed=True))
