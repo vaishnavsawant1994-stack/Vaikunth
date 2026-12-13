@@ -48,6 +48,30 @@ def models(p,key):
     if p not in PROVIDERS: raise HTTPException(404,'Unknown provider.')
     try:
         with httpx.Client(timeout=15,trust_env=False) as c:
+            if p=='google':
+                # The Gemini OpenAI-compatible model list includes resource-style
+                # IDs (models/foo), while chat/completions expects foo. Use the
+                # native catalog for generation capability metadata and paginate
+                # it so non-generative models are not offered as Chat models.
+                found=set(); token=''; seen_tokens=set()
+                for _ in range(10):
+                    params={'pageSize':100}
+                    if token: params['pageToken']=token
+                    r=c.get('https://generativelanguage.googleapis.com/v1beta/models',
+                            headers={'x-goog-api-key':key},params=params)
+                    r.raise_for_status(); payload=r.json()
+                    rows=payload.get('models',[]) if isinstance(payload,dict) else []
+                    if not isinstance(rows,list): raise ValueError('Invalid Gemini model catalog.')
+                    for item in rows:
+                        if not isinstance(item,dict): continue
+                        name=item.get('name'); methods=item.get('supportedGenerationMethods')
+                        if isinstance(name,str) and isinstance(methods,list) and 'generateContent' in methods:
+                            found.add(name.removeprefix('models/'))
+                    next_token=payload.get('nextPageToken','') if isinstance(payload,dict) else ''
+                    if not isinstance(next_token,str) or not next_token or next_token in seen_tokens:
+                        break
+                    seen_tokens.add(next_token); token=next_token
+                return sorted(found)[:1000]
             r=c.get(PROVIDERS[p][1]+'/models',headers=headers(p,key));r.raise_for_status()
             data=r.json()['data']
             return sorted({x['id'] for x in data if isinstance(x,dict) and isinstance(x.get('id'),str)})[:1000]

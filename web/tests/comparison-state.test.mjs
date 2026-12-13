@@ -9,7 +9,7 @@ test('local comparison states provider billing is zero and excludes hardware cos
 
 test('local comparison does not present model output as verified or ranked',()=>{
   assert.equal(localComparisonQualityDisclosure(),
-    'Responses are not fact-checked or quality-ranked; review them before accepting.');
+    'Responses are not fact-checked or quality-ranked; an optional model review can still miss errors. Verify important claims before accepting.');
 });
 
 test('truncated successful model output is disclosed as incomplete',()=>{

@@ -7,7 +7,7 @@ export function localComparisonCostDisclosure():string{
 
 /** Clarify that comparing outputs does not establish which one is correct. */
 export function localComparisonQualityDisclosure():string{
-  return 'Responses are not fact-checked or quality-ranked; review them before accepting.';
+  return 'Responses are not fact-checked or quality-ranked; an optional model review can still miss errors. Verify important claims before accepting.';
 }
 
 /** Surface partial-result status so an excerpt is not mistaken for a complete answer. */

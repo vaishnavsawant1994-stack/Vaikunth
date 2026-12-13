@@ -351,6 +351,70 @@ def test_collaboration_serialized_input_fits_context_budget_and_marks_question_a
     assert len(payload['candidate_responses'])==3
     assert any(row['reply_truncated'] for row in payload['candidate_responses'])
 
+def test_collaboration_critique_uses_one_bounded_review_and_revises_only_when_needed(monkeypatch):
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        payload=kwargs['json'];calls.append(payload)
+        if payload['model']=='first:latest' and len([x for x in calls if x.get('model')])==1:
+            return {'message':{'content':'Candidate A: the answer is 42.'}}
+        if payload['model']=='second:latest':
+            return {'message':{'content':'Candidate B: the evidence supports 42, with a caveat.'}}
+        if payload['options']['num_predict']==512 and 'candidate_responses' in payload['messages'][-1]['content']:
+            return {'message':{'content':'42, with the noted caveat.' if 'review_issues' in payload['messages'][-1]['content'] else 'Draft: 42.'}}
+        if payload['options']['num_predict']==192:
+            review=json.loads(payload['messages'][-1]['content'])
+            assert len(payload['messages'][-1]['content'])<=main.MAX_COMPARE_CRITIQUE_INPUT_CHARS
+            assert review['draft_answer']=='Draft: 42.'
+            assert review['candidate_responses']
+            return {'message':{'content':'{"material_issue":true,"issues":["Include the caveat supported by candidate B."]}'} }
+        assert payload['options']['num_predict']==512
+        review=json.loads(payload['messages'][-1]['content'])
+        assert review['review_issues']==['Include the caveat supported by candidate B.']
+        return {'message':{'content':'42, with the noted caveat.'}}
+
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'collaborate':True,'critique':True,'messages':[{'role':'user','content':'What does the evidence say?'}]})
+    assert response.status_code==200,response.text
+    result=response.json()['synthesis']
+    assert result['ok'] is True and result['reviewed'] is True and result['revised'] is True
+    assert result['critique_passes']==1 and result['reply']=='42, with the noted caveat.'
+    assert len([x for x in calls if x.get('model')])==5
+
+def test_critique_requires_collaboration_and_never_runs_models(monkeypatch):
+    calls=[]
+    async def fake(*args,**kwargs):calls.append(args);return {}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'critique':True,'messages':[{'role':'user','content':'Review.'}]})
+    assert response.status_code==422
+    assert calls==[]
+
+def test_critique_failure_keeps_successful_initial_synthesis(monkeypatch):
+    calls=0
+    async def fake(method,path,**kwargs):
+        nonlocal calls
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        calls+=1
+        if calls<=2:return {'message':{'content':f'Candidate {calls}.'}}
+        if calls==3:return {'message':{'content':'Initial synthesis remains useful.'}}
+        if calls==4:return {'message':{'content':'not-json'}}
+        raise AssertionError('Critique failure should preserve the draft and skip revision.')
+    monkeypatch.setattr(main,'ollama_request',fake)
+    response=client.post('/api/chat/compare',json={'models':['first:latest','second:latest'],'collaborate':True,'critique':True,'messages':[{'role':'user','content':'Compare.'}]})
+    assert response.status_code==200,response.text
+    result=response.json()['synthesis']
+    assert result['ok'] is True and result['reply']=='Initial synthesis remains useful.'
+    assert result['reviewed'] is False and result['revised'] is False
+    assert 'review did not complete' in result['review_error']
+    assert calls==4
+
+def test_bounded_critique_input_caps_payload_and_marks_omitted_content():
+    encoded=main.bounded_critique_input(('q"\\\n'*1500),[{'model':'local:latest','reply':'a'*4000}], 'draft'*1000,['issue'*100])
+    payload=json.loads(encoded)
+    assert len(encoded)<=main.MAX_COMPARE_CRITIQUE_INPUT_CHARS
+    assert payload['question_truncated'] is True
+    assert payload['candidate_responses'][0]['reply_truncated'] is True
+
 def test_local_model_comparison_refuses_non_loopback_ollama(monkeypatch):
     monkeypatch.setattr(main,'OLLAMA_URL','http://192.0.2.10:11434')
     response=client.post('/api/chat/compare',json={'models':['a','b'],'messages':[{'role':'user','content':'x'}]})
