@@ -1,5 +1,27 @@
 export type ComparisonDisclosureInput = {ok?:unknown;truncated?:unknown;error?:unknown};
 
+export const CLOUD_PRICING_URLS:Readonly<Record<string,string>>={
+  openai:'https://developers.openai.com/api/docs/pricing',
+  openrouter:'https://openrouter.ai/pricing',
+  deepseek:'https://api-docs.deepseek.com/quick_start/pricing',
+  groq:'https://console.groq.com/docs/models',
+  xai:'https://api.x.ai/docs',
+  anthropic:'https://docs.anthropic.com/en/docs/about-claude/pricing',
+  google:'https://ai.google.dev/gemini-api/docs/pricing',
+};
+
+export function cloudComparisonPricingUrl(provider:string):string|undefined{
+  return CLOUD_PRICING_URLS[provider];
+}
+
+export function cloudComparisonCostDisclosure():string{
+  return 'Cloud requests send only the current prompt to the selected provider. Pricing, free-tier limits, and billable usage vary by model and account; Vaikunth does not estimate or guarantee the charge. Check the provider pricing page before sending.';
+}
+
+export function comparisonResultKey(result:{provider?:string;model?:string}):string{
+  return `${result.provider||'local'}:${result.model||''}`;
+}
+
 /** Explain the billing boundary for this local-only comparison path. */
 export function localComparisonCostDisclosure():string{
   return 'Provider API charge: none — inference runs on installed local models. Electricity and hardware costs are not estimated.';

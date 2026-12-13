@@ -1,6 +1,8 @@
 import json
 import asyncio
 import httpx
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from backend import main
 
@@ -115,6 +117,103 @@ def test_local_model_comparison_runs_selected_models_sequentially_without_persis
     assert body['execution']=='sequential' and body['persisted'] is False
     assert [x['reply'] for x in body['results']]==['reply from qwen2.5:3b','reply from llama3.2:latest']
     assert all(x['provider']=='local' and x['usage']['eval_count']==7 for x in body['results'])
+
+def test_cloud_comparison_requires_per_request_consent_before_any_inference(monkeypatch):
+    calls=[]
+    async def local(*args,**kwargs):calls.append('local');return {'models':[{'name':'one:latest'},{'name':'two:latest'}]}
+    async def cloud(*args,**kwargs):calls.append('cloud');return 'should not run'
+    monkeypatch.setattr(main,'ollama_request',local)
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'fixture-key')
+    response=client.post('/api/chat/compare',json={'models':['one:latest','two:latest'],'cloud_candidate':{'provider':'google','model':'gemini-test'},'messages':[{'role':'user','content':'Synthetic prompt.'}]})
+    assert response.status_code==403
+    assert calls==[]
+
+@pytest.mark.parametrize('scope',[
+    {'local_only':True},
+    {'use_local_context':True},
+    {'workspace_chat_id':'saved-chat'},
+    {'workspace_folder_id':'folder'},
+])
+def test_cloud_comparison_blocks_private_saved_or_context_scopes(scope,monkeypatch):
+    calls=[]
+    async def local(*args,**kwargs):calls.append('local');return {'models':[]}
+    async def cloud(*args,**kwargs):calls.append('cloud');return 'should not run'
+    monkeypatch.setattr(main,'ollama_request',local)
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'fixture-key')
+    body={'models':['one:latest','two:latest'],'cloud_candidate':{'provider':'google','model':'gemini-test'},'cloud_consent':True,'messages':[{'role':'user','content':'Synthetic prompt.'}],**scope}
+    response=client.post('/api/chat/compare',json=body)
+    assert response.status_code==403
+    assert calls==[]
+
+def test_cloud_comparison_sends_only_current_prompt_and_reports_provider_failure_without_fallback(monkeypatch):
+    local_calls=[];cloud_calls=[]
+    async def local(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'one:latest'},{'name':'two:latest'}]}
+        local_calls.append(kwargs['json'])
+        return {'message':{'content':'local answer'}}
+    async def cloud(selected,messages,system):
+        cloud_calls.append((selected,messages,system))
+        raise HTTPException(502,'fixture failure must stay private')
+    monkeypatch.setattr(main,'ollama_request',local)
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'fixture-key')
+    response=client.post('/api/chat/compare',json={
+        'models':['one:latest','two:latest'],'cloud_candidate':{'provider':'google','model':'gemini-test'},'cloud_consent':True,
+        'messages':[{'role':'user','content':'Earlier private context.'},{'role':'assistant','content':'Earlier answer.'},{'role':'user','content':'Synthetic current prompt.'}],
+    })
+    assert response.status_code==200,response.text
+    body=response.json()
+    assert body['provider']=='mixed' and body['persisted'] is False and body['execution']=='sequential'
+    assert [item['provider'] for item in body['results']]==['local','local','google']
+    assert body['results'][-1]['ok'] is False
+    assert body['results'][-1]['error']=='This cloud provider request failed. No fallback was used.'
+    assert len(local_calls)==2 and len(cloud_calls)==1
+    selected,messages,system=cloud_calls[0]
+    assert selected.provider=='google' and selected.model=='gemini-test' and selected.cloud_allowed is True
+    assert messages==[{'role':'user','content':'Synthetic current prompt.'}]
+    assert 'Earlier private context.' not in system and 'Earlier answer.' not in system
+
+def test_cloud_comparison_uses_explicit_consent_and_returns_unsaved_cloud_candidate(monkeypatch):
+    async def local(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'one:latest'},{'name':'two:latest'}]}
+        return {'message':{'content':'local answer'}}
+    async def cloud(selected,messages,system):
+        assert messages==[{'role':'user','content':'Synthetic current prompt.'}]
+        return 'cloud answer'
+    monkeypatch.setattr(main,'ollama_request',local)
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'fixture-key')
+    response=client.post('/api/chat/compare',json={
+        'models':['one:latest','two:latest'],'cloud_candidate':{'provider':'google','model':'gemini-test'},'cloud_consent':True,
+        'messages':[{'role':'user','content':'Synthetic current prompt.'}],
+    })
+    assert response.status_code==200,response.text
+    body=response.json()
+    cloud_result=body['results'][-1]
+    assert body['provider']=='mixed' and body['persisted'] is False
+    assert cloud_result['provider']=='google' and cloud_result['model']=='gemini-test'
+    assert cloud_result['ok'] is True and cloud_result['reply']=='cloud answer'
+
+def test_aborted_cloud_comparison_cancels_provider_request(monkeypatch):
+    cancelled=[]
+    class DisconnectingRequest:
+        def __init__(self):self.checks=0
+        async def is_disconnected(self):
+            self.checks+=1
+            return self.checks>=3
+    async def fake(*args,**kwargs):
+        try:await asyncio.Event().wait()
+        except asyncio.CancelledError:cancelled.append(True);raise
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',fake)
+    async def run():
+        try:
+            await main.cloud_chat_for_client(DisconnectingRequest(),main.ai_setup.Selection(provider='google',model='fixture',cloud_allowed=True),[{'role':'user','content':'synthetic'}],main.SYSTEM)
+        except asyncio.CancelledError:return
+        assert False,'A disconnected caller must cancel the cloud comparison request.'
+    asyncio.run(run())
+    assert cancelled==[True]
 
 def test_aborted_comparison_cancels_the_in_flight_local_model_request(monkeypatch):
     cancelled=[]

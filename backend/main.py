@@ -92,10 +92,17 @@ class ChatRequest(BaseModel):
             except ValueError as exc:raise ValueError('User message ID must be a UUID.') from exc
         return value
 
+class CloudCompareCandidate(BaseModel):
+    provider: str = Field(min_length=1,max_length=40)
+    model: str = Field(min_length=1,max_length=200)
+
 class CompareRequest(BaseModel):
     models: list[str] = Field(min_length=2, max_length=3)
     messages: list[Message] = Field(min_length=1, max_length=40)
     use_local_context: bool = False
+    local_only: bool = False
+    cloud_candidate: CloudCompareCandidate | None = None
+    cloud_consent: bool = False
     collaborate: bool = False
     critique: bool = False
     workspace_chat_id: str = Field(default='', max_length=64)
@@ -392,6 +399,23 @@ async def ollama_request_for_client(http_request: Request, method: str, path: st
         disconnect.cancel()
         await asyncio.gather(disconnect,return_exceptions=True)
 
+async def cloud_chat_for_client(http_request: Request, selection: ai_setup.Selection, messages: list[dict], system: str):
+    """Cancel the one explicitly-consented cloud comparison request on abort."""
+    inference=asyncio.create_task(ai_setup.cloud_chat(selection,messages,system))
+    disconnect=asyncio.create_task(_wait_for_client_disconnect(http_request))
+    try:
+        done,_=await asyncio.wait((inference,disconnect),return_when=asyncio.FIRST_COMPLETED)
+        if disconnect in done:
+            inference.cancel();await asyncio.gather(inference,return_exceptions=True)
+            raise asyncio.CancelledError
+        return await inference
+    except asyncio.CancelledError:
+        inference.cancel();disconnect.cancel()
+        await asyncio.gather(inference,disconnect,return_exceptions=True)
+        raise
+    finally:
+        disconnect.cancel();await asyncio.gather(disconnect,return_exceptions=True)
+
 @app.get("/api/health")
 async def health(request: Request):
     voice.guard(request)
@@ -419,6 +443,18 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
     voice.guard(http_request)
     if request.critique and not request.collaborate:
         raise HTTPException(422,'Enable response synthesis before requesting a critique pass.')
+    if request.cloud_candidate and not request.cloud_consent:
+        raise HTTPException(403,'Approve the cloud comparison for this request first.')
+    if request.cloud_consent and not request.cloud_candidate:
+        raise HTTPException(422,'Choose a cloud comparison model before confirming cloud use.')
+    if request.cloud_candidate:
+        if request.cloud_candidate.provider not in ai_setup.PROVIDERS:
+            raise HTTPException(422,'Choose a supported cloud provider.')
+        request.cloud_candidate.model=ai_setup.valid_model(request.cloud_candidate.model.strip())
+        if request.local_only or request.use_local_context or request.workspace_chat_id or request.workspace_folder_id:
+            raise HTTPException(403,'Cloud comparison is available only for a new, unscoped chat with local context off.')
+        if not ai_setup.credential(request.cloud_candidate.provider):
+            raise HTTPException(409,'Connect the selected cloud provider before comparing models.')
     if urlsplit(OLLAMA_URL).hostname not in ('localhost','127.0.0.1','::1'):
         raise HTTPException(403,'Model comparison requires loopback Ollama.')
     if request.workspace_chat_id and request.workspace_folder_id:
@@ -501,6 +537,24 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
             raise
         except (httpx.HTTPError,ValueError,TypeError,AttributeError):
             results.append({'model':model,'provider':'local','ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':'This local model request failed.'})
+    if request.cloud_candidate:
+        candidate=request.cloud_candidate;started=time.perf_counter()
+        try:
+            # Explicit per-request consent covers only the current prompt. Saved
+            # history, local context, and folder/project/task records are never
+            # included in this provider request.
+            reply=await cloud_chat_for_client(http_request,
+                ai_setup.Selection(provider=candidate.provider,model=candidate.model,cloud_allowed=True),
+                [{'role':'user','content':query}],SYSTEM)
+            if not isinstance(reply,str) or not reply.strip():
+                results.append({'model':candidate.model,'provider':candidate.provider,'ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':'The cloud model returned an empty response.'})
+            else:
+                reply,truncated=bound_comparison_reply(reply.strip())
+                results.append({'model':candidate.model,'provider':candidate.provider,'ok':True,'reply':reply,'duration_ms':round((time.perf_counter()-started)*1000,1),'truncated':truncated})
+        except asyncio.CancelledError:
+            raise
+        except (HTTPException,httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError):
+            results.append({'model':candidate.model,'provider':candidate.provider,'ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':'This cloud provider request failed. No fallback was used.'})
     synthesis=None
     if request.collaborate:
         candidates=[{'model':row['model'],'reply':row['reply'][:4000],
@@ -562,7 +616,7 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
                 synthesis={'model':model,'provider':'local','ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':'Local response synthesis failed.'}
         else:
             synthesis={'model':'','provider':'local','ok':False,'duration_ms':0,'error':'At least two models must return successfully to synthesize a response.'}
-    return {'comparison_id':str(uuid.uuid4()),'provider':'local','results':results,'synthesis':synthesis,'context_used':request.use_local_context,
+    return {'comparison_id':str(uuid.uuid4()),'provider':'mixed' if request.cloud_candidate else 'local','results':results,'synthesis':synthesis,'context_used':request.use_local_context,
         'context_profile_included':context_profile_included,'context_retrieval':retrieval,'context_citations':context_citations,
         'persisted':False,'execution':'sequential'}
 

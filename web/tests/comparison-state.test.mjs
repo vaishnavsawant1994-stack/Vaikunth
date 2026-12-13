@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {comparisonResultDisclosure,localComparisonCostDisclosure,localComparisonQualityDisclosure} from '../src/comparison-state.ts';
+import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,localComparisonCostDisclosure,localComparisonQualityDisclosure} from '../src/comparison-state.ts';
+
+test('cloud comparison pricing links cover every supported provider and avoid stale numeric estimates',()=>{
+  for(const provider of ['openai','openrouter','deepseek','groq','xai','anthropic','google'])
+    assert.match(cloudComparisonPricingUrl(provider)||'',/^https:\/\//);
+  assert.equal(cloudComparisonPricingUrl('unknown'),undefined);
+  assert.match(cloudComparisonCostDisclosure(),/does not estimate or guarantee the charge/);
+});
+
+test('comparison result keys distinguish the same model ID from different providers',()=>{
+  assert.equal(comparisonResultKey({provider:'local',model:'same-model'}),'local:same-model');
+  assert.equal(comparisonResultKey({provider:'google',model:'same-model'}),'google:same-model');
+});
 
 test('local comparison states provider billing is zero and excludes hardware costs',()=>{
   assert.equal(localComparisonCostDisclosure(),

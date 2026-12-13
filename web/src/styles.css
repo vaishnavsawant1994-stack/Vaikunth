@@ -53,3 +53,5 @@
 .virtual-message-row,.virtual-window-spacer{flex:0 0 auto;width:100%}.virtual-message-row{min-width:0}.virtual-window-spacer{pointer-events:none}
 .chat-context-sources{display:flex;flex-wrap:wrap;gap:6px;width:100%;padding:2px 0 6px}.chat-context-sources button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-context-sources button:focus-visible{outline:2px solid var(--accent,#38bdf8);outline-offset:2px}
 .chat-item .chat-open-beside{flex:0 0 auto;min-height:28px;padding:3px 6px;border:1px solid #34465c;border-radius:6px;background:transparent;color:var(--muted);font-size:10px}.chat-item .chat-open-beside:hover:not(:disabled){background:#1b344c;color:#e3f2ff}.chat-item .chat-open-beside:disabled{opacity:.45}
+
+.cloud-comparison-options{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0c1622}.cloud-comparison-options h4{margin:0;color:#dff3ff}.cloud-comparison-options .voice-actions{align-items:flex-end}.cloud-comparison-options label:not(.chat-check){display:grid;gap:4px;font-size:12px}.cloud-comparison-options select{max-width:min(100%,420px)}.cloud-comparison-options a{color:#7fd5ff}
