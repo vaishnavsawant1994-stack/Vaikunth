@@ -2948,7 +2948,7 @@ def restore_encrypted_archive(kind,archive,request,*,password='',folder_passphra
             for item in chats:
                 saved=save(c,prepare_import(item,source_folder_map,source_file_map))
                 results.append({'id':saved['id'],'title':saved['title'],'message_count':saved['message_count'],'folder':saved['meta']['folder']})
-                if kind=='v4':source_chat_map[archive.chats[len(results)-1].source_chat_id]=saved['id']
+                if kind=='v4':source_chat_map[str(uuid.UUID(archive.chats[len(results)-1].source_chat_id))]=saved['id']
             if private_attachments:
                 for item in private_attachments:
                     chat_id=source_chat_map.get(item['source_chat_id'])

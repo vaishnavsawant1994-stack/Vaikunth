@@ -1,12 +1,16 @@
+param([string]$StateRoot = '.local\dev')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$stateFile = Join-Path $root '.local\dev\processes.json'
+$stateRootPath = [System.IO.Path]::GetFullPath((Join-Path $root $StateRoot))
+$localRoot = [System.IO.Path]::GetFullPath((Join-Path $root '.local')) + [System.IO.Path]::DirectorySeparatorChar
+if (-not $stateRootPath.StartsWith($localRoot,[System.StringComparison]::OrdinalIgnoreCase)) { throw 'StateRoot must remain inside the repository .local directory.' }
+$stateFile = Join-Path $stateRootPath 'processes.json'
 if (-not (Test-Path $stateFile)) { Write-Host 'No Vaikunth process record found.'; exit 0 }
 $state = Get-Content -Raw $stateFile | ConvertFrom-Json
 $known = Get-CimInstance Win32_Process
 $toStop = [System.Collections.Generic.List[int]]::new()
 $rootChecks = @(
-    @{ pid=$state.backend_pid; start=$state.backend_start_utc; match={param($p) $p.CommandLine -and $p.CommandLine.IndexOf((Join-Path $root 'backend.main:app'),[StringComparison]::OrdinalIgnoreCase) -ge 0} },
+    @{ pid=$state.backend_pid; start=$state.backend_start_utc; match={param($p) $p.CommandLine -and $p.ExecutablePath -and $p.ExecutablePath.StartsWith((Join-Path $root '.venv\Scripts\'),[StringComparison]::OrdinalIgnoreCase) -and $p.CommandLine -match '(^|\s)backend\.main:app(\s|$)'} },
     @{ pid=$state.frontend_pid; start=$state.frontend_start_utc; match={param($p) $p.CommandLine -and $p.CommandLine.IndexOf((Join-Path $root 'web\node_modules\vite\bin\vite.js'),[StringComparison]::OrdinalIgnoreCase) -ge 0} }
 )
 if ($state.ollama_pid) { $rootChecks += @{ pid=$state.ollama_pid; start=$state.ollama_start_utc; match={param($p) $p.CommandLine -and $p.CommandLine -match '(^|\s)serve(\s|$)'} } }

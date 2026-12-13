@@ -157,7 +157,11 @@ def normalize(raw,p,options):
         with Image.open(io.BytesIO(raw)) as im:
             if im.format not in ('PNG','JPEG','WEBP','TIFF','BMP','GIF'): raise HTTPException(415,'Unsupported image format.')
             if im.width*im.height>MAX_PIXELS: raise HTTPException(413,'Image dimensions exceed the safe limit.')
-            im=ImageOps.exif_transpose(im).convert('RGB')
+            # Never expose RGB values hidden beneath transparent pixels. Flatten
+            # against the application's dark canvas before sending or previewing.
+            rgba=ImageOps.exif_transpose(im).convert('RGBA')
+            canvas=Image.new('RGBA',rgba.size,(0,0,0,255))
+            im=Image.alpha_composite(canvas,rgba).convert('RGB')
             # Apply masks before crop/resizing. New JPEG strips all input metadata.
             for m in options.masks: ImageDraw.Draw(im).rectangle(box(m,im.width,im.height),fill='black')
             if options.crop: im=im.crop(box(options.crop,im.width,im.height))

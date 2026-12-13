@@ -202,6 +202,21 @@ def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
         return _run(c, run_id)
 
 
+def existing_plan(chat_id, request_id, revision, model):
+    """Return an idempotent saved plan without rerunning local inference."""
+    with cw.store(True) as c:
+        ensure_tables(c)
+        old = c.execute(
+            'SELECT run_id,chat_id,revision,model FROM chat_agent_runs WHERE request_id=?',
+            (request_id,),
+        ).fetchone()
+        if not old:
+            return None
+        if old['chat_id'] != chat_id or old['revision'] != revision or old['model'] != model:
+            raise HTTPException(409, 'Agent request ID is already used by another plan.')
+        return _run(c, old['run_id'])
+
+
 @router.get('/agents/tools')
 def tools(request: Request):
     voice.guard(request)

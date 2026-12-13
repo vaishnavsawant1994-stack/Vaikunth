@@ -48,6 +48,17 @@ def test_preprocess_real_pixels_and_masks(client):
     r=call(client,crop={'x':.5,'y':0,'w':.5,'h':1});assert r.json()['width']==400
     assert call(client,crop={'x':.9,'y':0,'w':.5,'h':1}).status_code==422
 
+def test_transparent_pixels_are_composited_before_preview_or_inference(client):
+    image=Image.new('RGBA',(80,40),(255,0,0,0))
+    ImageDraw.Draw(image).rectangle((40,10,70,30),fill=(0,255,0,255))
+    encoded=io.BytesIO();image.save(encoded,format='PNG')
+    result=call(client,data=encoded.getvalue(),mode='preview')
+    assert result.status_code==200
+    preview=Image.open(io.BytesIO(base64.b64decode(result.json()['preview'].split(',')[1])))
+    hidden=preview.getpixel((5,5));visible=preview.getpixel((60,20))
+    assert max(hidden)<12
+    assert visible[1]>220 and visible[0]<20 and visible[2]<20
+
 def test_invalid_and_oversize(client,monkeypatch):
     assert call(client,data=b'not image').status_code==415
     assert call(client,data=b'').status_code==422

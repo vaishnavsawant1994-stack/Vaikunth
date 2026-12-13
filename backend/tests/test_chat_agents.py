@@ -1,5 +1,6 @@
 import json
 import uuid
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -379,6 +380,60 @@ def test_plan_request_id_cannot_be_reused_with_a_different_model(api, monkeypatc
         rows=c.execute('SELECT request_id,model FROM chat_agent_runs').fetchall()
         assert [tuple(row) for row in rows]==[(request_id,'synthetic-local:latest')]
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0]==0
+
+
+def test_duplicate_plan_retry_returns_saved_run_without_model_calls(api, monkeypatch):
+    calls=[]
+    async def call(method,path,**kwargs):
+        calls.append(path)
+        if path=='/api/tags':return {'models':[{'name':'synthetic-local:latest'}]}
+        assert path=='/api/chat'
+        return {'message':{'content':json.dumps({
+            'summary':'One saved plan.',
+            'tasks':[{'title':'Review one result','description':'Check the local synthetic result.'}],
+        })}}
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    monkeypatch.setattr(main,'ollama_request',call)
+    chat=saved(api)
+    request_id=str(uuid.uuid4())
+    first=plan(api,chat,request_id)
+    assert first.status_code==200,first.text
+    retry=plan(api,chat,request_id)
+    assert retry.status_code==200,retry.text
+    assert retry.json()==first.json()
+    assert calls==['/api/tags','/api/chat']
+    other_chat=saved(api)
+    wrong_owner=plan(api,other_chat,request_id)
+    assert wrong_owner.status_code==409
+    assert wrong_owner.json()['detail']=='Agent request ID is already used by another plan.'
+    assert calls==['/api/tags','/api/chat']
+
+
+def test_concurrent_duplicate_plans_share_one_local_inference(api, monkeypatch):
+    calls=[]
+    async def call(method,path,**kwargs):
+        calls.append(path)
+        if path=='/api/tags':
+            await asyncio.sleep(0.03)
+            return {'models':[{'name':'synthetic-local:latest'}]}
+        assert path=='/api/chat'
+        await asyncio.sleep(0.08)
+        return {'message':{'content':json.dumps({
+            'summary':'One concurrent plan.',
+            'tasks':[{'title':'Review concurrent result','description':'Check one locally generated result.'}],
+        })}}
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    monkeypatch.setattr(main,'ollama_request',call)
+    chat=saved(api)
+    request_id=str(uuid.uuid4())
+    payload={'revision':chat['revision'],'request_id':request_id,'model':'synthetic-local:latest'}
+    url=P+f"/chats/{chat['id']}/agent-runs/plan"
+    with TestClient(main.app) as concurrent_api:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses=list(pool.map(lambda _:concurrent_api.post(url,json=payload),range(2)))
+    assert [response.status_code for response in responses]==[200,200]
+    assert responses[0].json()==responses[1].json()
+    assert calls==['/api/tags','/api/chat']
 
 
 def test_agent_plan_rejects_stale_revision_and_cancel_blocks_unapproved_steps(api, monkeypatch):

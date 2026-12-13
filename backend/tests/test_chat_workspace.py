@@ -699,6 +699,15 @@ def test_v4_encrypted_archive_rekeys_private_attachments_after_id_remap(api,monk
     restored=api.post(P+'/import/encrypted',json={'envelope':envelope,'password':archive_password,'folder_passphrase':destination_passphrase,'confirm':True})
     assert restored.status_code==201,restored.text
     assert restored.json()['private_attachments_imported']==1 and restored.json()['protected_folders_imported']==1
+
+    # UUID references are case-insensitive. The v4 importer normalizes the
+    # protected attachment reference, so it must normalize the chat-side map too.
+    case_variant=json.loads(json.dumps(decoded))
+    case_variant['chats'][0]['source_chat_id']=str(uuid.UUID(case_variant['chats'][0]['source_chat_id'])).upper()
+    case_variant_envelope=sp.encrypt_chat_archive(json.dumps(case_variant,separators=(',',':')).encode(),archive_password)
+    case_variant_import=api.post(P+'/import/encrypted',json={'envelope':case_variant_envelope,'password':archive_password,'folder_passphrase':destination_passphrase,'confirm':True})
+    assert case_variant_import.status_code==201,case_variant_import.text
+    assert case_variant_import.json()['private_attachments_imported']==1
     restored_chat=api.get(P+'/chats/'+restored.json()['chats'][0]['id']).json()
     assert restored_chat['id']!=chat['id'] and restored_chat['meta']['folder']!=root['id']
     destination_folder=restored_chat['meta']['folder']

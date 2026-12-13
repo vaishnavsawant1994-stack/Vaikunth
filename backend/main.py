@@ -17,6 +17,22 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator, ValidationE
 RUNTIME_ID=str(uuid.uuid4())
 ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
 CANCELLED_REQUESTS:dict[str,float]={}
+AGENT_PLAN_LOCKS:dict[str,tuple[asyncio.Lock,int]]={}
+
+@asynccontextmanager
+async def agent_plan_request_lock(request_id:str):
+    """Serialize planning retries for one id without retaining unbounded locks."""
+    entry=AGENT_PLAN_LOCKS.get(request_id)
+    lock,users=entry if entry else (asyncio.Lock(),0)
+    AGENT_PLAN_LOCKS[request_id]=(lock,users+1)
+    try:
+        async with lock:
+            yield
+    finally:
+        current=AGENT_PLAN_LOCKS.get(request_id)
+        if current and current[0] is lock:
+            if current[1]<=1:AGENT_PLAN_LOCKS.pop(request_id,None)
+            else:AGENT_PLAN_LOCKS[request_id]=(lock,current[1]-1)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -242,6 +258,10 @@ async def plan_agent_run(chat_id:str,body:chat_agents.PlanRequest,http_request:R
     voice.guard(http_request)
     if urlsplit(OLLAMA_URL).hostname not in ('localhost','127.0.0.1','::1'):
         raise HTTPException(403,'Supervised Agent Chat requires loopback local AI.')
+    async with agent_plan_request_lock(body.request_id):
+        return await _plan_agent_run_locked(chat_id,body)
+
+async def _plan_agent_run_locked(chat_id:str,body:chat_agents.PlanRequest):
     with chat_workspace.store() as c:
         item=chat_workspace.conversation(c,chat_id,include_messages=False)
         if item['meta']['mode']!='agent' or not item['meta']['local_only']:
@@ -265,6 +285,8 @@ async def plan_agent_run(chat_id:str,body:chat_agents.PlanRequest,http_request:R
     if not rows or not has_user_request:
         raise HTTPException(409,'Save a user request in this Agent chat before planning.')
     model=ai_setup.valid_model(body.model or item['meta']['preferred_model'] or ai_setup.selection().model)
+    existing=chat_agents.existing_plan(chat_id,body.request_id,body.revision,model)
+    if existing is not None:return existing
     try:
         installed=(await ollama_request('GET','/api/tags',timeout=4)).get('models',[])
         if not any(model in (x.get('name'),x.get('model')) for x in installed):
