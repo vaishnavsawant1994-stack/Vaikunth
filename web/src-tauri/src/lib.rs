@@ -28,6 +28,37 @@ struct SavedWindow {
     width: u32,
     height: u32,
 }
+
+fn fit_saved_window(
+    saved: &SavedWindow,
+    monitor_x: i32,
+    monitor_y: i32,
+    monitor_width: u32,
+    monitor_height: u32,
+) -> Option<SavedWindow> {
+    if monitor_width == 0 || monitor_height == 0 {
+        return None;
+    }
+
+    let width = saved.width.clamp(900.min(monitor_width), monitor_width);
+    let height = saved.height.clamp(650.min(monitor_height), monitor_height);
+    let width_i32 = i32::try_from(width).unwrap_or(i32::MAX);
+    let height_i32 = i32::try_from(height).unwrap_or(i32::MAX);
+    let monitor_right = monitor_x.saturating_add(i32::try_from(monitor_width).unwrap_or(i32::MAX));
+    let monitor_bottom =
+        monitor_y.saturating_add(i32::try_from(monitor_height).unwrap_or(i32::MAX));
+
+    Some(SavedWindow {
+        x: saved
+            .x
+            .clamp(monitor_x, monitor_right.saturating_sub(width_i32)),
+        y: saved
+            .y
+            .clamp(monitor_y, monitor_bottom.saturating_sub(height_i32)),
+        width,
+        height,
+    })
+}
 impl Default for RuntimeProcess {
     fn default() -> Self {
         Self {
@@ -268,28 +299,36 @@ fn restore_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    let on_screen = window
-        .available_monitors()
-        .map(|monitors| {
-            monitors.iter().any(|m| {
-                let p = m.position();
-                let s = m.size();
-                saved.x >= p.x
-                    && saved.y >= p.y
-                    && saved.x < p.x + s.width as i32
-                    && saved.y < p.y + s.height as i32
-            })
+    let monitor = window.available_monitors().ok().and_then(|monitors| {
+        monitors.into_iter().find(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            saved.x >= position.x
+                && saved.y >= position.y
+                && saved.x
+                    < position
+                        .x
+                        .saturating_add(i32::try_from(size.width).unwrap_or(i32::MAX))
+                && saved.y
+                    < position
+                        .y
+                        .saturating_add(i32::try_from(size.height).unwrap_or(i32::MAX))
         })
-        .unwrap_or(false);
-    if on_screen {
-        let _ = window.set_size(tauri::PhysicalSize::new(
-            saved.width.max(900),
-            saved.height.max(650),
-        ));
-        let _ = window.set_position(tauri::PhysicalPosition::new(saved.x, saved.y));
-    } else {
-        let _ = window.center();
+    });
+
+    if let Some(monitor) = monitor {
+        let position = monitor.position();
+        let size = monitor.size();
+        if let Some(bounds) =
+            fit_saved_window(&saved, position.x, position.y, size.width, size.height)
+        {
+            let _ = window.set_size(tauri::PhysicalSize::new(bounds.width, bounds.height));
+            let _ = window.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
+            return;
+        }
     }
+
+    let _ = window.center();
 }
 
 fn persist_window(app: &tauri::AppHandle, label: &str) {
@@ -464,5 +503,69 @@ mod tests {
         assert!(!notification_text_valid("  ", "body"));
         assert!(!notification_text_valid("x".repeat(121).as_str(), "body"));
         assert!(!notification_text_valid("title", "x".repeat(501).as_str()));
+    }
+
+    #[test]
+    fn saved_window_is_resized_and_repositioned_inside_selected_monitor() {
+        let saved = SavedWindow {
+            x: 1600,
+            y: 300,
+            width: 1655,
+            height: 1822,
+        };
+
+        let restored = fit_saved_window(&saved, 0, 0, 1920, 1080).unwrap();
+
+        assert_eq!(restored.x, 265);
+        assert_eq!(restored.y, 0);
+        assert_eq!(restored.width, 1655);
+        assert_eq!(restored.height, 1080);
+    }
+
+    #[test]
+    fn saved_window_preserves_valid_bounds_on_negative_coordinate_monitor() {
+        let saved = SavedWindow {
+            x: -1700,
+            y: 80,
+            width: 1400,
+            height: 900,
+        };
+
+        let restored = fit_saved_window(&saved, -1920, 0, 1920, 1080).unwrap();
+
+        assert_eq!(restored.x, -1700);
+        assert_eq!(restored.y, 80);
+        assert_eq!(restored.width, 1400);
+        assert_eq!(restored.height, 900);
+    }
+
+    #[test]
+    fn saved_window_handles_monitor_smaller_than_minimum_size() {
+        let saved = SavedWindow {
+            x: 500,
+            y: 300,
+            width: 1280,
+            height: 850,
+        };
+
+        let restored = fit_saved_window(&saved, 0, 0, 800, 600).unwrap();
+
+        assert_eq!(restored.x, 0);
+        assert_eq!(restored.y, 0);
+        assert_eq!(restored.width, 800);
+        assert_eq!(restored.height, 600);
+    }
+
+    #[test]
+    fn saved_window_rejects_empty_monitor_geometry() {
+        let saved = SavedWindow {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 850,
+        };
+
+        assert!(fit_saved_window(&saved, 0, 0, 0, 1080).is_none());
+        assert!(fit_saved_window(&saved, 0, 0, 1920, 0).is_none());
     }
 }
