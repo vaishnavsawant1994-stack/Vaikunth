@@ -84,6 +84,10 @@ class AgentPlan(Strict):
 
 class RunDecision(Strict):
     revision: str = Field(min_length=1, max_length=64)
+    # Agent task records are stored in the shared Workspace database. Creating
+    # one from a protected chat is therefore an explicit export out of that
+    # folder's encryption scope and requires a separate per-step confirmation.
+    allow_private_task_export: bool = False
 
 
 def ensure_tables(c):
@@ -269,6 +273,8 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             return _run(c, run_id)
         if item['meta']['archived'] or item['meta']['deleted']:
             raise HTTPException(409, 'Restore this conversation before approving an agent action.')
+        if cw.folder_is_key_protected(c, item['meta']['folder']) and not body.allow_private_task_export:
+            raise HTTPException(403, 'This task would copy protected chat content into the shared Workspace. Confirm the private-data export for this step to continue.')
         if body.revision != run['revision'] or item['revision'] != run['revision']:
             raise HTTPException(409, 'Conversation changed since this plan. Generate a fresh plan before approving actions.')
         if run['status'] not in ('awaiting_approval', 'failed') or step['status'] not in ('awaiting_approval', 'failed'):
@@ -301,6 +307,8 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
         run_status = 'completed' if remaining == 0 and failed == 0 else 'awaiting_approval'
         c.execute('UPDATE chat_agent_runs SET status=?,updated=? WHERE run_id=?', (run_status, now, run_id))
         sp.audit(c, 'chat_agent_task_created', 'workspace', record_id)
+        if cw.folder_is_key_protected(c, item['meta']['folder']):
+            sp.audit(c, 'chat_agent_private_task_export_approved', 'workspace', run_id)
         return _run(c, run_id)
 
 

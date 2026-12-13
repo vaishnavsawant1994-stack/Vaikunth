@@ -145,6 +145,53 @@ def test_agent_planning_decrypts_protected_chat_messages_before_local_inference(
     assert denied.status_code == 423 and len(prompts) == 1
 
 
+def test_protected_agent_task_export_requires_separate_consent_and_audit(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'A protected synthetic plan.',
+        'tasks': [{'title': 'Protected follow-up task', 'description': 'This content starts inside the private chat.'}],
+    }])
+    folder = api.post(P + '/folders', json={'name': 'Synthetic protected task export'}).json()
+    phrase = 'synthetic protected task export phrase'
+    assert api.put(P + f"/folders/{folder['id']}/key-protection", json={
+        'method': 'passphrase', 'passphrase': phrase,
+    }).status_code == 200
+    chat_response = api.post(P + '/chats', json={
+        'title': 'Protected agent export acceptance',
+        'messages': [{'role': 'user', 'content': 'Create a private follow-up task.'}],
+        'meta': {'mode': 'agent', 'local_only': True, 'folder': folder['id']},
+    })
+    assert chat_response.status_code == 201, chat_response.text
+    chat = chat_response.json()
+    run = plan(api, chat).json()
+    endpoint = P + f"/agent-runs/{run['run_id']}/steps/0/approve"
+
+    denied = api.post(endpoint, json={'revision': chat['revision']})
+    assert denied.status_code == 403 and 'shared Workspace' in denied.json()['detail']
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_private_task_export_approved'").fetchone()[0] == 0
+        row = c.execute('SELECT arguments FROM chat_agent_steps WHERE run_id=?', (run['run_id'],)).fetchone()
+        assert row['arguments'].startswith('private1.')
+        assert 'Protected follow-up task' not in row['arguments']
+
+    approved = api.post(endpoint, json={
+        'revision': chat['revision'], 'allow_private_task_export': True,
+    })
+    assert approved.status_code == 200 and approved.json()['status'] == 'completed'
+    assert approved.json()['steps'][0]['result']['task']['title'] == 'Protected follow-up task'
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 1
+        assert c.execute(
+            "SELECT COUNT(*) FROM audit WHERE action='chat_agent_private_task_export_approved' AND record_id=?",
+            (run['run_id'],),
+        ).fetchone()[0] == 1
+    retried = api.post(endpoint, json={'revision': chat['revision']})
+    assert retried.status_code == 200 and retried.json()['status'] == 'completed'
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_private_task_export_approved'").fetchone()[0] == 1
+
+
 def test_concurrent_duplicate_approvals_create_one_local_task(api, monkeypatch):
     fake_local_planner(monkeypatch, [{
         'summary': 'One synthetic task with a concurrent approval retry.',
