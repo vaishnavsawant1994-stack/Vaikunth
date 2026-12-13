@@ -14,6 +14,15 @@ export function cloudComparisonPricingUrl(provider:string):string|undefined{
   return CLOUD_PRICING_URLS[provider];
 }
 
+/** Bind explicit cloud-send approval to one exact provider, model, and prompt. */
+export function cloudComparisonConsentTarget(provider:string,model:string,prompt:string):string{
+  return JSON.stringify([provider,model,prompt]);
+}
+
+export function cloudComparisonConsentIsCurrent(target:string,provider:string,model:string,prompt:string):boolean{
+  return target===cloudComparisonConsentTarget(provider,model,prompt);
+}
+
 export function defaultCloudComparisonModel(provider:string,models:string[],current=''):string{
   if(current&&models.includes(current))return current;
   if(provider==='google'){

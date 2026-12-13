@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,defaultCloudComparisonModel,localComparisonCostDisclosure,localComparisonQualityDisclosure} from '../src/comparison-state.ts';
+import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonConsentIsCurrent,cloudComparisonConsentTarget,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,defaultCloudComparisonModel,localComparisonCostDisclosure,localComparisonQualityDisclosure} from '../src/comparison-state.ts';
+
+test('cloud-send consent is bound to the exact provider, model, and prompt',()=>{
+  const target=cloudComparisonConsentTarget('google','gemini-test','Synthetic prompt.');
+  assert.equal(cloudComparisonConsentIsCurrent(target,'google','gemini-test','Synthetic prompt.'),true);
+  assert.equal(cloudComparisonConsentIsCurrent(target,'openai','gemini-test','Synthetic prompt.'),false);
+  assert.equal(cloudComparisonConsentIsCurrent(target,'google','different-model','Synthetic prompt.'),false);
+  assert.equal(cloudComparisonConsentIsCurrent(target,'google','gemini-test','Synthetic prompt changed.'),false);
+  assert.notEqual(cloudComparisonConsentTarget('google','x|y','z'),cloudComparisonConsentTarget('google','x','y|z'));
+});
 
 test('cloud comparison pricing links cover every supported provider and avoid stale numeric estimates',()=>{
   for(const provider of ['openai','openrouter','deepseek','groq','xai','anthropic','google'])
