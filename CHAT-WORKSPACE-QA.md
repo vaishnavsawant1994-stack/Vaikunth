@@ -1,6 +1,8 @@
 # Advanced Chat Workspace — integration and acceptance
 
-Release baseline remains v0.7.0; target is v0.8.0 Advanced Chat Workspace. Current tracker commit: `187133c`; latest implementation commit: `11a52d3`. Windows CI run `48884017602` passed for the implementation commit, including unsigned installer, checksums and artifact upload. Current tracker-only CI run `48887681461` was in progress when this summary was updated. CHAT-A/B are complete, CHAT-C through CHAT-O remain partial, CHAT-P is pending, and this is not a qualified v0.8 release.
+**Current status snapshot (2026-12-14):** release baseline remains v0.7.0; target is v0.8.0. See [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md) for the authoritative phase matrix and latest evidence. Current main/tracker commit is `7105969`; tested source commit is `628d569`. Windows CI run 411 passed on the source commit and run 412 passed on the tracker commit. Current phase count is **9 accepted (CHAT-A through CHAT-H and CHAT-K), 6 partial (CHAT-I, CHAT-J, CHAT-L through CHAT-O), and 1 pending (CHAT-P)**. Vaikunth v0.8 remains unqualified.
+
+The implementation inventory and detailed test figures below are historical acceptance evidence from earlier source checkpoints. They remain useful as a record, but do not replace the current phase matrix or latest tracker entries.
 
 ## Implementation
 - Main navigation groups Chat, Second Brain, My Work and AI Capabilities; dedicated Chat sidebar with all/recent/pinned/favorite/unorganized/archived/deleted/bookmarked/project/task views, search, folder and filter controls.
@@ -11,7 +13,7 @@ Release baseline remains v0.7.0; target is v0.8.0 Advanced Chat Workspace. Curre
 
 - Encrypted setup backup v3 carries normalized Chat data and managed attachment records; v1/v2 restoration remains supported. Encrypted Chat archive v4 can carry folder trees and protected attachments. The SQLite database is not encrypted as a whole: protected folder message/metadata content uses AES-GCM, new managed attachment files use AES-256-GCM with their key in the OS credential store, and new Windows SQLite draft copies use current-account DPAPI. Legacy draft copies, non-Windows development copies, unprotected chat records and extracted Knowledge text may remain plaintext. Backup size limits still apply. Do not describe the entire local profile as encrypted.
 
-## Verified in this implementation environment
+## Historical verification snapshots
 
 - Current local verification on implementation commit `11a52d3`: `scripts/test-all.ps1` passed **294 backend tests and 50 frontend tests**, TypeScript checking and Vite production build (**469.73 KB JS / 138.05 KB gzip**). `scripts/test-desktop.ps1` passed Rust **2/2**, `cargo check`, and desktop runtime/security **3/3**. These automated checks do not prove packaged UI, installation upgrade/data preservation, or device acceptance.
 - Storage tests cover normalized messages, stable IDs, pagination, edits, bookmark remapping, migration/backup restoration, incremental writes and synthetic long histories up to 10,000 messages. The reproducible backend benchmark records timings, query counts, response size and allocation, but its old single-run values are not current controlled performance evidence.
@@ -21,7 +23,7 @@ Release baseline remains v0.7.0; target is v0.8.0 Advanced Chat Workspace. Curre
 - Windows CI run **48884017602** passed for implementation commit `11a52d3`, including backend/frontend, Rust/runtime, Windows installer, checksums and artifact upload. The unsigned artifact was **117,827,787 bytes**. Run `48887681461` for tracker commit `187133c` was still running when checked.
 - `scripts/start-dev.ps1` supports custom API/web ports and an optional `-StateRoot` constrained to the repository `.local` directory; isolated profiles keep test data separate from the normal development profile.
 
-## Limits and remaining gates
+## Historical limitations and gates from the earlier checkpoint
 
 The phase-by-phase status table and evidence in [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md) is authoritative. The current milestone remains partial and v0.8 is unqualified.
 

@@ -1,5 +1,7 @@
 # Native Windows desktop QA
 
+**Status note (2026-12-14):** this file contains historical native QA evidence and older open-gate notes. For current phase status, see [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md); its latest matrix records CHAT-I/J/L/M/N/O as partial and CHAT-P as pending. Latest Windows CI runs 411 (source) and 412 (tracker) passed, but that does not close packaged feature acceptance or v0.8 qualification.
+
 ## Current implementation
 
 - Tauri 2 window reuses the existing React app and has native decorations, minimum dimensions, app icons, high-DPI WebView rendering, and saved/restored geometry.
