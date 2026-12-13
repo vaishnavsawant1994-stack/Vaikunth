@@ -425,6 +425,11 @@ def db():
         cleanup_private_attachment_files(c)
         cleanup_attachment_migration(c)
         cleanup_deleted_attachments(c)
+        # Startup schema/cleanup work may have performed DML. Commit it before
+        # yielding so request handlers can safely begin their own transaction.
+        # Cleanup remains retryable if this commit fails because its journal
+        # rows are deleted in the same transaction as the filesystem replay.
+        c.commit()
         yield c;c.commit()
     except BaseException:
         c.rollback();raise

@@ -122,6 +122,30 @@ def test_record_delete_retries_managed_attachment_blob_cleanup_after_unlink_fail
         assert db.execute('SELECT COUNT(*) FROM attachment_delete_cleanup WHERE id=?',(item['id'],)).fetchone()[0]==0
     assert not path.exists()
 
+def test_upload_after_startup_attachment_cleanup_can_begin_transaction(c,monkeypatch):
+    uploaded=c.post('/api/setup/files',files={'file':('retry-then-upload.txt',b'first synthetic attachment','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    with s.db() as db:storage=db.execute('SELECT storage_name FROM attachments WHERE id=?',(item['id'],)).fetchone()['storage_name']
+    path=s.ROOT/'attachments'/storage
+    real_unlink=Path.unlink
+    def fail_target(self,*args,**kwargs):
+        if self==path:raise OSError('synthetic temporary filesystem failure')
+        return real_unlink(self,*args,**kwargs)
+    monkeypatch.setattr(Path,'unlink',fail_target)
+    deleted=c.delete('/api/setup/records/'+item['record_id'])
+    assert deleted.status_code==200 and path.exists()
+    monkeypatch.setattr(Path,'unlink',real_unlink)
+
+    # The next database open replays and commits the cleanup journal before the
+    # upload handler starts its own IMMEDIATE transaction.
+    second=c.post('/api/setup/files',files={'file':('after-cleanup.txt',b'second synthetic attachment','text/plain')})
+    assert second.status_code==201,second.text
+    assert not path.exists()
+    with s.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM attachment_delete_cleanup WHERE id=?',(item['id'],)).fetchone()[0]==0
+        assert db.execute('SELECT COUNT(*) FROM attachments WHERE id=?',(second.json()['id'],)).fetchone()[0]==1
+
 def test_managed_attachment_upload_removes_partial_file_after_write_failure(c,monkeypatch):
     real_fdopen=s.os.fdopen
     def fail_after_partial_write(fd,mode):
