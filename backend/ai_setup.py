@@ -224,4 +224,17 @@ async def cloud_chat(s,messages,system):
         reply=''.join(x.get('text','') for x in d['content'] if x.get('type')=='text') if anthropic else d['choices'][0]['message']['content']
         if not isinstance(reply,str) or not reply.strip(): raise ValueError()
         return reply
-    except (httpx.HTTPError,ValueError,TypeError,KeyError,IndexError,AttributeError): raise HTTPException(502,'Cloud chat failed. No fallback was used.')
+    except httpx.TimeoutException as exc:
+        raise HTTPException(504,'Cloud provider timed out. No fallback was used.') from exc
+    except httpx.HTTPStatusError as exc:
+        status=exc.response.status_code
+        if status in (401,403): detail='Cloud provider rejected its credential or access. No fallback was used.'
+        elif status==404: detail='The selected cloud model is unavailable to this provider account. No fallback was used.'
+        elif status==429: detail='Cloud provider request limit was reached. No fallback was used.'
+        elif status>=500: detail='Cloud provider is temporarily unavailable. No fallback was used.'
+        else: detail='Cloud provider rejected the request. Check the selected model and request settings. No fallback was used.'
+        raise HTTPException(502 if status!=429 else 429,detail) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502,'Cloud chat failed. No fallback was used.') from exc
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
+        raise HTTPException(502,'Cloud provider returned an invalid response. No fallback was used.') from exc

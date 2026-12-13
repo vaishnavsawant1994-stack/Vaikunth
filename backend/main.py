@@ -553,7 +553,12 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
                 results.append({'model':candidate.model,'provider':candidate.provider,'ok':True,'reply':reply,'duration_ms':round((time.perf_counter()-started)*1000,1),'truncated':truncated})
         except asyncio.CancelledError:
             raise
-        except (HTTPException,httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError):
+        except HTTPException as exc:
+            safe_error={429:'Cloud provider request limit was reached. No fallback was used.',
+                504:'Cloud provider timed out. No fallback was used.'}.get(exc.status_code,
+                'This cloud provider request failed. No fallback was used.')
+            results.append({'model':candidate.model,'provider':candidate.provider,'ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':safe_error})
+        except (httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError):
             results.append({'model':candidate.model,'provider':candidate.provider,'ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':'This cloud provider request failed. No fallback was used.'})
     synthesis=None
     if request.collaborate:

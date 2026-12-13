@@ -216,6 +216,75 @@ def test_cloud_comparison_uses_explicit_consent_and_returns_unsaved_cloud_candid
     assert cloud_result['provider']=='google' and cloud_result['model']=='gemini-test'
     assert cloud_result['ok'] is True and cloud_result['reply']=='cloud answer'
 
+def test_cloud_comparison_exposes_safe_rate_limit_state_without_leaking_provider_body(monkeypatch):
+    async def local(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'one:latest'},{'name':'two:latest'}]}
+        return {'message':{'content':'local answer'}}
+    async def cloud(*args,**kwargs):raise HTTPException(429,'provider body contains a private credential marker')
+    monkeypatch.setattr(main,'ollama_request',local)
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'fixture-key')
+    response=client.post('/api/chat/compare',json={
+        'models':['one:latest','two:latest'],'cloud_candidate':{'provider':'google','model':'gemini-test'},'cloud_consent':True,
+        'messages':[{'role':'user','content':'Synthetic current prompt.'}],
+    })
+    assert response.status_code==200
+    body=response.json();result=body['results'][-1]
+    assert result['ok'] is False and result['provider']=='google'
+    assert result['error']=='Cloud provider request limit was reached. No fallback was used.'
+    assert 'private credential marker' not in json.dumps(body)
+    assert body['results'][0]['ok'] is True and body['results'][1]['ok'] is True
+
+@pytest.mark.parametrize(('status','expected'),[
+    (401,'Cloud provider rejected its credential or access. No fallback was used.'),
+    (403,'Cloud provider rejected its credential or access. No fallback was used.'),
+    (404,'The selected cloud model is unavailable to this provider account. No fallback was used.'),
+    (429,'Cloud provider request limit was reached. No fallback was used.'),
+    (503,'Cloud provider is temporarily unavailable. No fallback was used.'),
+])
+def test_cloud_chat_classifies_provider_status_without_leaking_response_body(monkeypatch,status,expected):
+    from backend import ai_setup
+    request=httpx.Request('POST','https://provider.invalid/chat/completions')
+    response=httpx.Response(status,request=request,json={'error':'synthetic-secret-provider-body'})
+    class Client:
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):return None
+        async def post(self,*args,**kwargs):return response
+    monkeypatch.setattr(ai_setup,'credential',lambda provider:'synthetic-api-key')
+    monkeypatch.setattr(ai_setup.httpx,'AsyncClient',lambda **kwargs:Client())
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(ai_setup.cloud_chat(ai_setup.Selection(provider='openai',model='synthetic-model',cloud_allowed=True),[{'role':'user','content':'synthetic'}],'system'))
+    assert error.value.status_code==(429 if status==429 else 502)
+    assert error.value.detail==expected and 'synthetic-secret-provider-body' not in error.value.detail
+
+def test_cloud_chat_classifies_timeout_without_fallback(monkeypatch):
+    from backend import ai_setup
+    class Client:
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):return None
+        async def post(self,*args,**kwargs):raise httpx.ReadTimeout('synthetic timeout')
+    monkeypatch.setattr(ai_setup,'credential',lambda provider:'synthetic-api-key')
+    monkeypatch.setattr(ai_setup.httpx,'AsyncClient',lambda **kwargs:Client())
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(ai_setup.cloud_chat(ai_setup.Selection(provider='openai',model='synthetic-model',cloud_allowed=True),[{'role':'user','content':'synthetic'}],'system'))
+    assert error.value.status_code==504
+    assert error.value.detail=='Cloud provider timed out. No fallback was used.'
+
+def test_cloud_chat_rejects_malformed_provider_payload_without_leaking(monkeypatch):
+    from backend import ai_setup
+    request=httpx.Request('POST','https://provider.invalid/chat/completions')
+    response=httpx.Response(200,request=request,json={'error':'synthetic malformed payload'})
+    class Client:
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):return None
+        async def post(self,*args,**kwargs):return response
+    monkeypatch.setattr(ai_setup,'credential',lambda provider:'synthetic-api-key')
+    monkeypatch.setattr(ai_setup.httpx,'AsyncClient',lambda **kwargs:Client())
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(ai_setup.cloud_chat(ai_setup.Selection(provider='openai',model='synthetic-model',cloud_allowed=True),[{'role':'user','content':'synthetic'}],'system'))
+    assert error.value.status_code==502
+    assert error.value.detail=='Cloud provider returned an invalid response. No fallback was used.'
+
 def test_aborted_cloud_comparison_cancels_provider_request(monkeypatch):
     cancelled=[]
     class DisconnectingRequest:
