@@ -4,6 +4,11 @@
 - Windows CI run **49127475696** passed for this exact commit, including backend tests, frontend regression tests, Vite build, Rust format/tests/check, desktop runtime/security tests, unsigned NSIS installer, SHA-256 generation and artifact upload. The non-expired `vaikunth-windows-unsigned` artifact is **117,876,153 bytes**, SHA-256 `eccb3e50c28956222444a8d409cdc693003fc9d0e8dac723d7e23e3d13016f93`.
 - Synthetic browser acceptance confirmed generated assistant-response save/list/preview, encrypted-at-rest metadata, exact 73-byte download SHA-256, and removal to zero files/bytes in isolated state. This remains browser and endpoint evidence; packaged-native protected/generated attachment interaction and the other CHAT-I/J gaps remain partial. No new Gemini prompt was sent. Automatic local inference still fails the safe memory guard (only **1.32 GiB** free at the latest check; candidate plus reserve requires about **2.38 GiB**). Keep the v0.8 qualification pending.
 
+# 2026-12-13 CHAT-J private attachment archive and backup boundary regression
+
+- Re-ran the focused encrypted archive and backup acceptance tests on the current source: **5/5 passed**. Coverage verifies that backup records contain ciphertext rather than private plaintext; malformed or mismatched chat/folder associations are rejected; restored attachment IDs are remapped and re-encrypted under the destination folder key; tampered filename metadata is rejected; protected chat export requires a password archive; and interrupted archive writes roll back.
+- This closes the API/regression evidence for protected attachment archive and backup boundaries. It does not demonstrate the packaged-native attachment workflow, broad audio/video/transcription quality, or the full installer lifecycle. CHAT-J remains partial and CHAT-P/v0.8 remains unqualified.
+
 # 2026-12-13 CHAT-I/J current-source closeout review
 
 - The Windows CI frontend-regression gate and its successful exact-commit run are recorded in the latest entry above.
