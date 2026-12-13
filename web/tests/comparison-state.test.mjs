@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {comparisonResultDisclosure,localComparisonCostDisclosure} from '../src/comparison-state.ts';
+import {comparisonResultDisclosure,localComparisonCostDisclosure,localComparisonQualityDisclosure} from '../src/comparison-state.ts';
 
 test('local comparison states provider billing is zero and excludes hardware costs',()=>{
   assert.equal(localComparisonCostDisclosure(),
     'Provider API charge: none — inference runs on installed local models. Electricity and hardware costs are not estimated.');
+});
+
+test('local comparison does not present model output as verified or ranked',()=>{
+  assert.equal(localComparisonQualityDisclosure(),
+    'Responses are not fact-checked or quality-ranked; review them before accepting.');
 });
 
 test('truncated successful model output is disclosed as incomplete',()=>{

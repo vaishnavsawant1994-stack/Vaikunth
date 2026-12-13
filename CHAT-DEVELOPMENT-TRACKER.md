@@ -1,3 +1,9 @@
+# 2026-12-13 CHAT-I comparison quality disclosure
+
+- The local model comparison panel now states that model responses are not fact-checked or quality-ranked and should be reviewed before acceptance. This is separate from the existing local-only/no-provider-charge disclosure and does not claim to evaluate model quality.
+- Verification: `backend/tests/test_chat.py` and `backend/tests/test_setup_platform.py` passed **94 tests**; `web/npm test` passed **120 tests**; `npm run build` passed TypeScript and Vite (**493.43 KB JS / 145.15 KB gzip**). These checks do not close runtime/native/provider acceptance.
+- CHAT-I remains partial: comparative quality and capability acceptance, verified cross-provider pricing/scope, and bounded iterative critique remain open. CHAT-J remains partial: protected attachment, archive/backup boundary, broader format and packaged lifecycle acceptance remain open. CHAT-P/v0.8 remain pending/unqualified.
+
 # 2026-12-13 CHAT-I local comparison cost disclosure
 
 - Added a shared disclosure to the local comparison panel: **no provider API charge** is incurred by the installed local Ollama comparison; electricity and hardware costs are not estimated. The comparison remains sequential, loopback-only, unpersisted until explicit acceptance, and no cloud request was added.
