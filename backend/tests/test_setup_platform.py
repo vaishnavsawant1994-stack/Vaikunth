@@ -241,6 +241,34 @@ def test_protected_chat_managed_attachment_is_encrypted_scoped_and_not_indexed(c
     assert not (s.ROOT/'attachments'/row['storage_name']).exists()
     with s.db() as db:assert db.execute('SELECT 1 FROM private_attachments WHERE id=?',(item['id'],)).fetchone() is None
 
+@pytest.mark.parametrize(('extension','media_type','payload'),[
+    ('.mp3','audio/mpeg',b'ID3\x04\x00\x00\x00\x00\x00\x00\x00synthetic-private-audio'),
+    ('.mp4','video/mp4',b'\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2'),
+])
+def test_protected_media_attachment_preserves_mime_and_requires_unlocked_folder(c,extension,media_type,payload):
+    folder,chat=make_protected_chat(c,f'Synthetic protected {extension[1:]} media preview')
+    filename=f'private-preview{extension}'
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':(filename,payload,media_type)})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    assert item['encrypted_at_rest'] and item['metadata_encrypted'] and item['searchable'] is False
+    with s.db() as db:
+        row=db.execute('SELECT folder_id,storage_name,metadata FROM private_attachments WHERE id=?',(item['id'],)).fetchone()
+    assert row['folder_id']==folder['id'] and filename not in row['metadata'] and media_type not in row['metadata']
+    stored=(s.ROOT/'attachments'/row['storage_name']).read_bytes()
+    assert stored.startswith(b'VPA1') and payload not in stored
+
+    preview=c.get(f"/api/setup/chat-private/files/{item['id']}/content")
+    assert preview.status_code==200 and preview.content==payload
+    assert preview.headers['content-type'].split(';',1)[0]==media_type
+    assert preview.headers['cache-control']=='no-store' and preview.headers['x-content-type-options']=='nosniff'
+    locked=c.post(f"/api/chat-workspace/folders/{folder['id']}/lock")
+    assert locked.status_code==200
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").status_code==423
+    unlocked=c.post(f"/api/chat-workspace/folders/{folder['id']}/unlock",json={'method':'passphrase','passphrase':'synthetic private attachment passphrase'})
+    assert unlocked.status_code==200
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").content==payload
+
 def test_private_attachment_requires_a_protected_canonical_chat_and_same_key_scope(c):
     ordinary=c.post('/api/chat-workspace/chats',json={'title':'Synthetic ordinary attachment chat','messages':[{'role':'user','content':'Ordinary.'}]})
     assert ordinary.status_code==201
