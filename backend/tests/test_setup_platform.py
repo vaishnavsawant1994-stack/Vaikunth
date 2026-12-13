@@ -395,6 +395,33 @@ def test_managed_attachment_storage_quota(c,monkeypatch):
     assert rejected.status_code==413 and c.get('/api/setup/files').json()['total_files']==0
     assert not list((s.ROOT/'attachments').glob('*'))
 
+def test_managed_attachment_per_file_limit_accepts_boundary_and_rejects_overage(c,monkeypatch):
+    monkeypatch.setattr(s,'MAX_ATTACHMENT',8)
+    accepted=c.post('/api/setup/files',files={'file':('boundary.txt',b'12345678','text/plain')})
+    assert accepted.status_code==201,accepted.text
+    assert accepted.json()['size']==8 and accepted.json()['encrypted_at_rest'] is True
+    rejected=c.post('/api/setup/files',files={'file':('over.txt',b'123456789','text/plain')})
+    assert rejected.status_code==413 and '25 MB' in rejected.json()['detail']
+    listing=c.get('/api/setup/files').json()
+    assert listing['total_files']==1 and listing['total_bytes']==8
+    with s.db() as connection:
+        assert connection.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==1
+        assert connection.execute('SELECT COUNT(*) FROM records').fetchone()[0]==1
+    assert len(list((s.ROOT/'attachments').glob('*')))==1
+
+def test_managed_attachment_tampering_fails_closed_for_preview_and_download(c):
+    uploaded=c.post('/api/setup/files',files={'file':('tamper.txt',b'protected synthetic bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    with s.db() as connection:
+        row=connection.execute('SELECT id,storage_name FROM attachments WHERE id=?',(uploaded.json()['id'],)).fetchone()
+    path=s.attachment_path(row['storage_name'])
+    ciphertext=bytearray(path.read_bytes());ciphertext[-1]^=1;path.write_bytes(ciphertext)
+    for route in ('content','download'):
+        response=c.get(f"/api/setup/files/{row['id']}/{route}")
+        assert response.status_code==409
+        assert response.json()['detail']=='Attachment could not be decrypted or failed integrity validation.'
+    assert c.get('/api/setup/files').json()['total_files']==1
+
 def test_managed_docx_extracts_bounded_text_for_local_search(c):
     raw=io.BytesIO()
     with zipfile.ZipFile(raw,'w',zipfile.ZIP_DEFLATED) as office:
