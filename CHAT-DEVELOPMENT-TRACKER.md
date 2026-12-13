@@ -1,3 +1,12 @@
+# 2026-12-14 isolated web acceptance and Windows CI closeout
+
+- Starting source commit: `c269b1c83a32418d71618031fdac3540af3caf3a` on `main`; the checkout was clean and matched `origin/main` before this entry.
+- Windows Desktop CI run **49160588255** (run **403**) completed successfully for that exact source commit. Backend and frontend regression steps, TypeScript/Vite production build, Rust formatting/tests/check, desktop runtime/security checks, Windows NSIS installer build, SHA-256 generation, and artifact upload all succeeded. This establishes CI/package generation, not installed-package feature or upgrade acceptance.
+- Used the supported Playwright CLI against the actual Vite web app at `127.0.0.1:15180`, with backend and data isolated under `.local/qa-final-autonomous-20261214`. Two unsaved conversations retained separate composer drafts and model selections after switching between tabs (`qwen2.5:0.5b-instruct` for tab A; default `llama3.2:latest` for tab B). Browser console had **0 errors and 0 warnings**. No inference was sent, no chats were saved, and no personal data was used. The browser session and only its recorded Vaikunth QA services were closed afterward.
+- This closes a narrow **web tab draft/model isolation** acceptance case. It is not full CHAT-E qualification and does not establish native UI, split-screen, persistence/restart, or response-routing acceptance.
+- At the live resource check Windows reported **0.78 GiB available RAM** of **13.86 GiB**. `ollama ps` showed no loaded model; the installed local models were listed. No unrelated or owner application was stopped. Local-model automatic inference was not attempted because the router's safe reserve and candidate budget cannot fit in the available RAM.
+- CHAT-I and CHAT-J remain partial; CHAT-C through CHAT-O remain partial and CHAT-P/v0.8 remain unqualified. No release was published. The latest CI artifact is an unsigned development installer.
+
 # 2026-12-13 Windows CI frontend-regression gate closure
 
 - Commit `fe0ceb4554b048974d28da7a02137e6a62b84576` adds `npm test` to Windows CI before the production build. Local `web/npm test` passed **125/125**; the preceding integrated worktree run passed **395 backend / 125 frontend**, `pip check`, TypeScript/Vite (**502.19 KB JS / 147.77 KB gzip**), Rust **2/2**, Cargo check and desktop runtime/security **3/3**.
