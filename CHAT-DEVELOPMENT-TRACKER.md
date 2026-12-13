@@ -1,3 +1,9 @@
+# 2026-12-13 CHAT-J protected attachment browser acceptance
+
+- In an isolated browser profile and disposable setup database, created and passphrase-protected a synthetic folder, saved a local-only synthetic conversation, uploaded a TXT attachment through the Protected Chat Files UI, verified that the UI described it as encrypted, downloaded it and compared SHA-256 byte-for-byte, then removed it through the confirmation prompt. SQLite `PRAGMA integrity_check` returned `ok`; ordinary/private attachment rows, pending cleanup rows and Knowledge records were all zero after deletion. Browser evidence: ignored `.local/qa-chat-j-private-20261213` state and `output/playwright/chat-j-protected-attachment.png`; the synthetic source and downloaded copy are removed during cleanup.
+- The browser run exposed an optional auto-title call returning the expected 409 for protected-folder metadata. Current source now skips auto-title generation for a protected folder before making that request. Frontend regression: **120 tests passed**; TypeScript/Vite passed (**493.48 KB JS / 145.16 KB gzip**). The follow-up browser request path and packaged/native private-file flow remain unverified.
+- CHAT-J remains partial: broader formats, generated-file lifecycle, archive/backup boundaries, and packaged-native acceptance remain. CHAT-I remains partial as recorded above; CHAT-P/v0.8 remain pending/unqualified.
+
 # 2026-12-13 CHAT-I comparison quality disclosure
 
 - The local model comparison panel now states that model responses are not fact-checked or quality-ranked and should be reviewed before acceptance. This is separate from the existing local-only/no-provider-charge disclosure and does not claim to evaluate model quality.

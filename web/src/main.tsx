@@ -459,6 +459,10 @@ function App() {
   },[messages,pending,error,historyOffset,virtualWindow.start,virtualWindow.end,virtualLayoutVersion]);
   function updateWorkspaceTab(id:string,patch:Partial<WorkspaceTab>){const next=tabsRef.current.map(tab=>{if(tab.id!==id)return tab;const merged={...tab,...patch},cachedMessageCount=merged.chat?.messages?.length||0;const snapshot=appendBoundedHistory([],merged.historySnapshot,HISTORY_WINDOW),normalizedChat=merged.chat?{...merged.chat,messages:appendBoundedHistory([],merged.chat.messages||[],HISTORY_WINDOW).messages}:null;if(id===activeTabIdRef.current&&snapshot.dropped){historySnapshot.current=snapshot.messages;setHistoryOffset(merged.historyOffset+snapshot.dropped);}if(id===activeTabIdRef.current&&normalizedChat&&cachedMessageCount>HISTORY_WINDOW)setActiveChat(current=>current?.id===normalizedChat.id?{...current,messages:normalizedChat.messages}:current);return{...merged,historyOffset:merged.historyOffset+snapshot.dropped,historySnapshot:snapshot.messages,chat:normalizedChat};});tabsRef.current=next;setTabs(next);}
   async function maybeGenerateLocalTitle(saved:ChatDocument,tabId:string,model:string){
+    // Protected-folder metadata updates are deliberately unsupported by the
+    // auto-title endpoint. Detect that scope first so an optional title
+    // request does not generate a predictable 409 after a successful save.
+    if(saved.meta.folder&&await isProtectedFolderForRestore(saved.meta.folder))return;
     const expected=saved.messages.find(m=>m.role==='user')?.content.replace(/\s+/g,' ').trim().slice(0,160)||'Conversation';
     if(saved.title!==expected)return;
     try{
