@@ -1,5 +1,10 @@
 export type ComparisonDisclosureInput = {ok?:unknown;truncated?:unknown;error?:unknown};
 
+/** Explain the billing boundary for this local-only comparison path. */
+export function localComparisonCostDisclosure():string{
+  return 'Provider API charge: none — inference runs on installed local models. Electricity and hardware costs are not estimated.';
+}
+
 /** Surface partial-result status so an excerpt is not mistaken for a complete answer. */
 export function comparisonResultDisclosure(result:ComparisonDisclosureInput):string{
   if(result.ok===true){
