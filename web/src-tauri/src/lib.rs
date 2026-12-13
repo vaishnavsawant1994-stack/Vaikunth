@@ -281,10 +281,19 @@ fn stop_backend(runtime: &Runtime) {
 }
 
 fn window_state_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|p| p.join("window-state.json"))
+    let app_config_dir = app.path().app_config_dir().ok();
+    let override_dir = std::env::var_os("VAIKUNTH_WINDOW_STATE_DIR").map(std::path::PathBuf::from);
+    resolve_window_state_path(app_config_dir, override_dir)
+}
+
+fn resolve_window_state_path(
+    app_config_dir: Option<std::path::PathBuf>,
+    override_dir: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    let directory = override_dir
+        .filter(|path| path.is_absolute())
+        .or(app_config_dir)?;
+    Some(directory.join("window-state.json"))
 }
 
 fn restore_window(app: &tauri::AppHandle) {
@@ -567,5 +576,29 @@ mod tests {
 
         assert!(fit_saved_window(&saved, 0, 0, 0, 1080).is_none());
         assert!(fit_saved_window(&saved, 0, 0, 1920, 0).is_none());
+    }
+
+    #[test]
+    fn window_state_uses_an_absolute_isolated_override_when_supplied() {
+        let default_dir =
+            std::path::PathBuf::from(r"C:\Users\qa\AppData\Roaming\com.vaikunth.desktop");
+        let isolated_dir = std::path::PathBuf::from(r"F:\Vaikunth\.local\qa-window-state");
+
+        let path = resolve_window_state_path(Some(default_dir), Some(isolated_dir.clone()));
+
+        assert_eq!(path, Some(isolated_dir.join("window-state.json")));
+    }
+
+    #[test]
+    fn window_state_ignores_a_relative_override() {
+        let default_dir =
+            std::path::PathBuf::from(r"C:\Users\qa\AppData\Roaming\com.vaikunth.desktop");
+
+        let path = resolve_window_state_path(
+            Some(default_dir.clone()),
+            Some(std::path::PathBuf::from("relative-qa-path")),
+        );
+
+        assert_eq!(path, Some(default_dir.join("window-state.json")));
     }
 }
