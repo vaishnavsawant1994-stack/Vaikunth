@@ -14,6 +14,15 @@ export function cloudComparisonPricingUrl(provider:string):string|undefined{
   return CLOUD_PRICING_URLS[provider];
 }
 
+export function defaultCloudComparisonModel(provider:string,models:string[],current=''):string{
+  if(current&&models.includes(current))return current;
+  if(provider==='google'){
+    for(const model of ['gemini-3.5-flash-lite','gemini-3.5-flash','gemini-2.5-flash-lite','gemini-2.5-flash'])
+      if(models.includes(model))return model;
+  }
+  return models[0]||'';
+}
+
 export function cloudComparisonCostDisclosure():string{
   return 'Cloud requests send only the current prompt to the selected provider. Pricing, free-tier limits, and billable usage vary by model and account; Vaikunth does not estimate or guarantee the charge. Check the provider pricing page before sending.';
 }

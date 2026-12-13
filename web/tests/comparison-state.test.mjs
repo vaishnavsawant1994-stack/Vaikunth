@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,localComparisonCostDisclosure,localComparisonQualityDisclosure} from '../src/comparison-state.ts';
+import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,defaultCloudComparisonModel,localComparisonCostDisclosure,localComparisonQualityDisclosure} from '../src/comparison-state.ts';
 
 test('cloud comparison pricing links cover every supported provider and avoid stale numeric estimates',()=>{
   for(const provider of ['openai','openrouter','deepseek','groq','xai','anthropic','google'])
@@ -12,6 +12,14 @@ test('cloud comparison pricing links cover every supported provider and avoid st
 test('comparison result keys distinguish the same model ID from different providers',()=>{
   assert.equal(comparisonResultKey({provider:'local',model:'same-model'}),'local:same-model');
   assert.equal(comparisonResultKey({provider:'google',model:'same-model'}),'google:same-model');
+});
+
+test('cloud model discovery defaults Gemini to the live-verified chat model and preserves a valid choice',()=>{
+  const models=['antigravity-preview-05-2026','gemini-2.5-flash','gemini-3.5-flash-lite'];
+  assert.equal(defaultCloudComparisonModel('google',models),'gemini-3.5-flash-lite');
+  assert.equal(defaultCloudComparisonModel('google',models,'gemini-2.5-flash'),'gemini-2.5-flash');
+  assert.equal(defaultCloudComparisonModel('openai',['first-model','second-model']),'first-model');
+  assert.equal(defaultCloudComparisonModel('google',[]),'');
 });
 
 test('local comparison states provider billing is zero and excludes hardware costs',()=>{

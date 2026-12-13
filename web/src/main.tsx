@@ -24,7 +24,7 @@ import {existingConversationTabIndex,workspaceTabAfterClose,workspaceTabFocusInd
 import {contextCitations,relatedMessageTarget} from './chat-context';
 import {searchTargetPageMatches} from './chat-search-state';
 import {shouldCreateInactiveOriginChat,shouldPersistFirstMessageBeforeInference,unsavedChatAutosavePayload} from './chat-autosave';
-import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,localComparisonCostDisclosure,localComparisonQualityDisclosure} from './comparison-state';
+import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,defaultCloudComparisonModel,localComparisonCostDisclosure,localComparisonQualityDisclosure} from './comparison-state';
 import {appendBoundedHistory} from './history-window';
 import {calculateVirtualWindow,offsetForStableId,scrollTopForStableAnchor,scrollTopForStableId,sliceVirtualWindow} from './virtual-window';
 import {canApplyAutoTitleToTab} from './chat-title-state';
@@ -327,7 +327,7 @@ function App() {
       const r=await fetch(`/api/ai/providers/${encodeURIComponent(cloudProvider)}/models`,{cache:'no-store'});const data=await r.json();
       if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Could not load provider models.');
       const available=Array.isArray(data.models)?data.models.filter((item:unknown):item is string=>typeof item==='string'):[];
-      setCloudModels(available);setCloudModel(available[0]||'');if(!available.length)setCloudDiscoveryError('This provider returned no available models.');
+      setCloudModels(available);setCloudModel(defaultCloudComparisonModel(cloudProvider,available,cloudModel));if(!available.length)setCloudDiscoveryError('This provider returned no available models.');
     }catch(error){setCloudDiscoveryError(error instanceof Error?error.message:'Could not load provider models.');}
     finally{setCloudLoading(false);}
   }
