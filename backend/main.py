@@ -4,6 +4,7 @@ import json
 import asyncio
 import uuid
 import time
+import weakref
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 from typing import Literal
@@ -18,6 +19,36 @@ RUNTIME_ID=str(uuid.uuid4())
 ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
 CANCELLED_REQUESTS:dict[str,float]={}
 AGENT_PLAN_LOCKS:dict[str,tuple[asyncio.Lock,int]]={}
+LOCAL_MODEL_SEMAPHORES=weakref.WeakKeyDictionary()
+LOCAL_MODEL_SCHEDULER={'active':0,'queued':0,'limit':1}
+
+
+@asynccontextmanager
+async def local_model_slot():
+    """Share one local completion slot across every WebView using this backend."""
+    loop=asyncio.get_running_loop()
+    semaphore=LOCAL_MODEL_SEMAPHORES.get(loop)
+    if semaphore is None:
+        semaphore=asyncio.Semaphore(LOCAL_MODEL_SCHEDULER['limit'])
+        LOCAL_MODEL_SEMAPHORES[loop]=semaphore
+    LOCAL_MODEL_SCHEDULER['queued']+=1
+    acquired=False
+    try:
+        await semaphore.acquire()
+        acquired=True
+        LOCAL_MODEL_SCHEDULER['queued']-=1
+        LOCAL_MODEL_SCHEDULER['active']+=1
+        yield
+    finally:
+        if acquired:
+            LOCAL_MODEL_SCHEDULER['active']-=1
+            semaphore.release()
+        else:
+            LOCAL_MODEL_SCHEDULER['queued']-=1
+
+
+def local_model_scheduler_status():
+    return {**LOCAL_MODEL_SCHEDULER}
 
 @asynccontextmanager
 async def agent_plan_request_lock(request_id:str):
@@ -383,11 +414,20 @@ def cancelled_request(request_id):
         if now-created>60:CANCELLED_REQUESTS.pop(key,None)
     return request_id in CANCELLED_REQUESTS
 
-async def ollama_request(method: str, path: str, **kwargs):
+async def _ollama_http_request(method: str, path: str, **kwargs):
     async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=3), trust_env=False) as client:
         response = await client.request(method, f"{OLLAMA_URL}{path}", **kwargs)
         response.raise_for_status()
         return response.json()
+
+
+async def ollama_request(method: str, path: str, **kwargs):
+    # A backend-wide gate is required because detached Tauri windows have
+    # separate JavaScript queues but share this one Ollama runtime.
+    if method.upper()=='POST' and path in ('/api/chat','/api/generate'):
+        async with local_model_slot():
+            return await _ollama_http_request(method,path,**kwargs)
+    return await _ollama_http_request(method,path,**kwargs)
 
 async def _wait_for_client_disconnect(http_request: Request):
     """Wait until the caller goes away, tolerating transient receive errors."""
@@ -455,6 +495,12 @@ async def health(request: Request):
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         ready, detail = False, "Ollama is not reachable. Start Ollama and check again."
     return {"ready": ready, "model": model, "provider":"local", "detail": detail}
+
+
+@app.get('/api/ai/scheduler')
+async def local_ai_scheduler(request:Request):
+    voice.guard(request)
+    return local_model_scheduler_status()
 
 @app.post('/api/chat/compare')
 async def compare_local_models(request: CompareRequest, http_request: Request):

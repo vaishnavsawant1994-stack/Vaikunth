@@ -30,6 +30,43 @@ def test_invalid_role():
 def test_last_user_required():
     assert client.post('/api/chat',json={'messages':[{'role':'assistant','content':'test'}]}).status_code == 422
 
+
+def test_local_model_scheduler_serializes_webview_requests_and_cleans_cancelled_queue(monkeypatch):
+    async def scenario():
+        main.LOCAL_MODEL_SCHEDULER.update(active=0,queued=0)
+        entered=asyncio.Event();release=asyncio.Event();active=0;peak=0;calls=0
+        async def fake_http(method,path,**kwargs):
+            nonlocal active,peak,calls
+            calls+=1;active+=1;peak=max(peak,active)
+            if calls==1:
+                entered.set();await release.wait()
+            active-=1
+            return {'ok':True}
+        monkeypatch.setattr(main,'_ollama_http_request',fake_http)
+        first=asyncio.create_task(main.ollama_request('POST','/api/chat',json={}))
+        await entered.wait()
+        second=asyncio.create_task(main.ollama_request('POST','/api/chat',json={}))
+        await asyncio.sleep(0)
+        queued=main.local_model_scheduler_status()
+        second.cancel()
+        result=await asyncio.gather(second,return_exceptions=True)
+        after_cancel=main.local_model_scheduler_status()
+        release.set();await first
+        return peak,queued,after_cancel,result,main.local_model_scheduler_status()
+    peak,queued,after_cancel,result,final=asyncio.run(scenario())
+    assert peak==1
+    assert queued=={'active':1,'queued':1,'limit':1}
+    assert isinstance(result[0],asyncio.CancelledError)
+    assert after_cancel=={'active':1,'queued':0,'limit':1}
+    assert final=={'active':0,'queued':0,'limit':1}
+
+
+def test_local_model_scheduler_status_endpoint():
+    response=client.get('/api/ai/scheduler')
+    assert response.status_code==200
+    assert response.json()['limit']==1
+    assert response.json()['active']>=0 and response.json()['queued']>=0
+
 def test_health_ready(monkeypatch):
     async def fake(*args,**kwargs): return {'models':[{'name':main.MODEL}]}
     monkeypatch.setattr(main,'ollama_request',fake)
