@@ -45,6 +45,11 @@ export function closeUnpinnedWorkspaceTabs<T extends PinnedWorkspaceTab>(tabs: r
   return { kept, closed: tabs.filter(tab => !tab.pinned) };
 }
 
+export function duplicateWorkspaceTabView<T extends { id:string; pinned:boolean; temporary?:boolean; groupId?:string; recoveryId?:string; draft?:string }>(source:T|undefined,newId:string):T|null{
+  if(!source||source.temporary||!newId||newId===source.id)return null;
+  return {...source,id:newId,recoveryId:newId,pinned:false,groupId:'',draft:''};
+}
+
 export function orderWorkspaceTabs<T extends PinnedWorkspaceTab & { groupId?: string }>(tabs: readonly T[], groups: readonly WorkspaceTabGroup[]): T[] {
   const groupOrder = new Map(groups.map((group,index)=>[group.id,index]));
   return tabs.map((tab,index)=>({tab,index})).sort((left,right)=>Number(right.tab.pinned)-Number(left.tab.pinned)

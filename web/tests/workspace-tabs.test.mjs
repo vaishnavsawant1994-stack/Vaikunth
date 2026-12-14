@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
+import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
@@ -39,6 +39,17 @@ test('Close unpinned preserves every pinned tab and returns unpinned tabs for gu
   ]);
   assert.deepEqual(result.kept.map(tab=>tab.id),['pin-a','pin-b']);
   assert.deepEqual(result.closed.map(tab=>tab.id),['regular','temporary']);
+});
+
+test('duplicate view gets a new tab and recovery identity without changing the canonical conversation',()=>{
+  const source={id:'tab-a',recoveryId:'recovery-a',chat:{id:'conversation-1'},pinned:true,groupId:'group-a',draft:'draft text'};
+  const duplicate=duplicateWorkspaceTabView(source,'tab-b');
+  assert.deepEqual(duplicate,{id:'tab-b',recoveryId:'tab-b',chat:source.chat,pinned:false,groupId:'',draft:''});
+  assert.equal(duplicate.chat.id,source.chat.id);
+  assert.equal(source.id,'tab-a');
+  assert.equal(source.draft,'draft text');
+  assert.equal(duplicateWorkspaceTabView({...source,temporary:true},'tab-c'),null);
+  assert.equal(duplicateWorkspaceTabView(source,'tab-a'),null);
 });
 
 test('group metadata parsing bounds values and rejects duplicate or malformed groups',()=>{

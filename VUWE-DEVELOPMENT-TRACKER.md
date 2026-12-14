@@ -1,5 +1,13 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-01 duplicate conversation views
+
+- Added an explicit Duplicate view tab action for saved conversations. The new tab gets its own tab/recovery ID, blank composer and independent local view state while retaining the same canonical conversation ID and saved messages. It resets append/create idempotency keys, never creates another conversation record, and refuses duplication during a queued/running request or unsaved message edits. Temporary or unsaved conversations cannot be duplicated.
+- Browser acceptance used one synthetic saved conversation: Duplicate view created a second tab, switching tabs preserved separate composers/drafts, and the isolated backend library contained exactly one conversation row. The synthetic record was permanently purged through the trash/confirmation API flow and QA services/browser were stopped.
+- `web/npm test` passed **138/138**; TypeScript and Vite passed (**515.27 KB JS / 151.97 KB gzip**, existing >500 KB warning). No backend code changed in this slice. Native acceptance remains open.
+- Windows CI **run 418** is still in progress for the preceding per-tab action-menu commit; it does not cover this duplicate-view change.
+- WM-01 remains partial; request/revision edge cases, broader session restoration, native acceptance and other WM packages remain. VUWE remains **0/93 accepted**; v0.8 remains unqualified.
+
 # 2026-12-14 WM-01 per-tab action menus
 
 - Added an accessible per-tab disclosure menu with Pin/Unpin, per-tab group assignment and Close tab actions. Pin and close operations call the shared tab lifecycle helpers; group selection retains canonical tab/conversation identity.
@@ -12,6 +20,7 @@
 - Added a Close unpinned action that preserves pinned tabs, asks before dropping unsaved content or cancelling active/queued requests, retains eligible recently closed tabs, and selects a surviving tab. Closing an individual pinned tab now explicitly confirms; unsaved content and live/queued request warnings are included in the same confirmation.
 - Headed browser acceptance with a synthetic locally saved conversation verified that closing a pinned tab presents a warning and dismissing it leaves the tab open. A second unsaved draft tab prompted on Close unpinned; dismissing preserved the draft and pinned conversation, while accepting closed the unpinned tab and selected the pinned chat. The synthetic conversation was permanently purged through the normal API workflow, and QA services/browser were closed.
 - `scripts/test-all.ps1` passed **407 backend tests**, **137 frontend tests**, pip consistency, TypeScript and Vite. Bundle: **513.16 KB JS / 151.37 KB gzip**; the existing >500 KB warning remains. Native acceptance is not verified.
+- Windows CI **run 417** passed for guarded tab closure, including its configured tests, native checks and installer generation. It predates duplicate views; CI **run 418** covers per-tab menus and is still running.
 - WM-01 remains partial; other open requirements include per-tab context menus, duplicate-view behavior, broader tab lifecycle coverage and native acceptance. **VUWE remains 0/93 accepted; v0.8 remains unqualified.**
 
 # 2026-12-14 WM-01 conversation tab groups

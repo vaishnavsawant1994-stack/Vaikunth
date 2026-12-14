@@ -1,3 +1,8 @@
+# 2026-12-14 VUWE WM-01 duplicate conversation views
+
+- Added Duplicate view for eligible saved conversations. It keeps the same canonical conversation ID (one database row), but gives the view a new tab/recovery ID and independent blank composer state. Duplicate attempts are blocked during active/queued inference and unsaved message edits; Temporary/unsaved chats are excluded. Browser acceptance verified two tabs, independent composer drafts and exactly one synthetic conversation in the QA library; that record was permanently purged afterward. `web/npm test`: **138/138**; TypeScript/Vite passed (**515.27 KB JS / 151.97 KB gzip**, existing warning). Native acceptance is not claimed.
+- This is a WM-01 slice only. CHAT-C through CHAT-P statuses do not change; v0.8 remains unqualified.
+
 # 2026-12-14 VUWE WM-01 per-tab action menus
 
 - Added each tab's accessible action menu for Pin/Unpin, group assignment and Close tab. Browser acceptance verified menu visibility and pin action state transition. No persistent fixture was created; native acceptance is not claimed. `scripts/test-all.ps1`: **407 backend**, **137 frontend**, pip consistency, TypeScript and Vite passed (**513.85 KB JS / 151.51 KB gzip**, existing warning).
