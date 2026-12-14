@@ -1,5 +1,6 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import './styles.css';
 import {useVoice, VoiceSetup} from './voice';
@@ -926,7 +927,7 @@ function App() {
     </dialog></div>;
 }
 const root=createRoot(document.getElementById('root')!);
-const miniVaikunthWindow=new URLSearchParams(window.location.search).get('miniVaikunth')==='1';
+const miniVaikunthWindow=new URLSearchParams(window.location.search).get('miniVaikunth')==='1'||('__TAURI_INTERNALS__' in window&&getCurrentWindow().label==='mini-vaikunth');
 root.render(<StrictMode>{miniVaikunthWindow?<MiniVaikunth/>:<App/>}</StrictMode>);
 // Clean up this entry's tree before Vite replaces the module during development.
 if(import.meta.hot)import.meta.hot.dispose(()=>root.unmount());

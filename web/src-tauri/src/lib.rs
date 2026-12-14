@@ -670,26 +670,28 @@ fn show_mini_window(app: &tauri::AppHandle, toggle: bool) -> Result<(), String> 
         let _ = window.set_focus();
         return Ok(());
     }
-    let window = WebviewWindowBuilder::new(
-        app,
-        "mini-vaikunth",
-        WebviewUrl::App("index.html?miniVaikunth=1".into()),
-    )
-    .title("Mini Vaikunth")
-    .inner_size(460.0, 640.0)
-    .min_inner_size(360.0, 420.0)
-    .resizable(true)
-    .always_on_top(false)
-    .build()
-    .map_err(|_| "Mini Vaikunth window could not be created.".to_string())?;
+    let window = WebviewWindowBuilder::new(app, "mini-vaikunth", mini_window_url())
+        .title("Mini Vaikunth")
+        .inner_size(460.0, 640.0)
+        .min_inner_size(360.0, 420.0)
+        .resizable(true)
+        .always_on_top(false)
+        .build()
+        .map_err(|_| "Mini Vaikunth window could not be created.".to_string())?;
     let _ = window.center();
     restore_mini_window(app);
     let _ = window.set_focus();
     Ok(())
 }
 
+fn mini_window_url() -> WebviewUrl {
+    // Use Tauri's app URL so development and packaged WebViews follow the same
+    // trusted navigation path. The frontend selects the compact UI by window label.
+    WebviewUrl::App("index.html".into())
+}
+
 #[tauri::command]
-fn desktop_open_mini_window(app: tauri::AppHandle) -> Result<(), String> {
+async fn desktop_open_mini_window(app: tauri::AppHandle) -> Result<(), String> {
     show_mini_window(&app, false)
 }
 
@@ -734,6 +736,14 @@ fn desktop_set_mini_always_on_top(app: tauri::AppHandle, enabled: bool) -> Resul
         .map_err(|_| "Mini Vaikunth window setting could not be changed.".to_string())?;
     persist_window(&app, "mini-vaikunth");
     Ok(())
+}
+
+#[tauri::command]
+fn desktop_mini_always_on_top(app: tauri::AppHandle) -> Result<bool, String> {
+    app.get_webview_window("mini-vaikunth")
+        .ok_or("Mini Vaikunth window is unavailable.")?
+        .is_always_on_top()
+        .map_err(|_| "Mini Vaikunth window setting could not be read.".to_string())
 }
 
 fn emit_action(app: &tauri::AppHandle, action: &str) {
@@ -789,7 +799,8 @@ pub fn run() {
             desktop_open_mini_window,
             desktop_open_main_window,
             desktop_close_mini_window,
-            desktop_set_mini_always_on_top
+            desktop_set_mini_always_on_top,
+            desktop_mini_always_on_top
         ])
         .setup(move |app| {
             let runtime = start_backend(app.handle()).map_err(std::io::Error::other)?;
@@ -1039,6 +1050,11 @@ mod tests {
         let encoded = serde_json::to_vec(&state).unwrap();
         let decoded: MiniWindowState = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(decoded, state);
+    }
+
+    #[test]
+    fn mini_window_uses_the_trusted_application_url() {
+        assert_eq!(mini_window_url(), WebviewUrl::App("index.html".into()));
     }
 
     #[test]

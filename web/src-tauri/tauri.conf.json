@@ -4,9 +4,9 @@
   "version": "0.7.0",
   "identifier": "com.vaikunth.desktop",
   "build": {
-    "beforeDevCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/ensure-desktop-vite.ps1",
+    "beforeDevCommand": "powershell -NoProfile -File ../scripts/ensure-desktop-vite.ps1",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "npm run build && powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-backend.ps1",
+    "beforeBuildCommand": "npm run build && powershell -NoProfile -File ../scripts/build-backend.ps1",
     "frontendDist": "../dist"
   },
   "app": {

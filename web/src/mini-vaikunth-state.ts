@@ -1,4 +1,11 @@
 export type MiniInferenceMessage={role:'user'|'assistant';content:string};
+export type MiniStoredMessage=MiniInferenceMessage&{id?:string};
+
+/** A saved Mini Chat can become dirty again after a later manual-save message. */
+export function miniMessagesChanged(current:MiniStoredMessage[],saved:MiniStoredMessage[]){
+ if(current.length!==saved.length)return true;
+ return current.some((message,index)=>message.id!==saved[index]?.id||message.role!==saved[index]?.role||message.content!==saved[index]?.content);
+}
 
 /** A compact chat never sends stored history, linked context, or cloud routing. */
 export function miniInferencePayload(args:{messages:MiniInferenceMessage[];requestId:string;userMessageId:string;model:string;autoSave:boolean;chatId?:string}){
@@ -15,6 +22,6 @@ export function miniInferencePayload(args:{messages:MiniInferenceMessage[];reque
  };
 }
 
-export function miniCloseNeedsConfirmation(draft:string,messageCount:number,savedChat:boolean){
- return !!draft.trim()||(messageCount>0&&!savedChat);
+export function miniCloseNeedsConfirmation(draft:string,messagesChanged:boolean){
+ return !!draft.trim()||messagesChanged;
 }

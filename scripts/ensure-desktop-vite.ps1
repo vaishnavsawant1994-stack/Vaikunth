@@ -5,7 +5,7 @@ New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 $listener = Get-NetTCPConnection -State Listen -LocalPort 5173 -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($listener) {
     try {
-        $html = (Invoke-WebRequest 'http://127.0.0.1:5173' -TimeoutSec 3).Content
+        $html = (Invoke-WebRequest 'http://127.0.0.1:5173' -UseBasicParsing -TimeoutSec 3).Content
         if ($html -match '/@vite/client' -and $html -match 'Vaikunth') { Write-Host 'Reusing the already running local Vaikunth Vite server.'; exit 0 }
     } catch {}
     throw "Port 5173 is occupied by PID $($listener.OwningProcess), which is not a Vaikunth Vite server."
@@ -18,5 +18,5 @@ $proc = Start-Process -FilePath $node -ArgumentList @($vite,'--host','127.0.0.1'
 $proc.Refresh()
 @{pid=$proc.Id; started=$proc.StartTime.ToUniversalTime().ToString('o'); workspace=$root} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $stateDir 'vite-process.json')
 $ready = $false
-for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 500; try { $html=(Invoke-WebRequest 'http://127.0.0.1:5173' -TimeoutSec 2).Content; if($html -match '/@vite/client' -and $html -match 'Vaikunth'){$ready=$true;break} } catch {} }
+for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 500; try { $html=(Invoke-WebRequest 'http://127.0.0.1:5173' -UseBasicParsing -TimeoutSec 2).Content; if($html -match '/@vite/client' -and $html -match 'Vaikunth'){$ready=$true;break} } catch {} }
 if (-not $ready) { throw "Vite did not become ready. Inspect $err." }

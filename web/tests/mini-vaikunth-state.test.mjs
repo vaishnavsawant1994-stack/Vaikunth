@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {miniCloseNeedsConfirmation,miniInferencePayload} from '../src/mini-vaikunth-state.ts';
+import {miniCloseNeedsConfirmation,miniInferencePayload,miniMessagesChanged} from '../src/mini-vaikunth-state.ts';
 
 test('Mini inference sends bounded conversation text through explicit local-only routing without linked context',()=>{
  const messages=Array.from({length:45},(_,index)=>({role:index%2?'assistant':'user',content:'message '+index}));
@@ -22,8 +22,15 @@ test('Mini autosave associates durable requests with the canonical chat only whe
 });
 
 test('closing Mini asks before discarding any unsaved draft or transcript',()=>{
- assert.equal(miniCloseNeedsConfirmation(' unfinished ',0,false),true);
- assert.equal(miniCloseNeedsConfirmation('',2,false),true);
- assert.equal(miniCloseNeedsConfirmation('',2,true),false);
- assert.equal(miniCloseNeedsConfirmation('',0,false),false);
+ assert.equal(miniCloseNeedsConfirmation(' unfinished ',false),true);
+ assert.equal(miniCloseNeedsConfirmation('',true),true);
+ assert.equal(miniCloseNeedsConfirmation('',false),false);
+});
+
+test('a saved Mini Chat becomes dirty again when another message is added',()=>{
+ const saved=[{id:'user-1',role:'user',content:'first question'},{id:'assistant-1',role:'assistant',content:'first answer'}];
+ assert.equal(miniMessagesChanged(saved,saved),false);
+ assert.equal(miniMessagesChanged([...saved,{id:'user-2',role:'user',content:'second question'}],saved),true);
+ assert.equal(miniMessagesChanged([{...saved[0],content:'edited'}],saved),true);
+ assert.equal(miniMessagesChanged([],saved),true);
 });

@@ -4,7 +4,7 @@ import {chatApi,emptyMeta} from './chat-workspace';
 import type {ChatDocument,Meta} from './chat-workspace';
 import {useVoice} from './voice';
 import './mini-vaikunth.css';
-import {miniCloseNeedsConfirmation,miniInferencePayload} from './mini-vaikunth-state';
+import {miniCloseNeedsConfirmation,miniInferencePayload,miniMessagesChanged} from './mini-vaikunth-state';
 
 type MiniMessage={id:string;created:string;role:'user'|'assistant';content:string;provider?:string;model?:string};
 type MiniModel={name?:string;model?:string};
@@ -30,6 +30,7 @@ export function MiniVaikunth(){
  const [notice,setNotice]=useState('Starting local AI…'),[error,setError]=useState('');
  const list=useRef<HTMLDivElement>(null),controller=useRef<AbortController|null>(null),messagesRef=useRef(messages);
  messagesRef.current=messages;
+ const hasUnsavedMessages=miniMessagesChanged(messages,saved?.messages||[]);
 
  useEffect(()=>{
   let alive=true;
@@ -40,6 +41,7 @@ export function MiniVaikunth(){
    setModel(selected);setAiReady(status.ollama_online);setNotice(selected?'Local model ready.':'Choose an installed local model to start.');
   }).catch(reason=>{if(alive){setNotice('Local AI status is unavailable.');setError(reason instanceof Error?reason.message:'Could not check local AI.');}});
   void chatApi<{auto_save:boolean}>('/preferences').then(p=>{if(alive)setAutoSave(p.auto_save);}).catch(()=>{});
+  void import('@tauri-apps/api/core').then(({invoke})=>invoke<boolean>('desktop_mini_always_on_top')).then(value=>{if(alive)setAlwaysOnTop(value);}).catch(()=>{});
   return()=>{alive=false;controller.current?.abort();voice.stop();};
  },[]);
 
@@ -84,7 +86,7 @@ export function MiniVaikunth(){
   if(id)void fetch('/api/chat/requests/'+encodeURIComponent(id)+'/cancel',{method:'POST'}).catch(()=>{});
  }
  async function closeMini(){
-  if(miniCloseNeedsConfirmation(draft,messages.length,!!saved)&&!window.confirm('Close Mini Vaikunth and discard this unsaved session?'))return;
+  if(miniCloseNeedsConfirmation(draft,hasUnsavedMessages)&&!window.confirm('Close Mini Vaikunth and discard this unsaved session?'))return;
   if(busy)await cancel();
   try{const {invoke}=await import('@tauri-apps/api/core');await invoke('desktop_close_mini_window');}catch{window.close();}
  }
@@ -109,6 +111,6 @@ export function MiniVaikunth(){
    {messages.length===0?<div className="mini-welcome"><span aria-hidden="true">✧</span><h1>What can I help with?</h1><p>This quick chat uses the selected installed local model. It does not include saved history or linked context.</p></div>:messages.map(message=><article key={message.id} className={'mini-message '+message.role}><strong>{message.role==='user'?'You':'Vaikunth'}</strong><p>{message.content}</p>{message.role==='assistant'&&message.model&&<small>{message.provider||'local'} · {message.model}</small>}</article>)}
    {busy&&<p className="mini-status" role="status">Working locally…</p>}
   </div>
-  <footer className="mini-footer"><p role="status">{error||notice}</p><form onSubmit={event=>void send(event)}><textarea aria-label="Message Mini Vaikunth" value={draft} maxLength={12000} rows={2} disabled={busy} placeholder="Ask Vaikunth…" onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send();}}}/><div className="mini-controls"><label className="mini-autosave"><input type="checkbox" checked={autoSave} onChange={event=>setAutoSave(event.target.checked)}/> Auto-save this chat</label><div>{voice.recording?<button type="button" onClick={voice.stop}>Stop dictation</button>:<button type="button" disabled={busy||voice.busy} onClick={()=>void voice.capture(appendDictation)}>Dictate</button>}{busy?<button type="button" onClick={()=>void cancel()}>Cancel</button>:<button type="submit" disabled={!draft.trim()||!model}>Send</button>}{messages.length>0&&!autoSave&&<button type="button" onClick={save}>Save chat</button>}</div></div></form>{voice.notice&&<p role="status">{voice.notice}</p>}<small>Voice starts only when you select Dictate. No automatic recording.</small></footer>
+  <footer className="mini-footer"><p role="status">{error||notice}</p><form onSubmit={event=>void send(event)}><textarea aria-label="Message Mini Vaikunth" value={draft} maxLength={12000} rows={2} disabled={busy} placeholder="Ask Vaikunth…" onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send();}}}/><div className="mini-controls"><label className="mini-autosave"><input type="checkbox" checked={autoSave} onChange={event=>setAutoSave(event.target.checked)}/> Auto-save this chat</label><div>{voice.recording?<button type="button" onClick={voice.stop}>Stop dictation</button>:<button type="button" disabled={busy||voice.busy} onClick={()=>void voice.capture(appendDictation)}>Dictate</button>}{busy?<button type="button" onClick={()=>void cancel()}>Cancel</button>:<button type="submit" disabled={!draft.trim()||!model}>Send</button>}{hasUnsavedMessages&&!autoSave&&<button type="button" onClick={save}>Save chat</button>}</div></div></form>{voice.notice&&<p role="status">{voice.notice}</p>}<small>Voice starts only when you select Dictate. No automatic recording.</small></footer>
  </main>;
 }
