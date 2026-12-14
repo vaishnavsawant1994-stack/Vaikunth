@@ -1,5 +1,12 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-01 per-tab action menus
+
+- Added an accessible per-tab disclosure menu with Pin/Unpin, per-tab group assignment and Close tab actions. Pin and close operations call the shared tab lifecycle helpers; group selection retains canonical tab/conversation identity.
+- Headed browser acceptance verified the action menu opens and shows tab-specific actions, and Pin changes to Unpin in the same menu. No synthetic saved conversation was created in this check. Native acceptance is not verified.
+- `scripts/test-all.ps1` passed **407 backend tests**, **137 frontend tests**, pip consistency, TypeScript and Vite; latest bundle **513.85 KB JS / 151.51 KB gzip**, existing chunk-size warning. Native acceptance is not verified.
+- WM-01 remains partial; broader native acceptance, duplicate-view behavior and full lifecycle acceptance remain. VUWE stays **0/93 accepted** and v0.8 remains unqualified.
+
 # 2026-12-14 WM-01 guarded tab closure
 
 - Added a Close unpinned action that preserves pinned tabs, asks before dropping unsaved content or cancelling active/queued requests, retains eligible recently closed tabs, and selects a surviving tab. Closing an individual pinned tab now explicitly confirms; unsaved content and live/queued request warnings are included in the same confirmation.

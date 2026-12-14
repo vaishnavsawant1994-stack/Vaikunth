@@ -1,3 +1,8 @@
+# 2026-12-14 VUWE WM-01 per-tab action menus
+
+- Added each tab's accessible action menu for Pin/Unpin, group assignment and Close tab. Browser acceptance verified menu visibility and pin action state transition. No persistent fixture was created; native acceptance is not claimed. `scripts/test-all.ps1`: **407 backend**, **137 frontend**, pip consistency, TypeScript and Vite passed (**513.85 KB JS / 151.51 KB gzip**, existing warning).
+- VUWE WM-01 remains partial. This does not change CHAT-C through CHAT-P qualification; v0.8 remains unqualified.
+
 # 2026-12-14 VUWE WM-01 guarded tab closure
 
 - Added Close unpinned, which preserves pinned tabs, returns closed tabs to the eligible reopen stack, selects a surviving conversation, and confirms before dropping unsaved content or cancelling queued/running requests. Closing a single pinned tab now requires explicit confirmation.
