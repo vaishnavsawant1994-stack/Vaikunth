@@ -11,7 +11,7 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from backend import ai_setup, voice, gemini_live, vision, setup_platform, chat_workspace, chat_agents
+from backend import ai_setup, voice, gemini_live, vision, setup_platform, chat_workspace, chat_agents, master_chat
 from backend.local_model_router import select_local_model
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, ValidationError
 
@@ -68,6 +68,7 @@ async def agent_plan_request_lock(request_id:str):
 @asynccontextmanager
 async def lifespan(app):
     chat_workspace.interrupt_orphaned_inference_requests(RUNTIME_ID)
+    master_chat.interrupt_orphaned_workflows()
     yield
 
 app = FastAPI(title="Vaikunth Chat", version="0.7.0",lifespan=lifespan)
@@ -892,6 +893,7 @@ app.include_router(vision.router)
 app.include_router(setup_platform.router)
 app.include_router(chat_workspace.router)
 app.include_router(chat_agents.router)
+app.include_router(master_chat.router)
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler

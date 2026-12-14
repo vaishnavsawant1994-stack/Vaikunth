@@ -36,6 +36,73 @@ def test_automatic_model_preference_requires_local_only_chat(api):
         'meta':{'auto_model':True,'local_only':False}})
     assert response.status_code==422
 
+def test_master_workflow_runs_bounded_local_delegations_and_persists_results(api,monkeypatch):
+    from backend import master_chat
+    first=create(api,'Research',meta={'local_only':True})
+    second=create(api,'Review',meta={'local_only':True})
+    calls=[]
+    async def ollama(method,path,**kwargs):
+        calls.append((method,path,kwargs))
+        if path=='/api/tags':return {'models':[{'name':'qwen2.5:0.5b-instruct'}]}
+        return {'message':{'content':f"Delegated result {len(calls)}"}}
+    monkeypatch.setattr(main,'ollama_request',ollama)
+    created=api.post('/api/chat-workspace/master-workflows',json={
+        'objective':'Compare the two approaches using recent discussion.',
+        'participant_chat_ids':[first['id'],second['id']],
+        'model':'qwen2.5:0.5b-instruct'})
+    assert created.status_code==201,created.text
+    assert created.json()['status']=='ready'
+    result=api.post(f"/api/chat-workspace/master-workflows/{created.json()['id']}/run")
+    assert result.status_code==200,result.text
+    assert result.json()['status']=='completed'
+    assert len(result.json()['steps'])==2
+    assert all(step['status']=='completed' and step['reply'].startswith('Delegated result') for step in result.json()['steps'])
+    assert [call[1] for call in calls]==['/api/tags','/api/chat','/api/chat','/api/chat']
+    assert result.json()['consolidated'].startswith('Delegated result')
+    assert all(call[2]['json']['stream'] is False for call in calls[1:])
+    recovered=api.get('/api/chat-workspace/master-workflows/'+created.json()['id'])
+    assert recovered.json()==result.json()
+
+def test_master_workflow_rejects_scoped_or_non_local_chats(api):
+    local=create(api,'Local research',meta={'local_only':True})
+    cloud=create(api,'Cloud review',meta={'local_only':False})
+    for ids in ([local['id'],cloud['id']], [local['id'],local['id']]):
+        response=api.post('/api/chat-workspace/master-workflows',json={
+            'objective':'Compare the approaches.', 'participant_chat_ids':ids,
+            'model':'qwen2.5:0.5b-instruct'})
+        assert response.status_code in (403,422)
+    assert api.post('/api/chat-workspace/master-workflows',json={
+        'objective':'x','participant_chat_ids':[local['id']]*4,
+        'model':'qwen2.5:0.5b-instruct'}).status_code==422
+
+def test_master_workflow_rechecks_chat_privacy_before_delegating(api,monkeypatch):
+    participant=create(api,'Research',meta={'local_only':True})
+    workflow=api.post('/api/chat-workspace/master-workflows',json={
+        'objective':'Summarize the research.', 'participant_chat_ids':[participant['id']],
+        'model':'qwen2.5:0.5b-instruct'}).json()
+    updated={key:participant[key] for key in ('title','tags','messages','meta','revision')}
+    updated['meta']['local_only']=False
+    assert api.put(P+'/chats/'+participant['id'],json=updated).status_code==200
+    calls=[]
+    async def ollama(method,path,**kwargs):
+        calls.append(path)
+        return {'models':[{'name':'qwen2.5:0.5b-instruct'}]} if path=='/api/tags' else {'message':{'content':'must not run'}}
+    monkeypatch.setattr(main,'ollama_request',ollama)
+    response=api.post(f"/api/chat-workspace/master-workflows/{workflow['id']}/run")
+    assert response.status_code==403
+    assert calls==['/api/tags']
+
+def test_master_workflow_results_are_removed_when_a_participant_is_purged(api):
+    participant=create(api,'Disposable research',meta={'local_only':True})
+    workflow=api.post('/api/chat-workspace/master-workflows',json={
+        'objective':'Review synthetic notes.', 'participant_chat_ids':[participant['id']],
+        'model':'qwen2.5:0.5b-instruct'}).json()
+    updated={key:participant[key] for key in ('title','tags','messages','meta','revision')}
+    updated['meta']['deleted']=True
+    assert api.put(P+'/chats/'+participant['id'],json=updated).status_code==200
+    assert api.delete(P+'/chats/'+participant['id']+'?confirm=true').status_code==200
+    assert api.get('/api/chat-workspace/master-workflows/'+workflow['id']).status_code==404
+
 def test_import_preview_validates_without_writing_and_warns_on_foreign_links(api):
     payload={'version':1,'title':'Preview only','tags':'synthetic','messages':[{'id':'source-1','role':'user','content':'A sample import.'}],'meta':{'folder':'foreign-folder','linked_files':['foreign-file']}}
     before=api.get(P+'/library').json()['chats'];preview=api.post(P+'/import/preview',json=payload)
