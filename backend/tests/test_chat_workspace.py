@@ -1565,6 +1565,60 @@ def test_cross_chat_context_is_opt_in_bounded_and_scope_isolated(api,monkeypatch
     assert fallback.status_code==200 and fallback.json()['context_retrieval']=='lexical_fallback'
     assert calls==['/api/embed','/api/chat','/api/embed','/api/chat']
 
+
+def test_explicit_collaboration_sources_are_bounded_and_scope_authorized(api,monkeypatch):
+    alpha=folder(api,'Explicit collaboration scope')
+    beta=folder(api,'Different collaboration scope')
+    current=create(api,'Destination chat',{'folder':alpha['id']})
+    selected=api.post(P+'/chats',json={'title':'Selected notes','meta':{'folder':alpha['id']},'messages':[
+        {'role':'user','content':'A synthetic project note mentions indigo basalt.'},
+    ]}).json()
+    unselected=api.post(P+'/chats',json={'title':'Unselected note','meta':{'folder':alpha['id']},'messages':[
+        {'role':'user','content':'An unselected private note mentions indigo basalt.'},
+    ]}).json()
+    wrong_scope=create(api,'Wrong scope',{'folder':beta['id']})
+    preferences=api.get('/api/setup/preferences').json();preferences['context_enabled']=True
+    assert api.put('/api/setup/preferences',json=preferences).status_code==200
+
+    result=scoped_context(current['id'],True,query='indigo basalt',selected_chat_ids=[selected['id']])
+    related=[item for item in result['references'] if item['kind']=='related_conversation']
+    assert len(related)==1 and related[0]['id'].startswith(selected['id']+':')
+    assert 'unselected private note' not in str(result['references'])
+    assert result['local_only'] is True
+    listed=api.get(P+'/collaboration/sources',params={'chat_id':current['id']})
+    assert listed.status_code==200
+    assert selected['id'] in {source['id'] for source in listed.json()['sources']}
+    assert unselected['id'] in {source['id'] for source in listed.json()['sources']}
+    assert wrong_scope['id'] not in {source['id'] for source in listed.json()['sources']}
+    assert current['id'] not in {source['id'] for source in listed.json()['sources']}
+    assert all('content' not in source for source in listed.json()['sources'])
+    from backend.ai_setup import Selection
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='synthetic:local'))
+    prompts=[]
+    async def local_model(method,path,**kwargs):
+        assert path=='/api/chat'
+        prompt=kwargs['json']['messages'][0]['content'];prompts.append(prompt)
+        assert 'synthetic project note mentions indigo basalt' in prompt
+        assert 'unselected private note' not in prompt
+        return {'message':{'content':'The selected note mentions indigo basalt.'}}
+    monkeypatch.setattr(main,'ollama_request',local_model)
+    inference=api.post('/api/chat',json={'messages':[{'role':'user','content':'Summarize the selected notes about indigo basalt.'}],
+        'workspace_folder_id':alpha['id'],'collaboration_chat_ids':[selected['id']],
+        'local_only':True,'request_id':str(uuid.uuid4())})
+    assert inference.status_code==200,inference.text
+    assert inference.json()['provider']=='local'
+    assert any(citation['id'].startswith(selected['id']+':') for citation in inference.json()['context_citations'])
+    assert prompts
+
+    with pytest.raises(main.HTTPException) as mismatch:
+        scoped_context(current['id'],True,selected_chat_ids=[wrong_scope['id']])
+    assert mismatch.value.status_code==403
+    with pytest.raises(main.HTTPException) as self_reference:
+        scoped_context(current['id'],True,selected_chat_ids=[current['id']])
+    assert self_reference.value.status_code==422
+    with pytest.raises(main.HTTPException) as too_many:
+        scoped_context(current['id'],True,selected_chat_ids=[str(uuid.uuid4()) for _ in range(4)])
+    assert too_many.value.status_code==422
 def test_local_context_rejects_non_loopback_before_semantic_embedding(api,monkeypatch):
     from backend.ai_setup import Selection
     scope=folder(api,'Non-loopback semantic retrieval')

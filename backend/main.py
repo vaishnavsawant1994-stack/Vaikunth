@@ -61,6 +61,7 @@ class ChatRequest(BaseModel):
     workspace_chat_id: str = Field(default="", max_length=64)
     local_only: bool = False
     workspace_folder_id: str = Field(default="", max_length=64)
+    collaboration_chat_ids: list[str] = Field(default_factory=list, max_length=3)
     local_model: str = Field(default="", max_length=200)
     auto_select_local_model: bool = False
     request_id: str = Field(default='',max_length=64)
@@ -90,6 +91,15 @@ class ChatRequest(BaseModel):
         if value:
             try:uuid.UUID(value)
             except ValueError as exc:raise ValueError('User message ID must be a UUID.') from exc
+        return value
+
+    @field_validator('collaboration_chat_ids')
+    @classmethod
+    def valid_collaboration_sources(cls,value:list[str])->list[str]:
+        if len(set(value))!=len(value):raise ValueError('Duplicate collaboration source.')
+        for ident in value:
+            try:uuid.UUID(ident)
+            except ValueError as exc:raise ValueError('Collaboration source IDs must be UUIDs.') from exc
         return value
 
 class CloudCompareCandidate(BaseModel):
@@ -658,7 +668,7 @@ async def chat(request: ChatRequest, http_request: Request):
             chat_workspace.remember_completed_response(request.request_id,request.workspace_chat_id,result)
         if request.request_id:ACTIVE_REQUESTS.pop(request.request_id,None)
     selected=ai_setup.selection(); model=selected.model
-    scope=chat_workspace.scoped_context(request.workspace_chat_id,request.use_local_context,request.workspace_folder_id,request.messages[-1].content) if request.workspace_chat_id or request.workspace_folder_id else None
+    scope=chat_workspace.scoped_context(request.workspace_chat_id,request.use_local_context or bool(request.collaboration_chat_ids),request.workspace_folder_id,request.messages[-1].content,request.collaboration_chat_ids) if request.workspace_chat_id or request.workspace_folder_id or request.collaboration_chat_ids else None
     if request.workspace_chat_id:
         canonical=chat_workspace.inference_context(request.workspace_chat_id,request.messages[-1].content)
         request=request.model_copy(update={'messages':[Message.model_validate(m) for m in canonical]})
@@ -703,12 +713,12 @@ async def chat(request: ChatRequest, http_request: Request):
         raise HTTPException(403,"This conversation requires local AI.")
     if request.use_local_context and not ollama_is_loopback:
         raise HTTPException(403,"Stored context requires loopback Ollama.")
-    if request.use_local_context and scope and scope.get('scoped'):
+    if request.use_local_context and not request.collaboration_chat_ids and scope and scope.get('scoped'):
         scope=await chat_workspace.semantic_context(scope,request.workspace_chat_id,request.workspace_folder_id,request.messages[-1].content,ollama_request)
     system=SYSTEM
     sources=[]
     context_citations=[]
-    if request.use_local_context:
+    if request.use_local_context or request.collaboration_chat_ids:
         if scope and scope["scoped"]:
             context=json.dumps([{k:v for k,v in r.items() if k!="id"} for r in scope["references"]],ensure_ascii=False);sources=[r["id"] for r in scope["references"]]
             context_citations=[{"id":r["id"],"title":r["title"],"kind":r["kind"]} for r in scope["references"]]

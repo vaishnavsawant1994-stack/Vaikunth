@@ -1835,18 +1835,23 @@ def context_query_terms(query:str,limit:int=12):
     positions=[round(index*(len(tokens)-1)/(limit-1)) for index in range(limit)]
     return [tokens[position] for position in positions]
 
-def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str=''):
+def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str='', selected_chat_ids: list[str]|tuple[str,...]=()):
     """Return linked references and bounded related messages inside the exact authorized scope."""
     if len(query)>12000:raise HTTPException(422,'Context query is too long.')
+    if len(selected_chat_ids)>3 or len(set(selected_chat_ids))!=len(selected_chat_ids):raise HTTPException(422,'Choose up to three distinct source conversations.')
+    for source_id in selected_chat_ids:
+        try:uuid.UUID(source_id)
+        except (ValueError,TypeError,AttributeError) as exc:raise HTTPException(422,'Collaboration source IDs must be UUIDs.') from exc
     with store() as c:
         if ident and unsaved_folder:raise HTTPException(422,'Choose a saved chat or an unsaved folder.')
         if ident:
             item=conversation(c,ident);m=Meta.model_validate(item['meta'])
         else:
-            if not unsaved_folder:raise HTTPException(422,'No chat scope selected.')
-            m=Meta(folder=unsaved_folder)
+            if unsaved_folder:m=Meta(folder=unsaved_folder)
+            elif selected_chat_ids:m=Meta()
+            else:raise HTTPException(422,'No chat scope selected.')
         if m.deleted or m.archived: raise HTTPException(409,'Restore this conversation before sending.')
-        scope=bool(m.folder or m.project or m.task or m.linked_files or m.linked_memories)
+        scope=bool(m.folder or m.project or m.task or m.linked_files or m.linked_memories or selected_chat_ids)
         references=[]
         if m.folder:folder(c,m.folder)
         if include:
@@ -1863,11 +1868,37 @@ def scoped_context(ident: str, include: bool, unsaved_folder: str='', query: str
             for i in [m.project,m.task]+m.linked_files+m.linked_memories:
                 if i:
                     r=sp.get_record(c,i);references.append({'id':i,'title':r['title'],'content':r['content'][:1800],'kind':r['kind']})
+            selected_reference_start=len(references)
+            if selected_chat_ids:
+                if m.folder and folder_is_key_protected(c,m.folder):raise HTTPException(403,'Cross-chat references are not available inside protected folders.')
+                for source_id in selected_chat_ids:
+                    if source_id==ident:raise HTTPException(422,'A conversation cannot reference itself.')
+                    source_record=sp.get_record(c,source_id)
+                    if source_record.get('kind')!='conversation' or source_record.get('status')!='active':raise HTTPException(404,'A selected source conversation is unavailable.')
+                    source_meta=meta(c,source_id)
+                    if source_meta.archived or source_meta.deleted:raise HTTPException(409,'Restore a selected source conversation before referencing it.')
+                    if source_meta.folder and folder_is_key_protected(c,source_meta.folder):raise HTTPException(403,'Cross-chat references from protected folders are not available.')
+                    if (source_meta.folder,source_meta.project,source_meta.task)!=(m.folder,m.project,m.task):raise HTTPException(403,'Selected source conversations must have the same folder, project, and task scope.')
+                    terms=context_query_terms(query)
+                    rows=[]
+                    if terms:
+                        match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
+                        rows=c.execute('''SELECT m.message_id,m.ordinal,m.role,m.content,bm25(chat_messages_fts) AS rank
+                            FROM chat_messages_fts JOIN chat_messages m ON m.rowid=chat_messages_fts.rowid
+                            WHERE chat_messages_fts MATCH ? AND m.chat_id=? ORDER BY rank,m.created DESC LIMIT 2''',(match,source_id)).fetchall()
+                    if not rows:
+                        rows=c.execute('SELECT message_id,ordinal,role,content,0 AS rank FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 2',(source_id,)).fetchall()
+                    source_record_data=sp.get_record(c,source_id)
+                    for row in reversed(rows):
+                        references.append({'id':source_id+':'+row['message_id'],'title':f"{source_record_data['title']} · Message {row['ordinal']+1}",'content':row['content'][:900],'kind':'related_conversation'})
+                selected_references=[r for r in references[selected_reference_start:] if r['kind']=='related_conversation']
+                authorized_scope_references=[r for r in references[:selected_reference_start] if r['kind'] in ('folder_instructions','project','task')][:4]
+                references=authorized_scope_references+selected_references[:6]
             # Cross-chat recall is deliberately limited to the most specific
             # explicit relationship available: task, then project, then folder.
             scope_key,scope_id=next(((key,value) for key,value in (('task',m.task),('project',m.project),('folder',m.folder)) if value),('', ''))
             terms=context_query_terms(query)
-            if scope_key and terms:
+            if scope_key and terms and not selected_chat_ids:
                 match=' OR '.join('"'+term.replace('"','""')+'"*' for term in terms)
                 rows=c.execute(f'''SELECT m.chat_id,m.message_id,m.ordinal,m.role,substr(m.content,1,900) AS excerpt,
                     bm25(chat_messages_fts) AS rank,r.payload AS record
@@ -2014,6 +2045,39 @@ def folder_context_preview(ident:str,request:Request,query:str=''):
 def context_preview(ident:str,request:Request,query:str=''):
     voice.guard(request)
     return scoped_context(ident,True,query=query)
+
+@router.get('/collaboration/sources')
+def collaboration_sources(request:Request,chat_id:str='',folder_id:str='',project_id:str='',task_id:str=''):
+    """List eligible same-scope sources without returning their message contents."""
+    voice.guard(request)
+    if any(len(value)>64 for value in (chat_id,folder_id,project_id,task_id)):
+        raise HTTPException(422,'Invalid collaboration scope.')
+    with store() as c:
+        if chat_id:
+            if any((folder_id,project_id,task_id)):raise HTTPException(422,'Choose a saved chat or an explicit scope.')
+            current=conversation(c,chat_id,include_messages=False)
+            scope=Meta.model_validate(current['meta'])
+        else:
+            if folder_id:folder(c,folder_id)
+            scope=Meta(folder=folder_id,project=project_id,task=task_id)
+        if scope.folder and folder_is_key_protected(c,scope.folder):return {'sources':[]}
+        sources=[]
+        for row in c.execute("SELECT id FROM records WHERE module='memory' ORDER BY updated DESC").fetchall():
+            ident=row['id']
+            if ident==chat_id:continue
+            try:
+                raw=sp.get_record(c,ident)
+                if raw.get('kind')!='conversation' or raw.get('status')!='active':continue
+                item=conversation(c,ident,include_messages=False)
+            except HTTPException as exc:
+                if exc.status_code in (404,423):continue
+                raise
+            candidate=Meta.model_validate(item['meta'])
+            if candidate.archived or candidate.deleted or (candidate.folder,candidate.project,candidate.task)!=(scope.folder,scope.project,scope.task):continue
+            if candidate.folder and folder_is_key_protected(c,candidate.folder):continue
+            sources.append({'id':ident,'title':item['title'],'updated':item['updated'],'message_count':item['message_count']})
+            if len(sources)>=100:break
+        return {'sources':sources}
 
 
 def backup_snapshot(c):
