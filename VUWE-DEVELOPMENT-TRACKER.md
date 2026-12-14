@@ -19,6 +19,7 @@
 - Added bounded group metadata (name, color and collapsed state), saved-tab assignment/unassignment, group ordering, collapse/expand and close-group controls. Group association is persisted with the existing opt-in tab restoration record. Protected-folder member tabs are excluded from the persisted group metadata to avoid leaking private group names or routing.
 - Real browser acceptance used three disposable synthetic conversations: created/renamed groups, assigned tabs, changed group color, reordered groups, collapsed/expanded groups, reloaded after opt-in persistence and confirmed group association/collapse restoration, then closed a group. Collapse hides inactive member tabs while keeping the active tab available. Synthetic records were purged and QA services stopped.
 - `scripts/test-all.ps1` passed **407 backend tests**, **136 frontend tests**, pip consistency, TypeScript and Vite. The bundle is **512.24 KB JS / 151.05 KB gzip**; Vite reports the existing >500 KB chunk warning. Native tab-group acceptance is not verified.
+- Windows CI **run 416** passed for commit `5e9e94d4c8c5cf8713cd257501913f394c9d6114`, including its configured test/build steps and installer artifact generation. It predates the guarded-close and per-tab-menu commits; those commits are covered by runs 417 and 418 respectively, which are still in progress as of this tracker update.
 - This closes only the tab-group behavior slice. Context-menu actions, pinned-tab close protection, duplicate-view behavior and native acceptance remain open. **WM-01 remains partial; VUWE remains 0/93 accepted; v0.8 remains unqualified.**
 
 # 2026-12-14 WM-01 pinned conversation tabs
@@ -52,7 +53,7 @@ The reusable recursive layout model in `web/src/workspace-layout.ts` remains sep
 
 | Package | Scope | Status | Remaining acceptance |
 | --- | --- | --- | --- |
-| WM-01 | Advanced tabs and tab groups | Partial foundation | Pinning, group identity/metadata and lifecycle, group restoration, tab actions, UI acceptance |
+| WM-01 | Advanced tabs and tab groups | Partial foundation | Duplicate-view semantics, broader tab/session edge cases, native tab/group acceptance and remaining interaction-state indicators |
 | WM-02 | Flexible split engine | Partial implementation | Recursive model not integrated; arbitrary nested live panels, per-divider resizing, keyboard resizing and native acceptance remain |
 | WM-03 | Multi-chat grids | Partial implementation | Browser showed 3 panes; 4 through 9 layouts, full presets, resource-aware behavior and native acceptance remain |
 | WM-04 | Custom layouts and Focus Mode | Pending | Layout selector, restore/maximize behavior and focus mode |
