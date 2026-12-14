@@ -129,3 +129,9 @@ The recursive layout model is now wired into the live Chat renderer through `web
 6. Complete privacy, performance/accessibility, browser/native/installer acceptance and only then assess v0.8 qualification.
 
 Each package must be updated with exact code and acceptance evidence as it closes. VUWE and `CHAT-DEVELOPMENT-TRACKER.md` must stay consistent; neither tracker should claim release qualification before all mandatory gates pass.
+# 2026-12-14 WM-05 in-page floating Chat pane slice
+
+- Added a Float/Dock mode for secondary Chat panes in the web workspace. Floating panes are fixed-position, draggable through an accessible move handle, resizable, brought forward on focus, and clamped to the browser viewport; their resized geometry is tracked and re-clamped when the viewport changes. Selecting another saved conversation transfers the floating geometry to that canonical pane. Dock returns the same pane to its recursive grid position.
+- Browser acceptance used two disposable synthetic saved conversations: Float, drag/move within the viewport, and Dock back into the workspace were verified. The fixtures were deleted and the isolated QA server/browser were stopped. Resize-handle interaction and native Windows acceptance have not been verified. This is an in-page overlay, not a detached native window.
+- `web/npm test` passed **144/144**; `npm run build` passed TypeScript and Vite (**529.38 KB JS / 156.59 KB gzip**; existing >500 KB chunk warning). `git diff --check` passed. Prior CI is green through `9d5170f`; this source has not yet been pushed/covered by CI.
+- WM-05 remains partial: live resize, focus/keyboard accessibility, multiple floating-window stacking and browser restart behavior remain to verify; native detached-window and cross-monitor workflows are outstanding in later VUWE packages. VUWE remains **0/93 accepted** and v0.8 remains unqualified.

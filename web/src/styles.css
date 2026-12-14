@@ -68,3 +68,4 @@
 
 .chat-workspace-recursive>.main,.chat-workspace-recursive .split-chat-pane{min-height:360px!important;min-width:360px!important}
 .chat-workspace-recursive[data-pane-count="3"]>.main>.chat-detail-tabs,.chat-workspace-recursive[data-pane-count="4"]>.main>.chat-detail-tabs,.chat-workspace-recursive[data-pane-count="5"]>.main>.chat-detail-tabs,.chat-workspace-recursive[data-pane-count="6"]>.main>.chat-detail-tabs,.chat-workspace-recursive[data-pane-count="7"]>.main>.chat-detail-tabs,.chat-workspace-recursive[data-pane-count="8"]>.main>.chat-detail-tabs,.chat-workspace-recursive[data-pane-count="9"]>.main>.chat-detail-tabs{display:none!important}
+.split-chat-pane.floating{border:1px solid #6887a4;border-radius:10px;box-shadow:0 18px 55px #000b}.split-pane-drag-handle{touch-action:none;cursor:move;background:#18283a;color:#dcecff;border:1px solid #34465c;border-radius:6px;padding:5px 8px;min-width:30px}

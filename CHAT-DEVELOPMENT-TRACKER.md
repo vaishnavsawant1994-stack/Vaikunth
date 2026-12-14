@@ -1760,3 +1760,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Added device-local, bounded named arrangement/ratio presets with Save, Apply, Rename and Delete controls. Browser acceptance verified the full CRUD flow and Apply restoring the previously saved arrangement; the QA preset was deleted and synthetic chats purged. Presets hold no conversation content or IDs.
 - `web/npm test`: **144/144**; TypeScript/Vite passed (**526.27 KB JS / 155.63 KB gzip**, existing warning). Native acceptance is not claimed. This is WM-04 partial progress; it does not change CHAT-C–P qualification.
 
+
+# 2026-12-14 VUWE WM-05 in-page floating Chat pane slice
+
+- Secondary saved Chat panes can Float/Dock, move within the viewport, track resizes, rise above other panes and return to their recursive layout. Two disposable synthetic chats verified browser Float, drag/move and Dock; records and isolated QA processes were cleaned up afterward. Resize-handle interaction and native Windows acceptance remain unverified. This does not implement detached native windows.
+- `web/npm test`: **144/144**; TypeScript/Vite passed (**529.38 KB JS / 156.59 KB gzip**, existing chunk-size warning). CI green through prior commit `9d5170f`; current source still requires commit and CI. VUWE remains 0/93 accepted and v0.8 unqualified.
