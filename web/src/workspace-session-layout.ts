@@ -1,0 +1,48 @@
+import {validateWorkspaceLayout} from './workspace-layout.ts';
+import type {WorkspaceLayout,WorkspaceLayoutNode,WorkspacePanelRef} from './workspace-layout.ts';
+
+export type ReconciledWorkspaceChatLayout={layout:WorkspaceLayout|null;splitConversationIds:string[]};
+
+/** Rebinds saved Chat panel references to a workspace's current tab IDs and drops panels
+ * whose conversations are unavailable. Non-Chat modules require fresh scope authorization. */
+export function reconcileWorkspaceChatLayout(
+  source:WorkspaceLayout|null,
+  primaryTabId:string,
+  primaryConversationId:string,
+  availableConversationIds:ReadonlySet<string>,
+):ReconciledWorkspaceChatLayout{
+  if(!source)return {layout:null,splitConversationIds:[]};
+  let checked:WorkspaceLayout;try{checked=validateWorkspaceLayout(source);}catch{return {layout:null,splitConversationIds:[]};}
+  const splitConversationIds:string[]=[];
+  const hasPrimaryPanel=(node:WorkspaceLayoutNode):boolean=>node.type==='group'?node.panels.some(panel=>panel.kind==='chat'&&panel.id.startsWith('primary-')):hasPrimaryPanel(node.first)||hasPrimaryPanel(node.second);
+  const primaryIsNamed=hasPrimaryPanel(checked.root);
+  let primaryMapped=false;
+  const rewrite=(node:WorkspaceLayoutNode):WorkspaceLayoutNode|null=>{
+    if(node.type==='split'){
+      const first=rewrite(node.first),second=rewrite(node.second);
+      if(!first)return second;if(!second)return first;
+      return {...node,first,second};
+    }
+    const panels:WorkspacePanelRef[]=[];
+    for(const panel of node.panels){
+      if(panel.kind!=='chat')continue;
+      if(!primaryMapped&&(panel.id.startsWith('primary-')||!primaryIsNamed)){
+        primaryMapped=true;
+        const {conversationId:_,...rest}=panel;
+        panels.push({...rest,id:`primary-${primaryTabId}`,...(primaryConversationId?{conversationId:primaryConversationId}:{})});
+        continue;
+      }
+      const id=panel.conversationId;
+      if(!id||id===primaryConversationId||!availableConversationIds.has(id))continue;
+      const panelId=`split-${id}`;
+      if(panels.some(existing=>existing.id===panelId)||splitConversationIds.includes(id))continue;
+      panels.push({...panel,id:panelId});splitConversationIds.push(id);
+    }
+    if(!panels.length)return null;
+    return {...node,panels,activePanelId:panels.some(panel=>panel.id===node.activePanelId)?node.activePanelId:panels[0].id};
+  };
+  const root=rewrite(checked.root);
+  if(!root||!primaryMapped)return {layout:null,splitConversationIds:[]};
+  try{return {layout:validateWorkspaceLayout({...checked,root}),splitConversationIds};}
+  catch{return {layout:null,splitConversationIds:[]};}
+}
