@@ -1784,3 +1784,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - A synthetic floating chat was keyboard-moved; it restored at the saved location after page reload and after stopping/restarting only the isolated Vaikunth web/backend processes against the same QA profile. Both synthetic records were deleted and QA services/browser closed. This is not packaged native acceptance; resize interaction remains unverified.
 - CI runs 49197270166 (`bc90ddb`) and 49196978934 (`984505c`) were in progress at the time of this update.
+
+# 2026-12-14 WM-05 direct corner-resize acceptance
+
+- Browser corner resizing of a synthetic floating chat at 1280×720 changed both width and height. The initial attempt found a grid CSS `width:auto!important` override; floating windows are now excluded from that rule. The pane retained its chat and stayed on-screen. Console: 0 errors, 0 warnings. Fixtures and isolated services were cleaned up.
+- `web/npm test`: **148/148**; TypeScript/Vite passed (**531.92 KB JS / 157.51 KB gzip**, existing chunk warning). This fix is newer than `bc90ddb` and needs CI. Native Windows resize remains unverified; WM-05 and VUWE remain partial (0/93 accepted), v0.8 unqualified.
