@@ -1,3 +1,9 @@
+# 2026-12-14 CHAT-I selected source in split-pane comparison
+
+- Split Chat panes now have their own eligible-source picker. Selection is capped at three same-scope saved Chats, pane changes clear selection, disabled Setup Memory local context blocks sending, and any explicit selected source forces local-only bounded inference. Existing backend authorization and exact message citations remain authoritative.
+- Browser acceptance used isolated synthetic copper and basalt source Chats with the copper Chat as the split destination. Selecting only the basalt Chat produced a local answer identifying blue basalt and a receipt citing only the selected Chat/message. No cloud provider or personal data was used. Screenshot: `.local/qa-wm14-split-20261214/split-selected-source.png`; isolated synthetic records were removed and SQLite integrity passed.
+- `scripts/test-all.ps1`: **411 backend / 180 frontend**, TypeScript and Vite passed (**601.08 KB JS / 175.91 KB gzip**, existing chunk-size warning); `scripts/test-desktop.ps1`: Rust **14/14**, Cargo check and runtime/security **3/3**; `git diff --check` passed. This closes one split-pane explicit-source path only. CHAT-I remains partial pending broader multi-model/runtime, detached/native, context-budget, attribution, privacy and integrated acceptance; CHAT-P/v0.8 remain unqualified.
+
 # 2026-12-14 CHAT-H / VUWE WM-14 selected-source local model comparison
 
 - The comparison composer now carries selected source IDs to the backend for local comparisons. The backend validates bounded UUIDs and reuses exact-scope source authorization, adds only selected bounded excerpts, suppresses automatic cross-chat retrieval, returns stable message citations, and rejects a cloud candidate whenever source IDs are present. The browser hides cloud comparison in this state and requires the local-context preference before starting.
