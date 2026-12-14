@@ -19,6 +19,12 @@
 - `web/npm test` passed **160/160**; `web/npm run build` passed TypeScript and Vite (**559.14 KB JS / 164.48 KB gzip**, existing >500 KB warning). `git diff --check` passed. No backend or Rust source changed in this slice.
 - This is source/build evidence only. Actual browser/native interaction for each module, repeated add/close/reorder state checks, project/folder authorization when co-located, and representative composition acceptance have not been performed. WM-10 remains partial and VUWE-R043-R046 remain Not accepted. Activity, Notes, and Control Centre are not yet exposed as live hybrid panels. VUWE remains **0/93 accepted**; v0.8 remains unqualified.
 
+# 2026-12-14 WM-11 virtual workspace live switching slice
+
+- Connected the validated virtual-workspace registry to the Chat workspace with create, rename, archive, duplicate-layout setup and a workspace selector. Each workspace retains its own in-memory set of Chat tabs; switching transfers eligible tab IDs, tab-group membership and validated layout references to the reference-only registry, then restores that workspace's in-process tabs/groups. Switching is guarded while a request, queue item, split pane, recording or save is active; open module panels require confirmation before closing.
+- A disposable real-browser run verified that Personal retained two tabs, a newly created workspace started with one, adding a second tab there produced two, and returning to Personal restored its two tabs. The browser profile was isolated, no backend records were created, and the browser console had zero errors. Tab-group restoration is implemented through the reference registry but was not exercised in this browser run. This does not verify restart recovery or cross-runtime restoration: tab content remains in memory, registry storage contains references only, module panels are not restored, and duplicated layout topology is not yet applied by the live renderer. Project linking/scoping, native UI and concurrent-request workspace switching remain open.
+- `scripts/test-all.ps1` passed **408 backend / 167 frontend**; TypeScript and Vite passed (**575.46 KB JS / 169.21 KB gzip**, existing >500 KB chunk warning); `git diff --check` passed. `scripts/test-desktop.ps1` was not rerun because no Rust/native source changed. These checks cover this source checkpoint; CI has not yet run.
+- WM-11 is **Partial**, not complete. VUWE-R047-R050 remain Not accepted pending project scope, restart restoration, native and full lifecycle acceptance. VUWE remains **0/93 accepted**, and v0.8 remains unqualified.
 # Vaikunth Unified Workspace Engine (VUWE)
 
 # 2026-12-14 WM-08 native Mini Vaikunth routing and lifecycle follow-up
@@ -146,7 +152,7 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-08 | Mini Vaikunth | Partial | Native compact assistant lifecycle and privacy-safe interaction |
 | WM-09 | Multiple monitors | Partial | Monitor-aware geometry, unplug/reconnect and display acceptance |
 | WM-10 | Hybrid workspace | Partial | Seven live module panel kinds are connected; scoped/native acceptance remains |
-| WM-11 | Virtual and project workspaces | Foundation | Reference-only registry model exists; live switcher and project scoping remain |
+| WM-11 | Virtual and project workspaces | Partial | Live selector and in-process isolated tab/group sessions with registry references; restart restoration, live layout application, project scope/linking and native acceptance remain |
 | WM-12 | Snapshots and recovery | Pending | Versioned snapshot lifecycle, restore validation and crash recovery |
 | WM-13 | Control Centre | Partial | Live workspace summary, request identity/origin/model, cancellation and queue removal, plus CPU/RAM/local-runtime metrics; completed-request history, provider/duration and native acceptance remain |
 | WM-14 | Cross-chat collaboration | Pending | Explicit source selection, citations, scope boundaries and acceptance |
