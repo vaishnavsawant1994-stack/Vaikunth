@@ -138,3 +138,8 @@ Each package must be updated with exact code and acceptance evidence as it close
 # 2026-12-14 WM-05 synchronization status
 
 - Floating-pane implementation commit **b8f167ae5dc3984e6a66a700b9289cfa674e5507** is on `main`. Windows CI run **49195534496** is in progress. Earlier passing runs 49193866588, 49193094328, 49192841365 and 49192278718 cover their exact earlier commits only. Do not attribute those runs to b8f167a.
+# 2026-12-14 WM-05 floating pane controls and CI follow-up
+
+- Expanded the in-app floating pane with Minimize/Restore, Maximize/Restore size, keyboard arrow movement (Shift+arrow moves 40 px), viewport clamping, and explicit z-order updates. A live browser test using two disposable synthetic chats verified float, minimize/restore, maximize/restore, and that maximized bounds fill the 1280×720 viewport. The test exposed and fixed a CSS width override. Fixtures were deleted and isolated processes stopped.
+- Added geometry state regressions. `web/npm test` passed **147/147**; TypeScript/Vite passed (**530.86 KB JS / 157.17 KB gzip**, existing chunk-size warning); browser console had zero errors/warnings at the final acceptance checkpoint. Resize-handle interaction remains unverified.
+- Windows CI run **49195534496** passed for `b8f167a` (the initial Float/Dock slice). The current controls/keyboard fix is a later source change and requires its own CI. WM-05 remains partial: direct resize acceptance, window-position persistence, multiple floating-window stacking and native acceptance remain; detached native windows are still outstanding. VUWE remains **0/93 accepted** and v0.8 unqualified.

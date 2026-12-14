@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {moveFloatingPane,resizeFloatingPane,toggleFloatingPaneMaximized,toggleFloatingPaneMinimized} from '../src/floating-pane-state.ts';
+
+const pane={x:80,y:60,width:560,height:520,zIndex:2,minimized:false,maximized:false};
+
+test('floating pane movement and resize stay inside the available viewport',()=>{
+ assert.deepEqual(moveFloatingPane(pane,900,700,{width:1000,height:700}),{...pane,x:440,y:180});
+ assert.deepEqual(resizeFloatingPane(pane,800,600,{width:1000,height:700}),{...pane,x:80,y:60,width:800,height:600});
+});
+
+test('maximizing restores the previous geometry and minimizing preserves it',()=>{
+ const maximized=toggleFloatingPaneMaximized(pane,{width:1280,height:720});
+ assert.equal(maximized.maximized,true);
+ assert.deepEqual({x:maximized.x,y:maximized.y,width:maximized.width,height:maximized.height},{x:0,y:0,width:1280,height:720});
+ assert.deepEqual(toggleFloatingPaneMaximized(maximized,{width:640,height:480}),pane);
+ assert.deepEqual(toggleFloatingPaneMinimized(pane),{...pane,minimized:true});
+});
+
+test('maximized panes ignore move and resize attempts',()=>{
+ const maximized=toggleFloatingPaneMaximized(pane,{width:1280,height:720});
+ assert.equal(moveFloatingPane(maximized,20,20,{width:1280,height:720}),maximized);
+ assert.equal(resizeFloatingPane(maximized,700,400,{width:1280,height:720}),maximized);
+});
