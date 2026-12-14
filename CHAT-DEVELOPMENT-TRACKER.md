@@ -1750,3 +1750,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Focus pane now fills the desktop recursive workspace and hides other panels without closing them; Show primary restores the original layout. Browser acceptance used two disposable synthetic chats and verified full-area focused Chat plus restoration, then purged both fixtures and stopped QA processes.
 - `web/npm test`: **141/141**; TypeScript/Vite passed (**523.58 KB JS / 154.87 KB gzip**, existing chunk-size warning). Native acceptance is not claimed. This is a VUWE WM-04 slice and does not change the Advanced Chat phase statuses or v0.8 qualification.
 
+# 2026-12-14 VUWE pane-capacity regression slice
+
+- Layout-model regressions now validate all four arrangements for every pane count from 1 through 9. Recursive grid tracks have 360px minimum height and width, with workspace scrolling so dense arrangements retain usable composer/control sizes.
+- `web/npm test`: **142/142** and TypeScript/Vite passed (**523.64 KB JS / 154.89 KB gzip**, existing warning). Nine-pane live browser/native acceptance is still open; this does not change CHAT-C–P status or qualify v0.8.
+

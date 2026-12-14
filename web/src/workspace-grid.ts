@@ -4,6 +4,7 @@ import type {PanelGroupNode,SplitAxis,SplitNode,WorkspaceLayout,WorkspaceLayoutN
 export type ChatArrangement='balanced'|'primary-stack'|'columns'|'rows';
 export type WorkspaceGridPlacement={gridColumn:string;gridRow:string};
 export type WorkspaceGrid={columns:string;rows:string;placements:Record<string,WorkspaceGridPlacement>};
+const usableRatio=(numerator:number,denominator:number)=>Math.max(.15,Math.min(.85,numerator/denominator));
 
 function groupFor(panel:WorkspacePanelRef,index:number,workspaceId:string):PanelGroupNode{
  return {type:'group',id:`${workspaceId}-group-${index}`,activePanelId:panel.id,panels:[panel]};
@@ -17,15 +18,15 @@ export function createChatWorkspaceLayout(panels:readonly WorkspacePanelRef[],ar
  const split=(start:number,end:number,axis:SplitAxis):WorkspaceLayoutNode=>{
   if(end-start===1)return groupFor(panels[start],start,workspaceId);
   if(arrangement==='primary-stack'&&start===0&&end===panels.length){
-   const stack=(from:number):WorkspaceLayoutNode=>end-from===1?groupFor(panels[from],from,workspaceId):{type:'split',id:`${workspaceId}-split-stack-${from}-${end}`,axis:'vertical',ratio:1/(end-from),first:groupFor(panels[from],from,workspaceId),second:stack(from+1)};
+   const stack=(from:number):WorkspaceLayoutNode=>end-from===1?groupFor(panels[from],from,workspaceId):{type:'split',id:`${workspaceId}-split-stack-${from}-${end}`,axis:'vertical',ratio:usableRatio(1,end-from),first:groupFor(panels[from],from,workspaceId),second:stack(from+1)};
    const rest=stack(1);
    return {type:'split',id:`${workspaceId}-split-primary`,axis:'horizontal',ratio:0.5,first:groupFor(panels[0],0,workspaceId),second:rest};
   }
-  if(arrangement==='columns')return {type:'split',id:`${workspaceId}-split-${start}-${end}`,axis:'horizontal',ratio:1/(end-start),first:groupFor(panels[start],start,workspaceId),second:split(start+1,end,'horizontal')};
-  if(arrangement==='rows')return {type:'split',id:`${workspaceId}-split-${start}-${end}`,axis:'vertical',ratio:1/(end-start),first:groupFor(panels[start],start,workspaceId),second:split(start+1,end,'vertical')};
+  if(arrangement==='columns')return {type:'split',id:`${workspaceId}-split-${start}-${end}`,axis:'horizontal',ratio:usableRatio(1,end-start),first:groupFor(panels[start],start,workspaceId),second:split(start+1,end,'horizontal')};
+  if(arrangement==='rows')return {type:'split',id:`${workspaceId}-split-${start}-${end}`,axis:'vertical',ratio:usableRatio(1,end-start),first:groupFor(panels[start],start,workspaceId),second:split(start+1,end,'vertical')};
   const middle=start+Math.floor((end-start)/2);
   const nextAxis:SplitAxis=axis==='horizontal'?'vertical':'horizontal';
-  return {type:'split',id:`${workspaceId}-split-${start}-${end}`,axis,ratio:(middle-start)/(end-start),first:split(start,middle,nextAxis),second:split(middle,end,nextAxis)};
+  return {type:'split',id:`${workspaceId}-split-${start}-${end}`,axis,ratio:usableRatio(middle-start,end-start),first:split(start,middle,nextAxis),second:split(middle,end,nextAxis)};
  };
  return validateWorkspaceLayout({...single,root:split(0,panels.length,arrangement==='rows'?'vertical':'horizontal')});
 }
@@ -56,8 +57,8 @@ export function workspaceGridForLayout(layout:WorkspaceLayout):WorkspaceGrid{
  const round=(value:number)=>Math.round(value*1_000_000)/1_000_000;
  const xs=[...new Set([0,1,...leaves.flatMap(leaf=>[round(leaf.bounds.x0),round(leaf.bounds.x1)])])].sort((a,b)=>a-b);
  const ys=[...new Set([0,1,...leaves.flatMap(leaf=>[round(leaf.bounds.y0),round(leaf.bounds.y1)])])].sort((a,b)=>a-b);
- // Keep each pane tall enough to expose its message viewport and composer.
- // Short displays scroll the workspace instead of clipping pane controls.
+ // Keep each pane large enough to expose its composer and usable controls.
+ // Short displays scroll the workspace instead of clipping or squeezing panes.
  const tracks=(values:number[])=>values.slice(1).map((value,index)=>`minmax(360px,${((value-values[index])*100).toFixed(4)}fr)`).join(' ')||'minmax(360px,1fr)';
  const index=(values:number[],value:number)=>values.findIndex(item=>Math.abs(item-round(value))<0.000001);
  const placements:Record<string,WorkspaceGridPlacement>={};

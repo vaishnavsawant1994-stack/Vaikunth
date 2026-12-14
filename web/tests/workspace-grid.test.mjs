@@ -37,3 +37,14 @@ test('each split ratio is adjustable and bounded without changing leaf identitie
   assert.equal(workspaceSplitNodes(updateWorkspaceSplitRatios(layout,{[first.id]:5}))[0].ratio,0.85);
   assert.deepEqual(Object.keys(workspaceGridForLayout(updated).placements),Object.keys(before.placements));
 });
+
+test('every arrangement preserves all pane identities from one through nine panels',()=>{
+  for(const arrangement of ['balanced','primary-stack','columns','rows']){
+    for(let count=1;count<=9;count++){
+      const layout=createChatWorkspaceLayout(panels(count),arrangement);
+      const grid=workspaceGridForLayout(layout);
+      assert.equal(Object.keys(grid.placements).length,count,`${arrangement} with ${count} panels`);
+      for(let i=0;i<count;i++)assert.ok(grid.placements[`panel-${i}`],`${arrangement} retains panel-${i}`);
+    }
+  }
+});
