@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import json
 import base64
 import io
@@ -38,18 +38,19 @@ def test_automatic_model_preference_requires_local_only_chat(api):
 
 def test_master_workflow_runs_bounded_local_delegations_and_persists_results(api,monkeypatch):
     from backend import master_chat
+    monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:8*1024**3)
     first=create(api,'Research',meta={'local_only':True})
     second=create(api,'Review',meta={'local_only':True})
     calls=[]
     async def ollama(method,path,**kwargs):
         calls.append((method,path,kwargs))
-        if path=='/api/tags':return {'models':[{'name':'qwen2.5:0.5b-instruct'}]}
+        if path=='/api/tags':return {'models':[{'name':'qwen2.5:0.5b-instruct','size':400_000_000}]}
         return {'message':{'content':f"Delegated result {len(calls)}"}}
     monkeypatch.setattr(main,'ollama_request',ollama)
     created=api.post('/api/chat-workspace/master-workflows',json={
         'objective':'Compare the two approaches using recent discussion.',
         'participant_chat_ids':[first['id'],second['id']],
-        'model':'qwen2.5:0.5b-instruct'})
+        'model':'qwen2.5:0.5b-instruct','subtasks':['Summarize the research findings.','Review the risks and gaps.']})
     assert created.status_code==201,created.text
     assert created.json()['status']=='ready'
     result=api.post(f"/api/chat-workspace/master-workflows/{created.json()['id']}/run")
@@ -57,11 +58,39 @@ def test_master_workflow_runs_bounded_local_delegations_and_persists_results(api
     assert result.json()['status']=='completed'
     assert len(result.json()['steps'])==2
     assert all(step['status']=='completed' and step['reply'].startswith('Delegated result') for step in result.json()['steps'])
+    assert [step['subtask'] for step in result.json()['steps']]==['Summarize the research findings.','Review the risks and gaps.']
+    assert all('ASSIGNED SUBTASK' in call[2]['json']['messages'][0]['content'] for call in calls[1:3])
+    assert 'Review the risks and gaps.' in calls[2][2]['json']['messages'][0]['content']
     assert [call[1] for call in calls]==['/api/tags','/api/chat','/api/chat','/api/chat']
     assert result.json()['consolidated'].startswith('Delegated result')
     assert all(call[2]['json']['stream'] is False for call in calls[1:])
     recovered=api.get('/api/chat-workspace/master-workflows/'+created.json()['id'])
     assert recovered.json()==result.json()
+
+def test_master_workflow_cancels_only_the_selected_running_step(api,monkeypatch):
+    from backend import master_chat
+    participant=create(api,'Cancellable research',meta={'local_only':True})
+    workflow=api.post('/api/chat-workspace/master-workflows',json={
+        'objective':'Review synthetic notes.', 'participant_chat_ids':[participant['id']],
+        'model':'qwen2.5:0.5b-instruct','subtasks':['Summarize the key evidence.']}).json()
+    started=asyncio.Event()
+    async def ollama(method,path,**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+    monkeypatch.setattr(main,'ollama_request',ollama)
+    async def exercise():
+        runner=asyncio.create_task(master_chat.execute_step(workflow['id'],0))
+        await asyncio.wait_for(started.wait(),2)
+        request=__import__('starlette.requests',fromlist=['Request']).Request({
+            'type':'http','asgi':{'version':'3.0','spec_version':'2.3'},'http_version':'1.1',
+            'method':'POST','scheme':'http','path':'/cancel','raw_path':b'/cancel',
+            'query_string':b'','headers':[],'client':('127.0.0.1',1),'server':('testserver',80)})
+        result=await master_chat.cancel_step(workflow['id'],0,request)
+        await asyncio.wait_for(runner,2)
+        return result
+    result=asyncio.run(exercise())
+    assert result['steps'][0]['status']=='cancelled'
+    assert api.get('/api/chat-workspace/master-workflows/'+workflow['id']).json()['steps'][0]['status']=='cancelled'
 
 def test_master_workflow_rejects_scoped_or_non_local_chats(api):
     local=create(api,'Local research',meta={'local_only':True})
@@ -69,24 +98,25 @@ def test_master_workflow_rejects_scoped_or_non_local_chats(api):
     for ids in ([local['id'],cloud['id']], [local['id'],local['id']]):
         response=api.post('/api/chat-workspace/master-workflows',json={
             'objective':'Compare the approaches.', 'participant_chat_ids':ids,
-            'model':'qwen2.5:0.5b-instruct'})
+            'model':'qwen2.5:0.5b-instruct','subtasks':['Research the facts.','Review the conclusions.']})
         assert response.status_code in (403,422)
     assert api.post('/api/chat-workspace/master-workflows',json={
         'objective':'x','participant_chat_ids':[local['id']]*4,
         'model':'qwen2.5:0.5b-instruct'}).status_code==422
 
 def test_master_workflow_rechecks_chat_privacy_before_delegating(api,monkeypatch):
+    monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:8*1024**3)
     participant=create(api,'Research',meta={'local_only':True})
     workflow=api.post('/api/chat-workspace/master-workflows',json={
         'objective':'Summarize the research.', 'participant_chat_ids':[participant['id']],
-        'model':'qwen2.5:0.5b-instruct'}).json()
+        'model':'qwen2.5:0.5b-instruct','subtasks':['Summarize key evidence.']}).json()
     updated={key:participant[key] for key in ('title','tags','messages','meta','revision')}
     updated['meta']['local_only']=False
     assert api.put(P+'/chats/'+participant['id'],json=updated).status_code==200
     calls=[]
     async def ollama(method,path,**kwargs):
         calls.append(path)
-        return {'models':[{'name':'qwen2.5:0.5b-instruct'}]} if path=='/api/tags' else {'message':{'content':'must not run'}}
+        return {'models':[{'name':'qwen2.5:0.5b-instruct','size':400_000_000}]} if path=='/api/tags' else {'message':{'content':'must not run'}}
     monkeypatch.setattr(main,'ollama_request',ollama)
     response=api.post(f"/api/chat-workspace/master-workflows/{workflow['id']}/run")
     assert response.status_code==403
@@ -96,12 +126,33 @@ def test_master_workflow_results_are_removed_when_a_participant_is_purged(api):
     participant=create(api,'Disposable research',meta={'local_only':True})
     workflow=api.post('/api/chat-workspace/master-workflows',json={
         'objective':'Review synthetic notes.', 'participant_chat_ids':[participant['id']],
-        'model':'qwen2.5:0.5b-instruct'}).json()
+        'model':'qwen2.5:0.5b-instruct','subtasks':['Identify the main point.']}).json()
     updated={key:participant[key] for key in ('title','tags','messages','meta','revision')}
     updated['meta']['deleted']=True
     assert api.put(P+'/chats/'+participant['id'],json=updated).status_code==200
     assert api.delete(P+'/chats/'+participant['id']+'?confirm=true').status_code==200
     assert api.get('/api/chat-workspace/master-workflows/'+workflow['id']).status_code==404
+
+def test_master_workflow_generates_reviewable_bounded_plan_without_persisting_it(api,monkeypatch):
+    monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:8*1024**3)
+    participant=create(api,'Planning source',meta={'local_only':True})
+    calls=[]
+    async def ollama(method,path,**kwargs):
+        calls.append((path,kwargs))
+        if path=='/api/tags':return {'models':[{'name':'qwen2.5:0.5b-instruct','size':400_000_000}]}
+        return {'message':{'content':json.dumps({'tasks':[{'chat_id':participant['id'],'subtask':'Extract the main evidence and uncertainty.'}]})}}
+    monkeypatch.setattr(main,'ollama_request',ollama)
+    response=api.post('/api/chat-workspace/master-workflows/plan',json={
+        'objective':'Prepare a concise evidence review.', 'participant_chat_ids':[participant['id']],
+        'model':'qwen2.5:0.5b-instruct'})
+    assert response.status_code==200,response.text
+    assert response.json()['requires_review'] is True and response.json()['executed'] is False
+    assert response.json()['tasks']==[{'chat_id':participant['id'],'subtask':'Extract the main evidence and uncertainty.'}]
+    assert calls[1][1]['json']['format']=='json'
+    from backend import master_chat
+    with chat_workspace.store() as c:
+        master_chat.ensure_tables(c)
+        assert c.execute('SELECT COUNT(*) FROM master_workflows').fetchone()[0]==0
 
 def test_import_preview_validates_without_writing_and_warns_on_foreign_links(api):
     payload={'version':1,'title':'Preview only','tags':'synthetic','messages':[{'id':'source-1','role':'user','content':'A sample import.'}],'meta':{'folder':'foreign-folder','linked_files':['foreign-file']}}
@@ -338,7 +389,7 @@ def test_encrypted_archive_import_normalizes_case_variant_attachment_links(api):
     assert api.get('/api/setup/files/'+next(item for item in api.get('/api/setup/files').json()['files'] if item['record_id']==restored['meta']['linked_files'][0])['id']+'/content').content==b'case variant UUID attachment payload'
 
 def test_empty_folder_tree_can_be_exported_and_restored(api):
-    empty=folder(api,'वाइकुंठ export root');child=folder(api,'資料 export folder',empty['id'])
+    empty=folder(api,'à¤µà¤¾à¤‡à¤•à¥à¤‚à¤  export root');child=folder(api,'è³‡æ–™ export folder',empty['id'])
     plain=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'json'})
     assert plain.status_code==200,plain.text
     bundle=plain.json()
@@ -346,8 +397,8 @@ def test_empty_folder_tree_can_be_exported_and_restored(api):
     text_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'txt'})
     markdown_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'md'})
     pdf_export=api.post(P+'/export/scope',json={'scope':'folder','scope_id':empty['id'],'format':'pdf'})
-    assert text_export.status_code==200 and 'वाइकुंठ export root / 資料 export folder'.encode() in text_export.content
-    assert markdown_export.status_code==200 and 'वाइकुंठ export root / 資料 export folder'.encode() in markdown_export.content
+    assert text_export.status_code==200 and 'à¤µà¤¾à¤‡à¤•à¥à¤‚à¤  export root / è³‡æ–™ export folder'.encode() in text_export.content
+    assert markdown_export.status_code==200 and 'à¤µà¤¾à¤‡à¤•à¥à¤‚à¤  export root / è³‡æ–™ export folder'.encode() in markdown_export.content
     assert pdf_export.status_code==200 and pdf_export.content.startswith(b'%PDF')
     preview=api.post(P+'/import/folder-tree/preview',json=bundle)
     assert preview.status_code==200 and preview.json()['chat_count']==0 and preview.json()['folder_count']==2
