@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,findWorkspaceSnapshot,parseWorkspaceSnapshotStore,readWorkspaceSnapshots,validateWorkspaceSnapshotStore,writeWorkspaceSnapshots} from '../src/workspace-snapshots.ts';
+import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,findWorkspaceSnapshot,parseWorkspaceSnapshotStore,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,validateWorkspaceSnapshotStore,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from '../src/workspace-snapshots.ts';
 
 const tabs=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
 const sample=(overrides={})=>({id:'snapshot-one',name:'Research setup',createdAt:'2026-12-14T00:00:00.000Z',workspaceId:'workspace-research',activeTabId:tabs[0],layout:{version:1,workspaceId:'workspace-research',root:{type:'group',id:'root',activePanelId:'primary-tab',panels:[{id:'primary-tab',kind:'chat',conversationId:'conversation-one'}]}},tabIds:[...tabs],tabs:[{id:tabs[0],conversationId:'conversation-one',recoveryId:'recovery-one',folderId:'',preferredModel:'qwen2.5:0.5b-instruct',useContext:true,detailTab:'Chat',scrollTop:18,pinned:false,groupId:'group-one'},{id:tabs[1],conversationId:null,recoveryId:'recovery-two',folderId:'',preferredModel:'',useContext:false,detailTab:'Chat',scrollTop:0,pinned:false,groupId:''}],tabGroups:[{id:'group-one',name:'Research',color:'cyan',collapsed:false,tabIds:[tabs[0]]}],...overrides});
@@ -34,6 +34,22 @@ test('snapshot storage round-trips and deletion does not affect the workspace re
   assert.equal(readWorkspaceSnapshots(storage).length,1);assert.equal(parseWorkspaceSnapshotStore(values.values().next().value).snapshots[0].workspaceId,'workspace-research');
   assert.equal(findWorkspaceSnapshot(added,created.id).id,created.id);assert.deepEqual(deleteWorkspaceSnapshot(added,created.id),[]);
   assert.throws(()=>addWorkspaceSnapshot(Array.from({length:20},(_,i)=>sample({id:'snapshot-'+i})),sample()),/limit/);
+});
+
+test('automatic snapshots replace their own entry without evicting manual snapshots',()=>{
+  const manual=sample({id:'manual-one'}),automatic=sample({id:'automatic-workspace-research',name:'Automatic · Research'});
+  const first=upsertWorkspaceSnapshot([manual],automatic);
+  const refreshed=upsertWorkspaceSnapshot(first,{...automatic,createdAt:'2026-12-14T01:00:00.000Z'});
+  assert.equal(refreshed.length,2);assert.equal(refreshed[0].id,manual.id);assert.equal(refreshed[1].createdAt,'2026-12-14T01:00:00.000Z');
+  assert.throws(()=>upsertWorkspaceSnapshot(Array.from({length:20},(_,i)=>sample({id:'manual-'+i})),automatic),/limit/);
+});
+
+test('automatic snapshot preference is opt-in and unavailable storage remains disabled',()=>{
+  const values=new Map(),storage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
+  assert.equal(readAutomaticWorkspaceSnapshots(storage),false);assert.equal(writeAutomaticWorkspaceSnapshots(storage,true),true);assert.equal(readAutomaticWorkspaceSnapshots(storage),true);
+  assert.equal(writeAutomaticWorkspaceSnapshots(storage,false),true);assert.equal(readAutomaticWorkspaceSnapshots(storage),false);
+  assert.equal(readAutomaticWorkspaceSnapshots({getItem(){throw Error('blocked');}}),false);
+  assert.equal(writeAutomaticWorkspaceSnapshots({setItem(){throw Error('blocked');},removeItem(){}},true),false);
 });
 
 test('snapshot storage denial remains non-fatal',()=>{

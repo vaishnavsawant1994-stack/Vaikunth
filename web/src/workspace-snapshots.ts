@@ -7,6 +7,7 @@ export const WORKSPACE_SNAPSHOT_VERSION=2 as const;
 export const MAX_WORKSPACE_SNAPSHOTS=20;
 const STORAGE_KEY='vaikunth.workspace-snapshots.v2';
 const LEGACY_STORAGE_KEY='vaikunth.workspace-snapshots.v1';
+const AUTO_SNAPSHOT_PREFERENCE_KEY='vaikunth.workspace-snapshots.auto.v1';
 const stableId=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const validDetailTabs:readonly DetailTab[]=['Chat','Files','Tasks','Memory','Notes','Summary','Activity'];
 export type WorkspaceSnapshotTabRef={id:string;conversationId:string|null;recoveryId:string;folderId:string;preferredModel:string;useContext:boolean;detailTab:DetailTab;scrollTop:number;pinned:boolean;groupId:string};
@@ -80,6 +81,19 @@ export function addWorkspaceSnapshot(snapshots:readonly WorkspaceSnapshot[],snap
  if(current.length>=MAX_WORKSPACE_SNAPSHOTS)throw new WorkspaceSnapshotError('The workspace snapshot limit has been reached.');
  return validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots:[...current,snapshot]}).snapshots;
 }
+export function upsertWorkspaceSnapshot(snapshots:readonly WorkspaceSnapshot[],snapshot:WorkspaceSnapshot):WorkspaceSnapshot[]{
+ const current=validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots}).snapshots;
+ const index=current.findIndex(item=>item.id===snapshot.id);
+ if(index<0)return addWorkspaceSnapshot(current,snapshot);
+ const next=[...current];next[index]=snapshot;
+ return validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots:next}).snapshots;
+}
+export function readAutomaticWorkspaceSnapshots(storage:Pick<Storage,'getItem'>):boolean{
+ try{return storage.getItem(AUTO_SNAPSHOT_PREFERENCE_KEY)==='enabled';}catch{return false;}
+}
+export function writeAutomaticWorkspaceSnapshots(storage:Pick<Storage,'setItem'|'removeItem'>,enabled:boolean):boolean{
+ try{if(enabled)storage.setItem(AUTO_SNAPSHOT_PREFERENCE_KEY,'enabled');else storage.removeItem(AUTO_SNAPSHOT_PREFERENCE_KEY);return true;}catch{return false;}
+}
 export function deleteWorkspaceSnapshot(snapshots:readonly WorkspaceSnapshot[],id:string):WorkspaceSnapshot[]{
  const current=validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots}).snapshots;
  return current.filter(snapshot=>snapshot.id!==id);
@@ -88,3 +102,4 @@ export function findWorkspaceSnapshot(snapshots:readonly WorkspaceSnapshot[],id:
  return validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots}).snapshots.find(snapshot=>snapshot.id===id);
 }
 export const workspaceSnapshotStorageKey=STORAGE_KEY;
+export const automaticWorkspaceSnapshotPreferenceKey=AUTO_SNAPSHOT_PREFERENCE_KEY;
