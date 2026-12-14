@@ -10,7 +10,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, Manager, RunEvent, State, WindowEvent,
+    Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
@@ -139,6 +139,104 @@ fn desktop_status(runtime: State<'_, Runtime>) -> Result<bool, String> {
         .header("X-Vaikunth-Token", &runtime.token)
         .send();
     Ok(response.map(|r| r.status().is_success()).unwrap_or(false))
+}
+
+fn detached_chat_record_allowed(record: &serde_json::Value) -> bool {
+    let Some(meta) = record.get("meta") else {
+        return false;
+    };
+    !meta
+        .get("archived")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+        && !meta
+            .get("deleted")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        && meta.get("temporary").and_then(serde_json::Value::as_bool) != Some(true)
+        && meta
+            .get("folder")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .is_empty()
+        && record
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|id| uuid::Uuid::parse_str(id).ok())
+            .is_some()
+}
+
+#[tauri::command]
+fn desktop_open_chat_window(
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+    chat_id: String,
+) -> Result<(), String> {
+    let id = uuid::Uuid::parse_str(&chat_id)
+        .map_err(|_| "A saved conversation ID is required.".to_string())?
+        .to_string();
+    let (base_url, token) = {
+        let state = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
+        (state.base_url.clone(), state.token.clone())
+    };
+    let client = Client::builder()
+        .timeout(Duration::from_secs(3))
+        .no_proxy()
+        .build()
+        .map_err(|_| "HTTP client unavailable")?;
+    let response = client
+        .get(format!(
+            "{base_url}/api/chat-workspace/chats/{id}?include_messages=false"
+        ))
+        .header("X-Vaikunth-Token", &token)
+        .send()
+        .map_err(|_| "Saved conversation could not be checked.".to_string())?;
+    if !response.status().is_success() {
+        return Err("Only an existing saved conversation can open in a detached window.".into());
+    }
+    let record: serde_json::Value = response
+        .json()
+        .map_err(|_| "Saved conversation metadata is invalid.".to_string())?;
+    if !detached_chat_record_allowed(&record) {
+        return Err("Temporary, archived, deleted, or folder-scoped conversations cannot open in a detached window.".into());
+    }
+    let label = format!("detached-chat-{id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    if app
+        .webview_windows()
+        .keys()
+        .filter(|existing| existing.starts_with("detached-chat-"))
+        .count()
+        >= 8
+    {
+        return Err(
+            "Close a detached Chat window before opening another; at most eight are supported."
+                .into(),
+        );
+    }
+    let title = record
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("Chat")
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(80)
+        .collect::<String>();
+    let url = WebviewUrl::App(format!("index.html?detachedChat={id}").into());
+    WebviewWindowBuilder::new(&app, &label, url)
+        .title(format!("Vaikunth — {title}"))
+        .inner_size(900.0, 720.0)
+        .min_inner_size(640.0, 520.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map(|_| ())
+        .map_err(|_| "Windows could not create the detached Chat window.".to_string())
 }
 
 #[tauri::command]
@@ -467,7 +565,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             desktop_runtime_config,
             desktop_status,
-            desktop_notify
+            desktop_notify,
+            desktop_open_chat_window
         ])
         .setup(move |app| {
             let runtime = start_backend(app.handle()).map_err(std::io::Error::other)?;
@@ -564,6 +663,26 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detached_windows_allow_only_existing_eligible_unscoped_saved_chats() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let ordinary = serde_json::json!({"id":id,"title":"QA chat","meta":{"archived":false,"deleted":false,"folder":""}});
+        assert!(detached_chat_record_allowed(&ordinary));
+        for meta in [
+            serde_json::json!({"archived":true,"folder":""}),
+            serde_json::json!({"deleted":true,"folder":""}),
+            serde_json::json!({"temporary":true,"folder":""}),
+            serde_json::json!({"folder":"private-folder"}),
+        ] {
+            assert!(!detached_chat_record_allowed(
+                &serde_json::json!({"id":id,"meta":meta})
+            ));
+        }
+        assert!(!detached_chat_record_allowed(
+            &serde_json::json!({"id":"not-a-uuid","meta":{}})
+        ));
+    }
 
     #[test]
     fn tokens_are_randomized_per_runtime() {

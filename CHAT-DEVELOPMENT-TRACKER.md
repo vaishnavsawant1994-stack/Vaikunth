@@ -1789,3 +1789,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Browser corner resizing of a synthetic floating chat at 1280×720 changed both width and height. The initial attempt found a grid CSS `width:auto!important` override; floating windows are now excluded from that rule. The pane retained its chat and stayed on-screen. Console: 0 errors, 0 warnings. Fixtures and isolated services were cleaned up.
 - `web/npm test`: **148/148**; TypeScript/Vite passed (**531.92 KB JS / 157.51 KB gzip**, existing chunk warning). This fix is newer than `bc90ddb` and needs CI. Native Windows resize remains unverified; WM-05 and VUWE remain partial (0/93 accepted), v0.8 unqualified.
+
+# 2026-12-14 VUWE WM-06 detached native Chat foundation
+
+- Added a Tauri command and restricted capability for opening an eligible saved, unscoped conversation in a separate WebView while reusing the existing authenticated loopback backend and canonical chat ID. Temporary, archived, deleted and folder-scoped records are rejected; duplicate window requests focus the same-ID window; at most eight detached windows may be open. Unsaved pane content is explicitly kept in its original pane until the user confirms and the window opens.
+- scripts/test-all.ps1: **407 backend / 148 frontend**; TypeScript and Vite passed (**533.01 KB JS / 157.95 KB gzip**, existing chunk-size warning). scripts/test-desktop.ps1: Rust **11/11**, Cargo check, runtime/security **3/3**. Browser/native detached-window UI was not accepted, so WM-06 remains partial. Latest CI is green for prior commit abe3e1b (run 49198532998); this uncommitted source has no CI result.
+- The @oai/sky computer-use runtime is unavailable in this environment; do not infer real native-window launch from compile/tests. Close/reopen, lifecycle synchronization, detached geometry, docking, multi-monitor and packaged acceptance remain. VUWE remains 0/93 accepted and CHAT-P/v0.8 remain unqualified.

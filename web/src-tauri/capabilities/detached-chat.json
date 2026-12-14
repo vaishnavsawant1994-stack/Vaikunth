@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "detached-chat",
+  "description": "Minimal core permissions for isolated saved-chat native windows.",
+  "windows": ["detached-chat-*"],
+  "permissions": ["core:default"]
+}

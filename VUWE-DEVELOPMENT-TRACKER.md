@@ -1,5 +1,13 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 Current execution checkpoint - WM-05/WM-06
+
+- WM-05 is partially implemented in the actual Chat workspace: secondary panes can float, move by pointer or keyboard, resize, minimize, maximize, raise, dock back, and restore eligible geometry after browser reload/process restart. Browser acceptance and abe3e1b Windows CI run 49198532998 passed. This remains an in-page browser overlay; multiple floating panes and native floating-window acceptance are open.
+- WM-06 is partially implemented, not accepted: a Tauri command validates a saved, non-temporary, unscoped conversation against the authenticated existing loopback backend, focuses an existing window for the same chat ID, caps detached windows at eight, and opens a second WebView using the same packaged frontend/backend. A restricted detached-chat-* capability is added. Frontend/backend regression and Rust tests compile this path, but a real detached Tauri window has not been launched or interacted with; close/reopen, event synchronization, geometry, docking, cross-monitor and packaged acceptance remain open.
+- Latest source verification: scripts/test-all.ps1 passed 407 backend / 148 frontend tests, TypeScript and Vite (533.01 KB JS / 157.95 KB gzip; existing chunk-size warning). scripts/test-desktop.ps1 passed Rust 11/11, Cargo check and desktop runtime/security 3/3. git diff --check passed. These are source/build checks and do not constitute native-window UI acceptance.
+- CI is green through abe3e1b (49198532998). The detached-window source and capability changes are currently uncommitted and have no CI result yet. Native UI automation is unavailable in this execution: the previously documented @oai/sky package/RPC is not installed/trusted, and the documented computer-use skill disallows switching to PowerShell UI Automation in the same active computer-use task. Do not claim native detached-window acceptance.
+- VUWE remains 0/93 accepted; WM-05 and WM-06 are partial, WM-07 through WM-20 remain pending, and the combined Advanced Chat/VUWE release remains unqualified at v0.7.0.
+
 # 2026-12-14 WM-04 saved arrangement presets slice
 
 - Added up to 20 device-local named layout presets. A saved preset contains only its name, arrangement kind and bounded divider ratios; it stores no conversation text, titles or IDs. Users can save, apply, rename and delete presets. Invalid records and unavailable browser storage fail closed to an empty preset list.
@@ -94,8 +102,8 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-02 | Flexible split engine | Partial implementation | Recursive live Chat geometry and bounded accessible ratio controls implemented; drag-to-split, keyboard resizing, arbitrary live panel movement, native acceptance and comprehensive layout interactions remain |
 | WM-03 | Multi-chat grids | Partial implementation | Model tests cover 1–9 panels in four arrangements and live tracks enforce 360px minimum dimensions; browser accepted 3 panes only; named presets, live 4–9 pane, resource and native acceptance remain |
 | WM-04 | Custom layouts and Focus Mode | Partial | Desktop/compact Focus Mode and restore; saved arrangement/ratio preset create/apply/rename/delete implemented. Keyboard Focus Mode shortcut, explicit maximize/reset and workspace-wide restart integration remain |
-| WM-05 | Internal floating windows | Pending | Functional draggable/resizable windows, stacking, dock/snap and persistence |
-| WM-06 | Native detached windows | Pending | Secure Tauri window lifecycle, backend auth, routing, close/reopen and acceptance |
+| WM-05 | Internal floating windows | Partial implementation | Browser floating pane supports move/keyboard move, resize, minimize/maximize, stacking, dock and opt-in geometry restore; native floating windows, simultaneous-pane behavior and expanded interaction acceptance remain |
+| WM-06 | Native detached windows | Partial implementation | Saved unscoped chat eligibility, authenticated backend check, same-ID window reuse, eight-window limit, restricted capability and shared runtime routing implemented; actual Tauri window interaction, lifecycle synchronization, close/reopen, geometry, docking, monitor and packaged acceptance remain |
 | WM-07 | Universal docking | Pending | Drag/drop targets, docking, undocking, keyboard alternatives and failure recovery |
 | WM-08 | Mini Vaikunth | Pending | Native compact assistant lifecycle and privacy-safe interaction |
 | WM-09 | Multiple monitors | Pending | Monitor-aware geometry, unplug/reconnect and display acceptance |
