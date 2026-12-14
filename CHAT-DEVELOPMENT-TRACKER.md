@@ -1,3 +1,9 @@
+# 2026-12-14 VUWE WM-01 guarded tab closure
+
+- Added Close unpinned, which preserves pinned tabs, returns closed tabs to the eligible reopen stack, selects a surviving conversation, and confirms before dropping unsaved content or cancelling queued/running requests. Closing a single pinned tab now requires explicit confirmation.
+- Browser acceptance verified pinned-close warning/dismissal, unsaved-draft warning/dismissal, and accepted Close unpinned preserving the pinned synthetic chat. The draft remained when dismissal was chosen; accepting closed the unpinned draft tab. Synthetic conversation was permanently purged and browser/services stopped. `scripts/test-all.ps1`: **407 backend**, **137 frontend**, pip consistency, TypeScript and Vite passed (**513.16 KB JS / 151.37 KB gzip**, existing chunk-size warning). Native acceptance is not claimed.
+- This is a WM-01 slice only; it does not change CHAT-C through CHAT-P phase qualification. See `VUWE-DEVELOPMENT-TRACKER.md`; v0.8 remains unqualified.
+
 # 2026-12-14 VUWE WM-01 conversation tab groups
 
 - Added tab group metadata and controls for creating/renaming groups, assigning tabs, color selection, ordering, collapse/expand and closing a group. Group layout is included in opt-in eligible-tab restoration; protected-folder member tabs are excluded from persisted group metadata.

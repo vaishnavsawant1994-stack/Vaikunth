@@ -40,6 +40,11 @@ export function closeOtherWorkspaceTabs<T extends PinnedWorkspaceTab>(tabs: read
   return { kept, closed: tabs.filter(tab => !kept.includes(tab)) };
 }
 
+export function closeUnpinnedWorkspaceTabs<T extends PinnedWorkspaceTab>(tabs: readonly T[]): { kept: T[]; closed: T[] } {
+  const kept = tabs.filter(tab => tab.pinned);
+  return { kept, closed: tabs.filter(tab => !tab.pinned) };
+}
+
 export function orderWorkspaceTabs<T extends PinnedWorkspaceTab & { groupId?: string }>(tabs: readonly T[], groups: readonly WorkspaceTabGroup[]): T[] {
   const groupOrder = new Map(groups.map((group,index)=>[group.id,index]));
   return tabs.map((tab,index)=>({tab,index})).sort((left,right)=>Number(right.tab.pinned)-Number(left.tab.pinned)

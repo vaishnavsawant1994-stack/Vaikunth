@@ -1,5 +1,12 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-01 guarded tab closure
+
+- Added a Close unpinned action that preserves pinned tabs, asks before dropping unsaved content or cancelling active/queued requests, retains eligible recently closed tabs, and selects a surviving tab. Closing an individual pinned tab now explicitly confirms; unsaved content and live/queued request warnings are included in the same confirmation.
+- Headed browser acceptance with a synthetic locally saved conversation verified that closing a pinned tab presents a warning and dismissing it leaves the tab open. A second unsaved draft tab prompted on Close unpinned; dismissing preserved the draft and pinned conversation, while accepting closed the unpinned tab and selected the pinned chat. The synthetic conversation was permanently purged through the normal API workflow, and QA services/browser were closed.
+- `scripts/test-all.ps1` passed **407 backend tests**, **137 frontend tests**, pip consistency, TypeScript and Vite. Bundle: **513.16 KB JS / 151.37 KB gzip**; the existing >500 KB warning remains. Native acceptance is not verified.
+- WM-01 remains partial; other open requirements include per-tab context menus, duplicate-view behavior, broader tab lifecycle coverage and native acceptance. **VUWE remains 0/93 accepted; v0.8 remains unqualified.**
+
 # 2026-12-14 WM-01 conversation tab groups
 
 - Added bounded group metadata (name, color and collapsed state), saved-tab assignment/unassignment, group ordering, collapse/expand and close-group controls. Group association is persisted with the existing opt-in tab restoration record. Protected-folder member tabs are excluded from the persisted group metadata to avoid leaking private group names or routing.

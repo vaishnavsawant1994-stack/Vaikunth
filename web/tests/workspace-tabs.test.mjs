@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeWorkspaceTabGroup,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
+import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
@@ -31,6 +31,14 @@ test('Close others keeps pinned tabs while closing unpinned tabs',()=>{
   const result=closeOtherWorkspaceTabs(grouped,'active');
   assert.deepEqual(result.kept.map(tab=>tab.id),['pin','active']);
   assert.deepEqual(result.closed.map(tab=>tab.id),['other']);
+});
+
+test('Close unpinned preserves every pinned tab and returns unpinned tabs for guarded closure',()=>{
+  const result=closeUnpinnedWorkspaceTabs([
+    {id:'pin-a',pinned:true},{id:'regular',pinned:false},{id:'pin-b',pinned:true},{id:'temporary',pinned:false,temporary:true},
+  ]);
+  assert.deepEqual(result.kept.map(tab=>tab.id),['pin-a','pin-b']);
+  assert.deepEqual(result.closed.map(tab=>tab.id),['regular','temporary']);
 });
 
 test('group metadata parsing bounds values and rejects duplicate or malformed groups',()=>{
