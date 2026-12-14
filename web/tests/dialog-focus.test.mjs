@@ -26,3 +26,11 @@ test('private attachment previews trap focus while media is open',()=>{
   assert.match(files,/useDialogFocusTrap<HTMLDivElement>\(Boolean\(preview\),\(\)=>setPreview\(null\)\)/);
   assert.match(files,/<div ref=\{previewDialog\} tabIndex=\{-1\} role="dialog" aria-modal="true"/);
 });
+
+test('dialog focus order includes native media and iframe preview controls',()=>{
+  assert.match(hook,/audio\[controls\],video\[controls\],iframe:not\(\[tabindex="-1"\]\)/);
+  const files=source('../src/private-chat-files.tsx');
+  assert.match(files,/<audio controls src=\{preview\.url\}/);
+  assert.match(files,/<video controls src=\{preview\.url\}/);
+  assert.match(files,/<iframe title=\{.*?\} src=\{preview\.url\} sandbox=""/);
+});
