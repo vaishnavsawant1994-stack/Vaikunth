@@ -1,5 +1,13 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-01 pinned conversation tabs
+
+- Added saved-conversation tab pinning with an explicit Pin/Unpin control. Pinned tabs are grouped before unpinned tabs, drag reorder is constrained within the same group, Temporary Chat cannot be pinned, and “Close others” keeps pinned tabs. The pin bit is included in the existing opt-in tab restoration record and rehydrates on restart.
+- Browser acceptance used an isolated QA profile and three synthetic conversations: pin moved the selected tab to the pinned group; Close others retained it and removed the unpinned tab; after enabling eligible-tab restoration and reloading, Vaikunth restored the saved conversation with its tab still pinned. The three synthetic chats were removed through the normal trash-and-confirmed-purge flow and both QA services were stopped.
+- Frontend regression: `web/npm test` passed **133/133**. TypeScript and Vite passed; bundle **507.42 KB JS / 149.40 KB gzip**, with the existing >500 KB warning. Native Windows tab interaction and restoration remain unverified.
+- The preceding multi-pane commit `344b9175fcbe3298b340a635440abb4a062c18e7` was independently verified by Windows CI run **414**, which completed successfully. CI for this pinning change will be reported only after its own run completes.
+- This closes only the pinning behavior slice. Tab groups, context menus, pinned-tab close protection, duplicate-view behavior and native acceptance remain open. **WM-01 remains partial; VUWE remains 0/93 accepted; v0.8 remains unqualified.**
+
 # 2026-12-14 WM-02/WM-03 live Chat multi-pane integration
 
 - Added a visible Chat pane-count control backed by saved conversations already open in tabs, bounded to 1 through 9 total panes. Multi-pane views use responsive grid placement; each secondary pane reuses the existing split Chat component with its own conversation ID, model/context controls, paginated history, composer and request state. Multi-pane restoration is opt-in and compatible with the previous single-split record. Reducing pane count warns when removed panes have unsaved content. Narrow screens can focus one selected pane and keep its composer reachable.
