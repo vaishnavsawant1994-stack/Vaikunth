@@ -34,9 +34,9 @@ export function controlCentreRequestRows(
     rows.push({
       requestId: request.requestId,
       tabId: request.tabId,
-      // Unsaved tab titles can be derived from the first user message. Never let
-      // that derived title leak prompt text into this cross-workspace overview.
-      title: tab.chat ? tab.title || 'Untitled conversation' : 'Unsaved Chat',
+      // Titles are user-controlled and can quote a prompt or summary. Keep this
+      // cross-workspace overview content-free and identify saved chats by ID.
+      title: tab.chat ? `Saved Chat ${tab.chat.id.slice(0, 8)}` : 'Unsaved Chat',
       conversationId: tab.chat?.id || null,
       model: request.model || tab.meta.preferred_model || 'Default model (runtime selection pending)',
       state,
