@@ -1,5 +1,13 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-02 recursive live Chat-grid slice
+
+- Integrated `web/src/workspace-grid.ts` into the live Chat pane renderer. The active primary Chat and secondary Chat panes now map to validated recursive layout nodes with balanced, primary-stack, columns and rows arrangements. Split ratios are exposed as bounded accessible range controls, and stable component identity is retained while arrangements change.
+- Short-height stacked layouts now keep a 360px minimum per pane and scroll the workspace so message viewports and composers are reachable. Multi-pane primary views suppress the secondary detail-section strip to preserve history space; those sections remain available in the normal single-pane Chat view.
+- Browser acceptance with three synthetic saved conversations showed three distinct histories and composers in balanced and columns arrangements. The rows arrangement was verified at a 1036x731 browser viewport; the workspace scrolls vertically, and the first pane's message count/history plus composer are visible. No inference or owner data was used. Native Windows acceptance and live inference per pane remain unverified.
+- `scripts/test-all.ps1` passed **407 backend tests**, **141 frontend tests**, pip consistency, TypeScript and Vite. Bundle **523.53 KB JS / 154.81 KB gzip**; the existing >500 KB warning remains. `git diff --check` passed.
+- WM-02 remains partial: pointer/keyboard divider manipulation, arbitrary panel move/nesting controls, identity-aware panel selection, native acceptance and broader layouts are outstanding. WM-03 remains partial: browser evidence currently covers three panes only; 4–9 presets, resource profiling and native acceptance remain. VUWE remains **0/93 accepted**; v0.8 remains unqualified.
+
 # 2026-12-14 WM-01 duplicate conversation views
 
 - Added an explicit Duplicate view tab action for saved conversations. The new tab gets its own tab/recovery ID, blank composer and independent local view state while retaining the same canonical conversation ID and saved messages. It resets append/create idempotency keys, never creates another conversation record, and refuses duplication during a queued/running request or unsaved message edits. Temporary or unsaved conversations cannot be duplicated.
@@ -56,14 +64,14 @@ This tracker follows the 20 work packages and 93 acceptance items in the approve
 
 VUWE acceptance: **0/93 accepted**. This is not a claim that no related functionality exists. Vaikunth already has conversation tabs, a bounded two-chat split pane, independent split drafts/preferences, a request queue, virtualized history, durable recovery, indexed search, local context controls, existing modules, and native Tauri support. Those implementations remain the starting point and must be preserved. They do not yet satisfy the broader VUWE requirements for a reusable multi-panel engine, tab groups, up to nine-pane layouts, floating/detached windows, docking, virtual workspaces, and integrated orchestration.
 
-The reusable recursive layout model in `web/src/workspace-layout.ts` remains separate from the live renderer. A first live integration extends the existing canonical Chat workspace: the pane-count selector can show one primary conversation plus up to eight saved split conversations, split panes are keyed by canonical conversation ID, multi-pane IDs restore through the existing opt-in layout record, and narrow layouts can focus one selected pane. Temporary Chat is not included in persistent layout state. This uses responsive grid arrangements; it does not yet integrate the recursive model, arbitrary panel registry or docking. UI acceptance is limited to the exact browser scenarios recorded above.
+The recursive layout model is now wired into the live Chat renderer through `web/src/workspace-grid.ts`: primary and secondary panes receive geometry from validated split nodes, with balanced, primary-stack, column and row arrangements plus bounded ratio controls. The implementation still extends the existing Chat workspace and reuses canonical conversation IDs; it does not yet provide a general panel registry, arbitrary drag-to-split, window docking or non-Chat panel integration. Temporary Chat remains excluded from persistent layout state. UI acceptance is limited to the exact browser scenarios recorded above.
 
 ## Work package checklist
 
 | Package | Scope | Status | Remaining acceptance |
 | --- | --- | --- | --- |
 | WM-01 | Advanced tabs and tab groups | Partial foundation | Duplicate-view semantics, broader tab/session edge cases, native tab/group acceptance and remaining interaction-state indicators |
-| WM-02 | Flexible split engine | Partial implementation | Recursive model not integrated; arbitrary nested live panels, per-divider resizing, keyboard resizing and native acceptance remain |
+| WM-02 | Flexible split engine | Partial implementation | Recursive live Chat geometry and bounded accessible ratio controls implemented; drag-to-split, keyboard resizing, arbitrary live panel movement, native acceptance and comprehensive layout interactions remain |
 | WM-03 | Multi-chat grids | Partial implementation | Browser showed 3 panes; 4 through 9 layouts, full presets, resource-aware behavior and native acceptance remain |
 | WM-04 | Custom layouts and Focus Mode | Pending | Layout selector, restore/maximize behavior and focus mode |
 | WM-05 | Internal floating windows | Pending | Functional draggable/resizable windows, stacking, dock/snap and persistence |
