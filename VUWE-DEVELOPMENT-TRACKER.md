@@ -1,3 +1,8 @@
+# 2026-12-14 WM-19 protected preview keyboard containment
+
+- Protected attachment media previews now use the shared modal focus trap: focus enters at Close preview, Tab remains inside the dialog, Escape closes it, and focus returns to the Preview trigger. Added a frontend regression for the component wiring. This is implemented but not yet accepted through live browser/native interaction; screen-reader and packaged tests remain open. WM-19 remains Partial and VUWE remains 0/93 fully accepted.
+- Verification on current source: frontend tests **191/191**, TypeScript/Vite passed (**620.41 KB JS / 181.46 KB gzip**, existing chunk warning); desktop checks passed Rust **14/14**, Cargo check, and runtime/security **3/3**. Backend **419/419** passed before the frontend assertion was corrected; backend source was unchanged. Final full regression rerun remains pending.
+
 # 2026-12-14 WM-18 cross-window chat clearing and WM-19 multi-pane controls
 
 - WM-18 now invalidates protected Chat content across same-origin browser windows, not only private attachment previews. A generic `BroadcastChannel`/storage event carries no identifiers; each receiver revalidates folder access. When a protected folder is locked or access cannot be verified, the receiver cancels tab inference, removes protected views from active/inactive workspace state and recently closed tabs, clears plaintext legacy/split recovery identifiers, removes protected split/floating views, and replaces an active private view without saving it. Temporary Chat is excluded.

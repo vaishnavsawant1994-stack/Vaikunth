@@ -1,3 +1,7 @@
+# 2026-12-14 CHAT-J protected preview accessibility follow-up
+
+- Protected attachment previews now wire into the shared dialog focus trap, including initial focus, keyboard containment, Escape close, and focus return. Frontend tests pass **191/191** and TypeScript/Vite passes (**620.41 KB JS / 181.46 KB gzip**, existing chunk warning); desktop checks pass Rust **14/14**, Cargo check, and runtime/security **3/3**. This UI wiring has not yet had live browser/native interaction. CHAT-J remains Partial; packaged protected/generated-file flows, protected media playback, full supported-format and archive-boundary acceptance remain open. CHAT-P/v0.8 remain unqualified.
+
 # 2026-12-14 CHAT-I split-pane citation navigation
 
 - Split Chat now retains bounded context citations from its request and displays navigable links only for well-formed related-conversation stable message references. Selecting a receipt opens/focuses the canonical source Chat through the existing workspace navigation and exact-message jump path.

@@ -20,3 +20,9 @@ test('both primary and split source pickers use the shared focus trap',()=>{
     assert.match(app,/ref=\{sourceDialog\} tabIndex=\{-1\} className="workspace-source-dialog"/);
   }
 });
+
+test('private attachment previews trap focus while media is open',()=>{
+  const files=source('../src/private-chat-files.tsx');
+  assert.match(files,/useDialogFocusTrap<HTMLDivElement>\(Boolean\(preview\),\(\)=>setPreview\(null\)\)/);
+  assert.match(files,/<div ref=\{previewDialog\} tabIndex=\{-1\} role="dialog" aria-modal="true"/);
+});

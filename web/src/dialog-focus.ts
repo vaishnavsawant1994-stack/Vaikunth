@@ -3,8 +3,8 @@ import {useEffect,useRef} from 'react';
 const FOCUSABLE_DIALOG_CONTENT='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** Keep keyboard focus inside the active modal and return it to the opener on close. */
-export function useDialogFocusTrap(open:boolean,onClose:()=>void){
- const dialog=useRef<HTMLElement|null>(null);
+export function useDialogFocusTrap<T extends HTMLElement=HTMLElement>(open:boolean,onClose:()=>void){
+ const dialog=useRef<T|null>(null);
  const close=useRef(onClose);
  close.current=onClose;
  useEffect(()=>{
