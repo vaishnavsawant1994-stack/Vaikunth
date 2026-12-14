@@ -1,3 +1,8 @@
+# 2026-12-14 current checkout verification note (HEAD 69db4f3)
+
+- No Chat implementation changed in commits `61dabb6`, `b0f653d`, `1f4afc3`, or `69db4f3`; those slices are VUWE workspace switching, tab restoration, layout scoping and reference-only snapshots. Preserve the last accepted Chat phase matrix below; this note does not reopen previously accepted CHAT-C through CHAT-G/D/E/F scope or qualify CHAT-I/J/L/M/N/O/P beyond their recorded states.
+- Latest backend regression: **408 passed** on `1f4afc3` (the changes since were frontend workspace code and tracker updates). Latest frontend regression on HEAD `69db4f3`: **174 passed**; TypeScript/Vite passed (**584.95 KB JS / 171.72 KB gzip**, existing >500 KB warning). `scripts/test-desktop.ps1` on HEAD passed Rust **14/14**, Cargo check and desktop runtime/security **3/3**.
+- These are local regression/build checks; they are not the full Chat phase acceptance or installed-app upgrade evidence. CHAT-P and v0.8 remain pending/unqualified.
 # 2026-12-14 VUWE WM-01 duplicate conversation views
 
 - Added Duplicate view for eligible saved conversations. It keeps the same canonical conversation ID (one database row), but gives the view a new tab/recovery ID and independent blank composer state. Duplicate attempts are blocked during active/queued inference and unsaved message edits; Temporary/unsaved chats are excluded. Browser acceptance verified two tabs, independent composer drafts and exactly one synthetic conversation in the QA library; that record was permanently purged afterward. `web/npm test`: **138/138**; TypeScript/Vite passed (**515.27 KB JS / 151.97 KB gzip**, existing warning). Native acceptance is not claimed.

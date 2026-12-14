@@ -159,7 +159,7 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-09 | Multiple monitors | Partial | Monitor-aware geometry, unplug/reconnect and display acceptance |
 | WM-10 | Hybrid workspace | Partial | Seven live module panel kinds are connected; scoped/native acceptance remains |
 | WM-11 | Virtual and project workspaces | Partial | Live selector, isolated tab/group sessions and opt-in restore references; available Chat split topology reapplies on workspace switch while unscoped module panels are dropped; project link/scope, duplicate layout application and native acceptance remain |
-| WM-12 | Snapshots and recovery | Pending | Versioned snapshot lifecycle, restore validation and crash recovery |
+| WM-12 | Snapshots and recovery | Partial | Local reference-only snapshots can be saved, selected, restored when tab IDs are available, and deleted; packaged/native restart, cross-workspace selection, and integrated crash recovery remain |
 | WM-13 | Control Centre | Partial | Live workspace summary, request identity/origin/model, cancellation and queue removal, plus CPU/RAM/local-runtime metrics; completed-request history, provider/duration and native acceptance remain |
 | WM-14 | Cross-chat collaboration | Pending | Explicit source selection, citations, scope boundaries and acceptance |
 | WM-15 | Master Chat | Pending | Supervised orchestration, bounded delegation and review controls |
