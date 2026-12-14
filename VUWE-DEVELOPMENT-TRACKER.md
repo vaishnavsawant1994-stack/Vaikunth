@@ -145,8 +145,8 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-07 | Universal docking | Partial; Chat browser slice accepted | Validated identity-preserving panel model and live floating-Chat “Dock beside” menu for left/right/top/bottom. Synthetic browser acceptance verified each direction with the same conversation, one loaded message, and an unsaved composer draft retained; drag/drop targets, preview/snap indicators, cross-panel-type destinations, running-request transfer, native docking and packaged acceptance remain |
 | WM-08 | Mini Vaikunth | Partial | Native compact assistant lifecycle and privacy-safe interaction |
 | WM-09 | Multiple monitors | Partial | Monitor-aware geometry, unplug/reconnect and display acceptance |
-| WM-10 | Hybrid workspace | Pending | Integrated live Chat and supported module panels |
-| WM-11 | Virtual and project workspaces | Pending | Workspace CRUD, project scoping, identity and switching |
+| WM-10 | Hybrid workspace | Partial | Seven live module panel kinds are connected; scoped/native acceptance remains |
+| WM-11 | Virtual and project workspaces | Foundation | Reference-only registry model exists; live switcher and project scoping remain |
 | WM-12 | Snapshots and recovery | Pending | Versioned snapshot lifecycle, restore validation and crash recovery |
 | WM-13 | Control Centre | Pending | Live request/model/runtime visibility and controls |
 | WM-14 | Cross-chat collaboration | Pending | Explicit source selection, citations, scope boundaries and acceptance |
@@ -213,3 +213,10 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Added a distinct compact React route and Tauri Mini Vaikunth window (460x640, 360x420 minimum) with singleton show/focus and Ctrl+Alt+Shift+M toggle. Geometry and always-on-top preference persist separately from the main window, restored bounds are clamped to a monitor, and detached Chat window movement no longer overwrites main-window geometry. The Mini route requires selection of an installed local model and sends bounded local-only inference without folder/project context. Dictation is user initiated; saving defaults to manual with explicit opt-in autosave. Close confirmation protects unsaved content. Rust covers Mini geometry/state and close authorization.
 - Real browser acceptance in an isolated synthetic profile used `qwen2.5:0.5b-instruct` for two prompts; both local replies appeared, manual save and opt-in autosave succeeded, and the saved record was local-only. Browser console: 0 errors / 0 warnings. `scripts/test-all.ps1`: **408 backend / 158 frontend**, TypeScript/Vite passed (543.47 KB JS / 160.79 KB gzip; existing chunk-size warning). `scripts/test-desktop.ps1`: Rust **13/13**, Cargo check, desktop runtime/security **3/3**.
 - Computer-use runtime cannot load the required `@oai/sky` module, so native window visual interaction and actual shortcut/pin/close behavior are not claimed. Packaged installer lifecycle, native UI acceptance, physical dictation, and the rest of WM-08 remain open. WM-08 is partial; VUWE remains 0/93 accepted and v0.8 unqualified.
+
+# 2026-12-14 WM-10 expanded live module panel slice
+
+- Extended the hybrid Chat workspace panel registry to expose Notes, the active saved conversation Activity view, and a live Control Centre alongside the existing Files, Tasks, Memory and Knowledge panels. Control Centre reports only current provider/model readiness, queue count, platform and save policy; it does not display prompt or conversation text. Activity is disabled for temporary/unsaved conversations through the existing eligibility checks.
+- Browser smoke acceptance verified Notes, Activity and Control Centre in a disposable QA profile. Files, Tasks, Memory and Knowledge had each been opened in the earlier WM-10 browser slice. No record was created; no inference was sent.
+- `web/npm test`: **164/164**. `web/npm run build`: TypeScript and Vite passed (**561.14 KB JS / 165.00 KB gzip**); the existing chunk-size warning remains. `git diff --check` passed.
+- WM-10 remains partial: full representative arrangement/reorder/close and project/folder authorization testing, native acceptance, and persisted hybrid layout restoration remain open. VUWE-R043-R046 remain Not accepted; VUWE remains **0/93 accepted** and v0.8 remains unqualified.
