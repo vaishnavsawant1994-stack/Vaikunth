@@ -29,7 +29,32 @@ export type ControlCentreHistoryRow = {
   provider: string;
   durationMs: number;
   updatedAt: number;
+  context: ControlCentreContextReceipt;
 };
+
+export type ControlCentreContextReceipt={
+  retrieval:string;
+  windowMessages:number|null;
+  profileIncluded:boolean;
+  citations:Array<{id:string;title:string;kind:string}>;
+};
+
+/** Retain only a small, plain-text receipt; model input and output are never included. */
+export function controlCentreContextReceipt(value:unknown):ControlCentreContextReceipt{
+  const source=value&&typeof value==='object'?value as Record<string,unknown>:{};
+  const raw=Array.isArray(source.context_citations)?source.context_citations:[];
+  const citations=raw.slice(0,8).flatMap(item=>{
+    if(!item||typeof item!=='object')return[];
+    const row=item as Record<string,unknown>;
+    return [{id:typeof row.id==='string'?row.id.slice(0,160):'',title:typeof row.title==='string'?row.title.slice(0,160):'Untitled source',kind:typeof row.kind==='string'?row.kind.slice(0,64):'reference'}];
+  });
+  return {
+    retrieval:typeof source.context_retrieval==='string'?source.context_retrieval.slice(0,48):'none',
+    windowMessages:Number.isInteger(source.context_window_messages)&&Number(source.context_window_messages)>=0?Number(source.context_window_messages):null,
+    profileIncluded:source.context_profile_included===true,
+    citations,
+  };
+}
 
 /** Keep only bounded, content-free session telemetry for the Control Centre. */
 export function appendControlCentreHistory(

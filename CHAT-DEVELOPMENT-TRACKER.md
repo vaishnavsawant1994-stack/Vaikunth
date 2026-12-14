@@ -1,3 +1,7 @@
+# 2026-12-14 VUWE WM-13 context receipt checkpoint
+
+- Added expandable, bounded, session-only context receipts to Control Centre request history (retrieval mode, message count and up to eight source citations; no prompt/reply text). Temporary and protected chats are excluded. Frontend tests passed **180/180** and TypeScript/Vite passed (**595.65 KB JS / 174.42 KB gzip**, existing warning). No Chat phase acceptance changed; CHAT-P and v0.8 remain unqualified.
+
 # 2026-12-14 VUWE WM-13 focus-origin checkpoint
 
 - Added Control Centre navigation back to the originating open tab or saved Chat. The focus action has not yet been interactively accepted. Frontend tests passed **179/179**, TypeScript/Vite passed (**594.45 KB JS / 174.11 KB gzip**, existing warning). Advanced Chat phase acceptance is unchanged; CHAT-P and v0.8 remain unqualified.
