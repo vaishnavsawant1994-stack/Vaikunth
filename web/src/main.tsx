@@ -524,7 +524,7 @@ function App() {
             restoredSplit.push(split);
           }
           if(!restoredSplit.length)throw Error('No eligible split conversations remain.');
-          if(!cancelled){setSplitRatio(savedSplit.ratio);setSplitChatId(restoredSplit[0].id);setExtraSplitChatIds(restoredSplit.slice(1,8).map(chat=>chat.id));}
+          if(!cancelled){setSplitRatio(savedSplit.ratio);setSplitChatId(restoredSplit[0].id);setExtraSplitChatIds(restoredSplit.slice(1,8).map(chat=>chat.id));setFloatingSplitPanes(Object.fromEntries(restoredSplit.flatMap((chat,index)=>{const geometry=savedSplit.floatingPanes?.[chat.id];return geometry?[[chat.id,{...geometry,zIndex:101+index,minimized:false,maximized:false}]]:[];})));}
         }catch{clearSplitLayout(localStorage);}
       }else clearSplitLayout(localStorage);
       if(!cancelled)setSplitRestoreReady(true);
@@ -537,8 +537,8 @@ function App() {
     const primary=tabs.find(tab=>tab.id===activeTabId);
     const eligible=splitChatIds.filter(id=>id!==primary?.chat?.id);
     if(!primary||primary.temporary||!primary.chat||!eligible.length){clearSplitLayout(localStorage);return;}
-    writeSplitLayout(localStorage,{primaryChatId:primary.chat.id,splitChatId:eligible[0],splitChatIds:eligible,ratio:splitRatio});
-  },[restorePreferencesLoaded,splitRestoreReady,restoreTabs,tabs,activeTabId,splitChatId,extraSplitChatIds,splitRatio]);
+    writeSplitLayout(localStorage,{primaryChatId:primary.chat.id,splitChatId:eligible[0],splitChatIds:eligible,ratio:splitRatio,floatingPanes:Object.fromEntries(Object.entries(floatingSplitPanes).map(([id,pane])=>[id,{x:pane.x,y:pane.y,width:pane.width,height:pane.height}]))});
+  },[restorePreferencesLoaded,splitRestoreReady,restoreTabs,tabs,activeTabId,splitChatId,extraSplitChatIds,splitRatio,floatingSplitPanes]);
   useEffect(()=>{
     if(!restorePreferencesLoaded||!restoreTabs)return;
     const eligible=tabs.filter(t=>canRestoreChatTab(restoreTabs,t.temporary,!!t.chat,draftRecovery,t.draft)).slice(0,12);

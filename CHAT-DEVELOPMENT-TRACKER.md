@@ -1774,3 +1774,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Added minimize/restore, maximize/restore-size, keyboard arrow movement and reusable bounded geometry functions. Two synthetic chats verified Float, Minimize/Restore, Maximize/Restore and full-viewport sizing at 1280×720; the discovered recursive CSS width override was fixed. Fixtures and QA processes were removed afterward.
 - `web/npm test`: **147/147**; TypeScript/Vite passed (**530.86 KB JS / 157.17 KB gzip**, existing chunk-size warning); final browser console had zero errors/warnings. Resize-handle interaction remains unverified. Windows CI **49195534496** passed the preceding `b8f167a` Float/Dock slice; new controls changes require their own run. WM-05 remains partial; VUWE stays 0/93 and v0.8 unqualified.
+
+# 2026-12-14 WM-05 floating geometry recovery slice
+
+- The existing opt-in split-layout record now saves bounded floating pane geometry keyed by saved chat ID. It excludes unrelated IDs and message content, restores only chats approved by the current split restore checks, and viewport-clamps restored bounds. Window mode restores as normal floating state.
+- Added geometry round-trip/validation tests. `web/npm test`: **148/148**; TypeScript/Vite passed (**531.92 KB JS / 157.51 KB gzip**, existing chunk-size warning). Browser restart restore is not yet verified. CI for `984505c` was in progress at last check; this persistence slice requires its own CI. WM-05 and VUWE remain partial (0/93 accepted); v0.8 unqualified.

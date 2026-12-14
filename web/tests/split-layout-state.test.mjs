@@ -23,6 +23,14 @@ test('multi-pane split state restores at most eight unique saved conversations',
  assert.equal(writeSplitLayout(storage,{primaryChatId,splitChatId:splitChatIds[0],splitChatIds:[...splitChatIds,`${'10'.padStart(8,'0')}-1111-4111-8111-111111111111`],ratio:48}),false);
 });
 
+test('floating pane positions and sizes persist only for eligible split conversations and are bounded',()=>{
+ const storage=memoryStorage(),primaryChatId='11111111-1111-4111-8111-111111111111',splitChatId='22222222-2222-4222-8222-222222222222',otherId='33333333-3333-4333-8333-333333333333';
+ assert.equal(writeSplitLayout(storage,{primaryChatId,splitChatId,ratio:50,floatingPanes:{[splitChatId]:{x:140,y:90,width:620,height:540},[otherId]:{x:1,y:1,width:600,height:500}}}),true);
+ assert.deepEqual(readSplitLayout(storage),{primaryChatId,splitChatId,ratio:50,floatingPanes:{[splitChatId]:{x:140,y:90,width:620,height:540}}});
+ const raw=JSON.parse(storage.values.get('vaikunth.chat.split.v1'));raw.floatingPanes[splitChatId]={x:-20,y:20000,width:100,height:9000};storage.setItem('vaikunth.chat.split.v1',JSON.stringify(raw));
+ assert.deepEqual(readSplitLayout(storage).floatingPanes[splitChatId],{x:0,y:10000,width:320,height:5000});
+});
+
 test('split restoration rejects duplicate, malformed, temporary-like, and corrupt state',()=>{
  const storage=memoryStorage(),id='11111111-1111-4111-8111-111111111111';
  assert.equal(writeSplitLayout(storage,{primaryChatId:id,splitChatId:id,ratio:50}),false);
