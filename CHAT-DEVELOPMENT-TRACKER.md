@@ -1,3 +1,7 @@
+# 2026-12-14 VUWE WM-13 recovery route checkpoint
+
+- Failed/cancelled saved-chat request rows can now open that conversation's Activity request-recovery interface, reusing its existing eligibility-checked retry controls. Frontend tests passed **180/180** and TypeScript/Vite passed (**596.23 KB JS / 174.62 KB gzip**, existing warning). The new action has not received interactive acceptance; Chat phase status is unchanged and CHAT-P/v0.8 remain unqualified.
+
 # 2026-12-14 VUWE WM-13 context receipt checkpoint
 
 - Added expandable, bounded, session-only context receipts to Control Centre request history (retrieval mode, message count and up to eight source citations; no prompt/reply text). Temporary and protected chats are excluded. Frontend tests passed **180/180** and TypeScript/Vite passed (**595.65 KB JS / 174.42 KB gzip**, existing warning). No Chat phase acceptance changed; CHAT-P and v0.8 remain unqualified.
