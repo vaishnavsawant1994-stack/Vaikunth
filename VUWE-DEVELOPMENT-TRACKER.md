@@ -135,3 +135,6 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Browser acceptance used two disposable synthetic saved conversations: Float, drag/move within the viewport, and Dock back into the workspace were verified. The fixtures were deleted and the isolated QA server/browser were stopped. Resize-handle interaction and native Windows acceptance have not been verified. This is an in-page overlay, not a detached native window.
 - `web/npm test` passed **144/144**; `npm run build` passed TypeScript and Vite (**529.38 KB JS / 156.59 KB gzip**; existing >500 KB chunk warning). `git diff --check` passed. Prior CI is green through `9d5170f`; this source has not yet been pushed/covered by CI.
 - WM-05 remains partial: live resize, focus/keyboard accessibility, multiple floating-window stacking and browser restart behavior remain to verify; native detached-window and cross-monitor workflows are outstanding in later VUWE packages. VUWE remains **0/93 accepted** and v0.8 remains unqualified.
+# 2026-12-14 WM-05 synchronization status
+
+- Floating-pane implementation commit **b8f167ae5dc3984e6a66a700b9289cfa674e5507** is on `main`. Windows CI run **49195534496** is in progress. Earlier passing runs 49193866588, 49193094328, 49192841365 and 49192278718 cover their exact earlier commits only. Do not attribute those runs to b8f167a.

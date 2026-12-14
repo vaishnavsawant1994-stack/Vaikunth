@@ -1765,3 +1765,7 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Secondary saved Chat panes can Float/Dock, move within the viewport, track resizes, rise above other panes and return to their recursive layout. Two disposable synthetic chats verified browser Float, drag/move and Dock; records and isolated QA processes were cleaned up afterward. Resize-handle interaction and native Windows acceptance remain unverified. This does not implement detached native windows.
 - `web/npm test`: **144/144**; TypeScript/Vite passed (**529.38 KB JS / 156.59 KB gzip**, existing chunk-size warning). CI green through prior commit `9d5170f`; current source still requires commit and CI. VUWE remains 0/93 accepted and v0.8 unqualified.
+
+# 2026-12-14 WM-05 synchronization update
+
+- Floating-pane commit `b8f167ae5dc3984e6a66a700b9289cfa674e5507` is pushed to `main`; Windows CI run `49195534496` is in progress. Previous successful CI runs cover predecessor commits only.
