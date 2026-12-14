@@ -1779,3 +1779,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - The existing opt-in split-layout record now saves bounded floating pane geometry keyed by saved chat ID. It excludes unrelated IDs and message content, restores only chats approved by the current split restore checks, and viewport-clamps restored bounds. Window mode restores as normal floating state.
 - Added geometry round-trip/validation tests. `web/npm test`: **148/148**; TypeScript/Vite passed (**531.92 KB JS / 157.51 KB gzip**, existing chunk-size warning). Browser restart restore is not yet verified. CI for `984505c` was in progress at last check; this persistence slice requires its own CI. WM-05 and VUWE remain partial (0/93 accepted); v0.8 unqualified.
+
+# 2026-12-14 WM-05 browser process-restart acceptance
+
+- A synthetic floating chat was keyboard-moved; it restored at the saved location after page reload and after stopping/restarting only the isolated Vaikunth web/backend processes against the same QA profile. Both synthetic records were deleted and QA services/browser closed. This is not packaged native acceptance; resize interaction remains unverified.
+- CI runs 49197270166 (`bc90ddb`) and 49196978934 (`984505c`) were in progress at the time of this update.
