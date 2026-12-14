@@ -61,6 +61,16 @@ test('workspace session saves eligible layout and tab references while excluding
   assert.deepEqual(next.workspaces[0].detachedConversationIds,['canonical-chat']);
 });
 
+test('workspace session round trips the active layout through local registry persistence',()=>{
+  const storage=memoryStorage(),registry=createDefaultVirtualWorkspaceRegistry();
+  const layout=splitPanelGroup(createWorkspaceLayout('workspace-personal',{id:'main-chat',kind:'chat',conversationId:'conversation-main'},'main-group'),'main-group','split-layout','split-group','vertical','after',{id:'side-chat',kind:'chat',conversationId:'conversation-side'});
+  const session=saveVirtualWorkspaceSession(registry,'workspace-personal',{layout,tabIds:['tab-main','tab-side'],tabGroups:[],detachedConversationIds:[]});
+  assert.equal(writeVirtualWorkspaceRegistry(storage,session),true);
+  const restored=readVirtualWorkspaceRegistry(storage);
+  assert.deepEqual(restored.workspaces[0].layout,layout);
+  assert.deepEqual(restored.workspaces[0].tabIds,['tab-main','tab-side']);
+});
+
 test('workspace registry persistence stores references only and rejects malformed or oversized records',()=>{
   const storage=memoryStorage(),registry=createVirtualWorkspaceRegistryWithLayout();
   assert.equal(writeVirtualWorkspaceRegistry(storage,registry),true);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reconcileWorkspaceChatLayout} from '../src/workspace-session-layout.ts';
+import {createChatWorkspaceLayout,workspaceGridForLayout} from '../src/workspace-grid.ts';
 
 const layout={version:1,workspaceId:'workspace-old',root:{type:'split',id:'split-root',axis:'horizontal',ratio:.58,first:{type:'group',id:'group-primary',activePanelId:'primary-old',panels:[{id:'primary-old',kind:'chat',conversationId:'conversation-primary'},{id:'files-panel',kind:'files',projectId:'project-old'}]},second:{type:'group',id:'group-secondary',activePanelId:'split-conversation-two',panels:[{id:'split-conversation-two',kind:'chat',conversationId:'conversation-two'},{id:'split-conversation-missing',kind:'chat',conversationId:'conversation-missing'}]}}};
 
@@ -25,4 +26,19 @@ test('workspace restoration safely drops unavailable splits and unsupported modu
 test('invalid and absent layouts restore to the generated default workspace',()=>{
   assert.deepEqual(reconcileWorkspaceChatLayout(null,'tab-current','',new Set()),{layout:null,splitConversationIds:[]});
   assert.deepEqual(reconcileWorkspaceChatLayout({...layout,root:{type:'unknown'}},'tab-current','',new Set()),{layout:null,splitConversationIds:[]});
+});
+
+test('workspace restart reconciliation preserves the 3x3 grid for nine eligible chats',()=>{
+  const panels=Array.from({length:9},(_,index)=>({id:index?'split-chat-'+index:'primary-previous-tab',kind:'chat',conversationId:'conversation-'+index}));
+  const source=createChatWorkspaceLayout(panels,'grid','workspace-personal');
+  const available=new Set(panels.map(panel=>panel.conversationId));
+  const restored=reconcileWorkspaceChatLayout(source,'restored-tab','conversation-0',available);
+  assert.equal(restored.splitConversationIds.length,8);
+  assert.equal(restored.layout.root.type,'split');
+  const restoredPanels=(node)=>node.type==='group'?node.panels:[...restoredPanels(node.first),...restoredPanels(node.second)];
+  assert.ok(restoredPanels(restored.layout.root).some(panel=>panel.id==='primary-restored-tab'));
+  const grid=workspaceGridForLayout(restored.layout);
+  assert.equal(grid.columns.trim().split(/\s+/).length,3);
+  assert.equal(grid.rows.trim().split(/\s+/).length,3);
+  assert.equal(Object.keys(grid.placements).length,9);
 });
