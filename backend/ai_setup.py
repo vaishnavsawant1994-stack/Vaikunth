@@ -118,7 +118,7 @@ def status(request:Request):
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)): ram=m.total
     except (ValueError,OSError,AttributeError): pass
     with LOCK: jobs={k:{a:b for a,b in v.items() if a!='cancel'} for k,v in JOBS.items()}
-    return {'selected':selection(),'catalog':CATALOG,'installed':local,'ollama_online':online,'providers':[{'id':p,'name':v[0],'configured':bool(credential(p))} for p,v in PROVIDERS.items()],'jobs':jobs,'hardware':{'os':platform.system(),'cpu_threads':os.cpu_count(),'ram_bytes':ram,'free_bytes':usage.free}}
+    return {'selected':selection(),'catalog':CATALOG,'installed':local,'ollama_online':online,'providers':[{'id':p,'name':v[0],'configured':bool(credential(p))} for p,v in PROVIDERS.items()],'jobs':jobs,'hardware':{'os':platform.system(),'cpu_threads':os.cpu_count(),'ram_bytes':ram,'available_ram_bytes':available_ram_bytes(),'free_bytes':usage.free}}
 
 @router.put('/selection')
 def select(s:Selection,request:Request):

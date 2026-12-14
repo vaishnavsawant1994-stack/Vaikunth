@@ -1815,3 +1815,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 # 2026-12-14 VUWE Control Centre request visibility cross-reference
 
 - The hybrid Control Centre now shows content-free running/queued request identity and origin, with cancellation/removal wired to existing handlers. Browser acceptance used an isolated synthetic local-model request; no external provider or private conversation was used. This is partial VUWE WM-13 work and does not change CHAT-A through CHAT-P acceptance or v0.8 qualification.
+
+
+# 2026-12-14 VUWE Control Centre resource status cross-reference
+
+- Control Centre displays actual backend-reported CPU threads, physical and available RAM, local model inventory, Ollama state, NVIDIA utility availability and home-volume free space. The UI states that GPU VRAM is not measured. Web acceptance matched the live `/api/ai/status` and `/api/setup/status` responses in an isolated profile. This is partial WM-13 work; Advanced Chat phase acceptance and v0.8 qualification do not change.

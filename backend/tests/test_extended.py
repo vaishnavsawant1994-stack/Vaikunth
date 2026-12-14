@@ -28,8 +28,11 @@ def sync_mock(monkeypatch,handler):
         def __exit__(self,*args):self.c.close()
     monkeypatch.setattr(httpx,'Client',Client)
 
-def test_status_and_selection(client):
+def test_status_and_selection(client,monkeypatch):
+    monkeypatch.setattr(ai,'available_ram_bytes',lambda:4*1024**3)
     r=client.get('/api/ai/status');assert r.status_code==200;d=r.json();assert len(d['providers'])==7 and d['ollama_online'] and d['hardware']['free_bytes']>0
+    assert d['hardware']['ram_bytes'] is None or isinstance(d['hardware']['ram_bytes'],int)
+    assert d['hardware']['available_ram_bytes']==4*1024**3
     assert 'fixture-key' not in r.text
     r=client.put('/api/ai/selection',json={'model':'llama3.2:3b'});assert r.status_code==200
     assert client.get('/api/ai/status').json()['selected']['model']=='llama3.2:3b'
