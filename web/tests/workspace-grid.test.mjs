@@ -39,7 +39,7 @@ test('each split ratio is adjustable and bounded without changing leaf identitie
 });
 
 test('every arrangement preserves all pane identities from one through nine panels',()=>{
-  for(const arrangement of ['balanced','primary-stack','columns','rows']){
+  for(const arrangement of ['balanced','primary-stack','columns','rows','grid']){
     for(let count=1;count<=9;count++){
       const layout=createChatWorkspaceLayout(panels(count),arrangement);
       const grid=workspaceGridForLayout(layout);
@@ -47,6 +47,16 @@ test('every arrangement preserves all pane identities from one through nine pane
       for(let i=0;i<count;i++)assert.ok(grid.placements[`panel-${i}`],`${arrangement} retains panel-${i}`);
     }
   }
+});
+
+test('grid arrangement produces regular square tracks for four and nine panes',()=>{
+ for(const count of [4,9]){
+  const grid=workspaceGridForLayout(createChatWorkspaceLayout(panels(count),'grid'));
+  assert.equal(grid.columns.trim().split(/\s+/).length,Math.sqrt(count));
+  assert.equal(grid.rows.trim().split(/\s+/).length,Math.sqrt(count));
+  assert.equal(new Set(Object.values(grid.placements).map(placement=>placement.gridColumn)).size,Math.sqrt(count));
+  assert.equal(new Set(Object.values(grid.placements).map(placement=>placement.gridRow)).size,Math.sqrt(count));
+ }
 });
 
 test('hybrid layouts place live module panel references beside Chat without duplicating identities',()=>{

@@ -1,7 +1,7 @@
 import {createWorkspaceLayout,validateWorkspaceLayout} from './workspace-layout.ts';
 import type {PanelGroupNode,SplitAxis,SplitNode,WorkspaceLayout,WorkspaceLayoutNode,WorkspacePanelRef} from './workspace-layout.ts';
 
-export type ChatArrangement='balanced'|'primary-stack'|'columns'|'rows';
+export type ChatArrangement='balanced'|'primary-stack'|'columns'|'rows'|'grid';
 export type WorkspaceGridPlacement={gridColumn:string;gridRow:string};
 export type WorkspaceGrid={columns:string;rows:string;placements:Record<string,WorkspaceGridPlacement>};
 const usableRatio=(numerator:number,denominator:number)=>Math.max(.15,Math.min(.85,numerator/denominator));
@@ -15,6 +15,26 @@ export function createChatWorkspaceLayout(panels:readonly WorkspacePanelRef[],ar
  const unique=new Set<string>();for(const panel of panels){if(unique.has(panel.id))throw new Error('A live workspace cannot render the same panel twice.');unique.add(panel.id);}
  const single=createWorkspaceLayout(workspaceId,panels[0],`${workspaceId}-group-0`);
  if(panels.length===1)return single;
+ if(arrangement==='grid'){
+  const columnCount=Math.ceil(Math.sqrt(panels.length));
+  const rows:Array<{start:number;end:number}>=[];
+  let start=0;
+  while(start<panels.length){
+   const remaining=panels.length-start,remainingRows=Math.ceil(remaining/columnCount),size=Math.ceil(remaining/remainingRows);
+   rows.push({start,end:start+size});start+=size;
+  }
+  const columns=(rowIndex:number,from:number,to:number):WorkspaceLayoutNode=>{
+   if(to-from===1)return groupFor(panels[from],from,workspaceId);
+   const middle=from+Math.floor((to-from)/2);
+   return {type:'split',id:`${workspaceId}-grid-columns-${rowIndex}-${from}-${to}`,axis:'horizontal',ratio:usableRatio(middle-from,to-from),first:columns(rowIndex,from,middle),second:columns(rowIndex,middle,to)};
+  };
+  const gridRows=(from:number,to:number):WorkspaceLayoutNode=>{
+   if(to-from===1){const row=rows[from];return columns(from,row.start,row.end);}
+   const middle=from+Math.floor((to-from)/2);
+   return {type:'split',id:`${workspaceId}-grid-rows-${from}-${to}`,axis:'vertical',ratio:usableRatio(middle-from,to-from),first:gridRows(from,middle),second:gridRows(middle,to)};
+  };
+  return validateWorkspaceLayout({...single,root:gridRows(0,rows.length)});
+ }
  const split=(start:number,end:number,axis:SplitAxis):WorkspaceLayoutNode=>{
   if(end-start===1)return groupFor(panels[start],start,workspaceId);
   if(arrangement==='primary-stack'&&start===0&&end===panels.length){
