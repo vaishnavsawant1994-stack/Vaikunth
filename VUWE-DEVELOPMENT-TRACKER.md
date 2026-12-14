@@ -148,7 +148,7 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-10 | Hybrid workspace | Partial | Seven live module panel kinds are connected; scoped/native acceptance remains |
 | WM-11 | Virtual and project workspaces | Foundation | Reference-only registry model exists; live switcher and project scoping remain |
 | WM-12 | Snapshots and recovery | Pending | Versioned snapshot lifecycle, restore validation and crash recovery |
-| WM-13 | Control Centre | Pending | Live request/model/runtime visibility and controls |
+| WM-13 | Control Centre | Partial | Live workspace summary and request origin/model with running cancellation and queued removal; completion/runtime history and resources remain |
 | WM-14 | Cross-chat collaboration | Pending | Explicit source selection, citations, scope boundaries and acceptance |
 | WM-15 | Master Chat | Pending | Supervised orchestration, bounded delegation and review controls |
 | WM-16 | Resource management | Pending | Hardware-aware scheduling, limits, observability and recovery |
@@ -220,3 +220,11 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Browser smoke acceptance verified Notes, Activity and Control Centre in a disposable QA profile. Files, Tasks, Memory and Knowledge had each been opened in the earlier WM-10 browser slice. No record was created; no inference was sent.
 - `web/npm test`: **164/164**. `web/npm run build`: TypeScript and Vite passed (**561.14 KB JS / 165.00 KB gzip**); the existing chunk-size warning remains. `git diff --check` passed.
 - WM-10 remains partial: full representative arrangement/reorder/close and project/folder authorization testing, native acceptance, and persisted hybrid layout restoration remain open. VUWE-R043-R046 remain Not accepted; VUWE remains **0/93 accepted** and v0.8 remains unqualified.
+
+
+# 2026-12-14 WM-13 live request visibility slice
+
+- Expanded the existing Control Centre panel to show actual open Chat-tab count, visible panel count, tab-group count, floating-pane count, and current layout. It lists real running and queued request IDs with their origin conversation and model label, and wires cancellation/removal to the existing request handlers. Prompts and response bodies are not included. Unsent-tab titles can be derived from the first prompt, so the Control Centre uses a generic `Unsaved Chat` label for those rows. When the runtime has not resolved a default model yet, the row reports that selection as pending rather than guessing.
+- Added focused tests for origin/model mapping, missing-tab handling, and prompt-derived-title exclusion. `web/npm test`: **167/167**; TypeScript/Vite passed (**562.49 KB JS / 165.37 KB gzip**, existing >500 KB chunk warning).
+- Browser acceptance on isolated `.local/qa-wm13-20261214` used the actual web app and installed local `qwen2.5:0.5b-instruct`. A local synthetic request appeared as Running with one Cancel request control; the unsaved prompt did not appear in the Control Centre row. The request completed in the first run and the list cleared; a second request was cancelled through the Control Centre and the list cleared. Browser console: **0 errors**. The screenshot `control-centre-running.png` is synthetic and remains in ignored QA data.
+- This accepts only live running/queued visibility and the existing per-request cancel/remove actions in the browser. Completed/failed/cancelled request history, provider attribution, duration, resource telemetry, focus-origin controls, native interaction, and broader workspace controls remain open. WM-13 remains partial; VUWE remains **0/93 accepted** and v0.8 remains unqualified.

@@ -1810,3 +1810,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 # 2026-12-14 VUWE hybrid panel extension cross-reference
 
 - Chat workspace now exposes Notes, saved-conversation Activity, and a live local Control Centre in addition to Files, Tasks, Memory and Knowledge. This is a VUWE WM-10 implementation slice, not a change to CHAT-A through CHAT-P acceptance. Advanced Chat phase status and v0.8 qualification remain unchanged.
+
+
+# 2026-12-14 VUWE Control Centre request visibility cross-reference
+
+- The hybrid Control Centre now shows content-free running/queued request identity and origin, with cancellation/removal wired to existing handlers. Browser acceptance used an isolated synthetic local-model request; no external provider or private conversation was used. This is partial VUWE WM-13 work and does not change CHAT-A through CHAT-P acceptance or v0.8 qualification.
