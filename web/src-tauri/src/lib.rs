@@ -173,6 +173,11 @@ fn detached_chat_id_from_label(label: &str) -> Option<String> {
         .map(|parsed| parsed.to_string())
 }
 
+fn dockable_chat_id_for_label(label: &str, requested_id: &str) -> Option<String> {
+    let id = uuid::Uuid::parse_str(requested_id).ok()?.to_string();
+    (detached_chat_id_from_label(label).as_deref() == Some(id.as_str())).then_some(id)
+}
+
 #[tauri::command]
 fn desktop_status(runtime: State<'_, Runtime>) -> Result<bool, String> {
     let runtime = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
@@ -284,6 +289,29 @@ async fn desktop_open_chat_window(
         .map_err(|_| "Windows could not create the detached Chat window.".to_string())?;
     restore_detached_window(&app, &window);
     Ok(())
+}
+
+#[tauri::command]
+fn desktop_dock_chat_window(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    chat_id: String,
+) -> Result<(), String> {
+    let id = dockable_chat_id_for_label(window.label(), &chat_id)
+        .ok_or_else(|| "This detached window cannot dock a different conversation.".to_string())?;
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main Vaikunth window is unavailable.".to_string())?;
+    main.show()
+        .map_err(|_| "Main Vaikunth window could not be shown.".to_string())?;
+    let _ = main.unminimize();
+    main.set_focus()
+        .map_err(|_| "Main Vaikunth window could not be focused.".to_string())?;
+    main.emit("desktop-dock-chat", id)
+        .map_err(|_| "The conversation could not be sent to the main workspace.".to_string())?;
+    window
+        .close()
+        .map_err(|_| "The detached window could not be closed after docking.".to_string())
 }
 
 #[tauri::command]
@@ -893,6 +921,7 @@ pub fn run() {
             desktop_status,
             desktop_notify,
             desktop_open_chat_window,
+            desktop_dock_chat_window,
             desktop_open_mini_window,
             desktop_open_main_window,
             desktop_close_mini_window,
@@ -1044,6 +1073,18 @@ mod tests {
         assert_eq!(detached_chat_id_from_label("main"), None);
         assert_eq!(
             detached_chat_id_from_label("detached-chat-not-a-uuid"),
+            None
+        );
+    }
+
+    #[test]
+    fn detached_chat_can_only_dock_its_own_canonical_conversation_id() {
+        let id = "d176eb95-c992-4d03-8189-c51c150c91c1";
+        let label = format!("detached-chat-{id}");
+        assert_eq!(dockable_chat_id_for_label(&label, id), Some(id.into()));
+        assert_eq!(dockable_chat_id_for_label(&label, "main"), None);
+        assert_eq!(
+            dockable_chat_id_for_label(&label, "6e8bb734-e56a-420b-a78c-2615a7bc0000"),
             None
         );
     }
