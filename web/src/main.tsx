@@ -40,6 +40,7 @@ import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonConsentIsC
 import {appendBoundedHistory} from './history-window';
 import {WorkspaceCommandPalette} from './workspace-command-palette';
 import {resolveWorkspaceShortcut} from './workspace-command-state';
+import {announcePrivateFolderStateChange} from './private-folder-events';
 import type {WorkspaceCommand} from './workspace-command-state';
 import {calculateVirtualWindow,offsetForStableId,scrollTopForStableAnchor,scrollTopForStableId,sliceVirtualWindow} from './virtual-window';
 import {canApplyAutoTitleToTab} from './chat-title-state';
@@ -532,6 +533,7 @@ function App() {
     for(const tab of affected){cancelQueuedInference(tab.id);cancelInferenceForTab(tab.id);}
     if(affected.some(tab=>tab.id===activeTabId))cancelModelComparison();
     await chatApi('/folders/'+encodeURIComponent(folderId)+'/lock','POST');
+    announcePrivateFolderStateChange();
     for(const tab of affected){try{localStorage.removeItem('vaikunth.chat.draft.'+(tab.chat?.id||tab.recoveryId));}catch{}}
     const oldActiveIndex=tabsRef.current.findIndex(tab=>tab.id===activeTabId);
     const survivors=tabsRef.current.filter(tab=>!affected.some(privateTab=>privateTab.id===tab.id));

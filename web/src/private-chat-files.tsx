@@ -1,7 +1,8 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {ChangeEvent} from 'react';
 import type {ChatDocument} from './chat-workspace';
 import {privatePreviewKind} from './private-file-preview';
+import {subscribePrivateFolderStateChange} from './private-folder-events';
 
 type PrivateFile={id:string;filename:string;media_type:string;size:number;created:string;encrypted_at_rest:true;metadata_encrypted:true;searchable:false};
 type PrivateFilesResult={files:PrivateFile[];total_files:number;private:true};
@@ -16,26 +17,58 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
 /** Per-chat files whose bytes and descriptive metadata use the private-folder key. */
 export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:ChatDocument|null;disabled:boolean;onProtectedChange:(value:boolean)=>void}){
  const [files,setFiles]=useState<PrivateFile[]>([]);const [available,setAvailable]=useState(false);const [loading,setLoading]=useState(false);const [working,setWorking]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [preview,setPreview]=useState<{file:PrivateFile;url:string}|null>(null);
+ const privateScope=useRef(false);
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
  async function refresh(chatId:string){
   const value=await request<PrivateFilesResult>('/chats/'+encodeURIComponent(chatId)+'/files');
   setFiles(value.files);setAvailable(true);
  }
  useEffect(()=>{
-  let alive=true;setFiles([]);setAvailable(false);setError('');setNotice('');setPreview(null);
+  let alive=true;privateScope.current=false;setFiles([]);setAvailable(false);setError('');setNotice('');setPreview(null);
   onProtectedChange(false);
   if(!active)return;
   setLoading(true);
-  void request<PrivateFilesResult>('/chats/'+encodeURIComponent(active.id)+'/files').then(value=>{if(alive){setFiles(value.files);setAvailable(true);onProtectedChange(true);}}).catch(e=>{
+  void request<PrivateFilesResult>('/chats/'+encodeURIComponent(active.id)+'/files').then(value=>{if(alive){privateScope.current=true;setFiles(value.files);setAvailable(true);onProtectedChange(true);}}).catch(e=>{
    if(!alive)return;
-   if((e as {status?:number}).status===409&&e instanceof Error&&e.message.includes('require a protected-folder chat')){setAvailable(false);onProtectedChange(false);return;}
+   if((e as {status?:number}).status===409&&e instanceof Error&&e.message.includes('require a protected-folder chat')){privateScope.current=false;setAvailable(false);onProtectedChange(false);return;}
    // Only the explicit unprotected-folder response enables ordinary linked
    // Knowledge files. Locked or unavailable protected-folder checks fail closed.
-   onProtectedChange(true);
+   privateScope.current=true;onProtectedChange(true);
    setError(e instanceof Error?e.message:'Could not load private attachments.');
   }).finally(()=>{if(alive)setLoading(false);});
   return()=>{alive=false;};
  },[active?.id,active?.revision]);
+ useEffect(()=>{
+  const chatId=active?.id;
+  const folderId=active?.meta.folder;
+  if(!chatId||!folderId)return;
+  let alive=true;
+  let checking=false;
+  const revalidate=async()=>{
+   if(checking||!alive||!privateScope.current)return;
+   checking=true;
+   try{
+    const response=await fetch('/api/chat-workspace/folders/'+encodeURIComponent(folderId)+'/key-protection',{cache:'no-store'});
+    if(!response.ok)throw Error();
+    const state=await response.json() as {protected?:boolean;unlocked?:boolean};
+    if(alive&&(!state.protected||!state.unlocked)){
+     setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});
+     privateScope.current=true;setFiles([]);setAvailable(false);setError('This private folder is locked or unavailable. Its attachment view was cleared.');
+     onProtectedChange(true);
+    }else if(alive&&state.protected&&state.unlocked){
+     const files=await request<PrivateFilesResult>('/chats/'+encodeURIComponent(chatId)+'/files');
+     if(alive){setFiles(files.files);setAvailable(true);setError('');onProtectedChange(true);}
+    }
+   }catch{
+    if(alive){setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});setFiles([]);setAvailable(false);setError('Private-folder access could not be verified. Its attachment view was cleared.');onProtectedChange(true);}
+   }finally{checking=false;}
+  };
+  const unsubscribe=subscribePrivateFolderStateChange(()=>void revalidate());
+  const onVisible=()=>{if(document.visibilityState==='visible')void revalidate();};
+  window.addEventListener('focus',onVisible);document.addEventListener('visibilitychange',onVisible);
+  const timer=window.setInterval(()=>void revalidate(),2000);
+  return()=>{alive=false;unsubscribe();window.removeEventListener('focus',onVisible);document.removeEventListener('visibilitychange',onVisible);window.clearInterval(timer);};
+ },[active?.id,active?.meta.folder,onProtectedChange]);
  async function upload(event:ChangeEvent<HTMLInputElement>){
   const file=event.target.files?.[0];event.target.value='';if(!file||!active||working)return;
   if(file.size>25_000_000){setError('Private attachment exceeds the 25 MB limit.');return;}
