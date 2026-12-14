@@ -1,3 +1,7 @@
+# 2026-12-14 WM-12 protected-folder restore guard
+
+- In an isolated web app and disposable database, configured passphrase protection on a synthetic empty folder, created a synthetic Chat within it, then attempted to restore a general workspace snapshot referencing that Chat. Restore rejected the protected reference and preserved the current tab identity. An assertion confirmed the message text was absent from the snapshot JSON. The synthetic Chat and folder were removed; database integrity returned `ok` with zero synthetic records and zero remaining folders. No inference was sent.
+- This covers one protected-folder denial case in VUWE-R054 only. Locked/unlocked/native/private-scope transitions, malformed and unsupported snapshot versions, missing projects/monitors, and package recovery remain open. No source code changed; current frontend tests remain **178/178**, TypeScript/Vite passed, and VUWE remains **0/93 accepted**. CHAT-P and v0.8 remain unqualified.
 # 2026-12-14 WM-12 archived/deleted restore guards
 
 - Isolated actual-browser acceptance made two snapshots reference synthetic saved conversations, one archived and one soft-deleted. Each restore showed the expected rejection and left the pre-restore open tab identity unchanged. Both fixtures were permanently purged; SQLite `PRAGMA integrity_check` returned `ok`; isolated services were stopped. No inference or private data was used.
