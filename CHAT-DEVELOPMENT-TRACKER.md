@@ -1745,3 +1745,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - The recursive layout model now drives live Chat pane geometry with balanced, primary-stack, columns and rows arrangements, bounded ratio sliders and a scrollable short-height workspace. Browser acceptance covered three synthetic conversations in balanced, columns and rows arrangements; rows at a 1036x731 viewport kept history controls and the composer reachable. Synthetic data only; no AI inference was run.
 - `scripts/test-all.ps1`: **407 backend tests**, **141 frontend tests**, pip consistency, TypeScript and Vite passed. Bundle **523.53 KB JS / 154.81 KB gzip**, with the existing chunk-size warning. Native acceptance and CI for this new source commit are not yet available.
 - CHAT-C through CHAT-P acceptance status does not change; VUWE WM-02/WM-03 remain partial, VUWE remains 0/93 accepted, and v0.8 remains unqualified.
+# 2026-12-14 VUWE desktop Focus Mode slice
+
+- Focus pane now fills the desktop recursive workspace and hides other panels without closing them; Show primary restores the original layout. Browser acceptance used two disposable synthetic chats and verified full-area focused Chat plus restoration, then purged both fixtures and stopped QA processes.
+- `web/npm test`: **141/141**; TypeScript/Vite passed (**523.58 KB JS / 154.87 KB gzip**, existing chunk-size warning). Native acceptance is not claimed. This is a VUWE WM-04 slice and does not change the Advanced Chat phase statuses or v0.8 qualification.
+

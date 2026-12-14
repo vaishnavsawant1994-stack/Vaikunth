@@ -1,5 +1,12 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-04 Focus Mode slice
+
+- Focus pane now expands a selected secondary Chat pane across the full desktop grid, hides surrounding panels without closing them, and restores the previous recursive placement when “Show primary” is selected. This works for desktop as well as compact layouts.
+- Browser acceptance used two disposable synthetic saved chats: a split pane expanded to the full 1280x720 content area, its history/settings/composer remained functional, and “Show primary” restored both conversations to their prior tabs and split view. Fixtures were permanently purged; QA processes/browser were stopped.
+- `web/npm test` passed **141/141** and TypeScript/Vite passed (**523.58 KB JS / 154.87 KB gzip**, existing chunk-size warning). Native focus acceptance remains unverified.
+- WM-04 remains partial: saved custom layout CRUD, named presets, keyboard shortcut, maximize/reset and restoration after restart remain. VUWE remains **0/93 accepted** and v0.8 remains unqualified.
+
 # 2026-12-14 WM-02 recursive live Chat-grid slice
 
 - Integrated `web/src/workspace-grid.ts` into the live Chat pane renderer. The active primary Chat and secondary Chat panes now map to validated recursive layout nodes with balanced, primary-stack, columns and rows arrangements. Split ratios are exposed as bounded accessible range controls, and stable component identity is retained while arrangements change.
@@ -73,7 +80,7 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-01 | Advanced tabs and tab groups | Partial foundation | Duplicate-view semantics, broader tab/session edge cases, native tab/group acceptance and remaining interaction-state indicators |
 | WM-02 | Flexible split engine | Partial implementation | Recursive live Chat geometry and bounded accessible ratio controls implemented; drag-to-split, keyboard resizing, arbitrary live panel movement, native acceptance and comprehensive layout interactions remain |
 | WM-03 | Multi-chat grids | Partial implementation | Browser showed 3 panes; 4 through 9 layouts, full presets, resource-aware behavior and native acceptance remain |
-| WM-04 | Custom layouts and Focus Mode | Pending | Layout selector, restore/maximize behavior and focus mode |
+| WM-04 | Custom layouts and Focus Mode | Partial | Desktop and compact Focus Mode now expands a selected secondary Chat pane and restores the existing split; saved custom layout CRUD, named presets, keyboard shortcut, maximize/reset and restart restoration remain |
 | WM-05 | Internal floating windows | Pending | Functional draggable/resizable windows, stacking, dock/snap and persistence |
 | WM-06 | Native detached windows | Pending | Secure Tauri window lifecycle, backend auth, routing, close/reopen and acceptance |
 | WM-07 | Universal docking | Pending | Drag/drop targets, docking, undocking, keyboard alternatives and failure recovery |
