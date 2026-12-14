@@ -1,3 +1,9 @@
+# 2026-12-14 CHAT-I split-pane citation navigation
+
+- Split Chat now retains bounded context citations from its request and displays navigable links only for well-formed related-conversation stable message references. Selecting a receipt opens/focuses the canonical source Chat through the existing workspace navigation and exact-message jump path.
+- Actual browser UI integration used a disposable synthetic target and source Chat; Playwright intercepted one inference response with a deterministic local fixture containing the backend citation shape. Clicking ?Open Citation nav source ? Message 1? opened the canonical source tab and displayed its exact synthetic cited message. This verifies UI receipt/navigation wiring only; no real inference was run in this check.
+- `web/npm test`: **180/180**; TypeScript/Vite passed (**601.30 KB JS / 176.03 KB gzip**, existing chunk-size warning). CHAT-I remains partial for actual native split inference, detached-pane source selection, multi-source/context-budget limits, broader provider/runtime/cancellation matrix and integrated acceptance. CHAT-P/v0.8 remain unqualified.
+
 # 2026-12-14 CHAT-I native split source-picker UI acceptance
 
 - Current-source Tauri development app accepted the split-pane selected-source picker in WebView2. A synthetic destination Chat was split beside a second Chat; the picker excluded the destination and showed the eligible same-scope participants. Selecting one source appeared in the pane's selected-source count. This is native UI acceptance only; no native model request was sent because runtime available RAM was 0.80 GiB, below the model/router budget.
