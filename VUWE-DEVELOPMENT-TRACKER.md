@@ -1,3 +1,7 @@
+# 2026-12-14 WM-12 archived/deleted restore guards
+
+- Isolated actual-browser acceptance made two snapshots reference synthetic saved conversations, one archived and one soft-deleted. Each restore showed the expected rejection and left the pre-restore open tab identity unchanged. Both fixtures were permanently purged; SQLite `PRAGMA integrity_check` returned `ok`; isolated services were stopped. No inference or private data was used.
+- This is evidence for only the archived/deleted cases in reconstructed VUWE-R054; protected-folder lock states, malformed/unsupported versions, missing project/monitor cases, and packaged restore remain unaccepted. No source code changed. WM-12 remains partial and VUWE remains **0/93 accepted**; CHAT-P and v0.8 remain unqualified.
 # 2026-12-14 WM-12 web group and split-ratio round trip
 
 - In an isolated browser with an isolated QA database, restored a synthetic two-Chat snapshot containing a tab group and a 62% horizontal split. Verified both canonical saved messages, the restored group label and divider value. Saved a second snapshot through the actual UI, changed the divider to 78%, restored the saved snapshot, and verified the divider returned to 62%. The UI-created snapshot retained both tab references, group metadata and ratio but contained neither synthetic message. Browser page errors: **0**.
