@@ -1,3 +1,10 @@
+# 2026-12-14 WM-11 virtual workspace state foundation
+
+- Added a versioned local virtual-workspace registry model with bounded create, rename, icon/color, link-to-existing-project-ID, switch, archive/unarchive, remove, session-save and layout-configuration duplication operations. The model validates registry shape and limits, prevents removal/archiving of the final available workspace, keeps project/chat/tab references canonical, and duplicates layout topology without copying conversation, project, task, tab-group or detached-window identities.
+- Workspace session save uses the existing validated reference-only layout serializer and strips Temporary Chat panel references. Registry persistence rejects unknown fields, malformed IDs/groups, unavailable colors/icons, archived active workspaces, excess records and oversized serialization; blocked localStorage falls back safely. This is a data/model foundation only: it is not wired into the live workspace switcher, Chat tab ownership, project lookup, detached-window lifecycle or restart restoration. It does not close WM-11.
+- `web/npm test` passed **164/164**; `web/npm run build` passed TypeScript and Vite (**559.27 KB JS / 164.52 KB gzip**, existing >500 KB warning).
+- No WM-11 acceptance requirement has passed. The reconstructed register remains authoritative and unchanged: VUWE-R047-R050 are Not accepted. VUWE remains **0/93 accepted**, and v0.8 remains unqualified.
+
 # 2026-12-14 WM-10 live browser follow-up
 
 - Isolated browser profile `.local/qa-wm10-20261214` was served on API port 8137 and Vite port 5175 because port 8000 was already occupied; the existing listener was left untouched. Playwright opened the actual Vaikunth UI and opened Files, Tasks, Memory, and Knowledge beside Chat. The snapshots showed the real Managed local files controls, task record form, Memory library/privacy controls, and Knowledge library/import form. A five-panel live composition rendered. No model prompt was sent and no user data was created.
