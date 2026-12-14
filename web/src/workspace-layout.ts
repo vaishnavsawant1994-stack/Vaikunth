@@ -212,6 +212,40 @@ export function moveWorkspacePanel(layout:WorkspaceLayout,panelId:string,targetG
  return validateWorkspaceLayout({...stripped,root});
 }
 
+export type WorkspaceDockTarget=
+ | {kind:'tab';groupId:string}
+ | {kind:'split';groupId:string;splitId:string;newGroupId:string;axis:SplitAxis;placement:'before'|'after'};
+
+/**
+ * Transactionally move an existing panel into a tab group or beside a group.
+ * Horizontal before/after means left/right; vertical before/after means top/bottom.
+ * All edits are made to validated copies, so a rejected transfer leaves the caller's
+ * original layout intact and usable.
+ */
+export function dockWorkspacePanel(layout:WorkspaceLayout,panelId:string,target:WorkspaceDockTarget):WorkspaceLayout{
+ const checked=validateWorkspaceLayout(layout);
+ let moving:WorkspacePanelRef|undefined,sourceGroupId='';
+ const find=(node:WorkspaceLayoutNode):void=>{
+  if(node.type==='group'){
+   const panel=node.panels.find(item=>item.id===panelId);
+   if(panel){moving=panel;sourceGroupId=node.id;}
+   return;
+  }
+  find(node.first);find(node.second);
+ };
+ find(checked.root);
+ if(!moving)throw new WorkspaceLayoutError('Panel was not found.');
+ const groupExists=(node:WorkspaceLayoutNode):boolean=>node.type==='group'?node.id===target.groupId:groupExists(node.first)||groupExists(node.second);
+ if(!groupExists(checked.root))throw new WorkspaceLayoutError('Destination panel group was not found.');
+ if(target.kind==='tab'){
+  if(sourceGroupId===target.groupId)return checked;
+  return moveWorkspacePanel(checked,panelId,target.groupId);
+ }
+ const stripped=removeWorkspacePanel(checked,panelId);
+ if(!stripped)throw new WorkspaceLayoutError('The final panel cannot be moved out of its workspace.');
+ return splitPanelGroup(stripped,target.groupId,target.splitId,target.newGroupId,target.axis,target.placement,moving);
+}
+
 function removeWorkspacePanelInternal(layout:WorkspaceLayout,panelId:string,onRemove:(panel:WorkspacePanelRef)=>void):WorkspaceLayout|null{
  let removed=false;
  const visit=(node:WorkspaceLayoutNode):WorkspaceLayoutNode|null=>{

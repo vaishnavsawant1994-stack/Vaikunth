@@ -1,12 +1,17 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-07 transactional docking-model foundation
+
+- Added dockWorkspacePanel to transfer an existing identity-preserving panel into a tab group or split it before/after a selected group (left/right/top/bottom through horizontal/vertical axis). Operations work on validated immutable state and reject invalid destinations/duplicate node identities without corrupting the original layout.
+- Frontend suite passed 151/151; TypeScript and Vite passed (533.01 KB JS / 157.95 KB gzip, existing chunk-size warning). Focused regressions cover tab transfer, all four split directions and recoverable failures. This is a model foundation only: live drag targets, preview/snap indicators, unsaved/request state transfer, floating/native destinations and Web/Native acceptance remain. WM-07 remains partial.
+
 # 2026-12-14 Current execution checkpoint - WM-05/WM-06
 
 - WM-05 is partially implemented in the actual Chat workspace: secondary panes can float, move by pointer or keyboard, resize, minimize, maximize, raise, dock back, and restore eligible geometry after browser reload/process restart. Browser acceptance and abe3e1b Windows CI run 49198532998 passed. This remains an in-page browser overlay; multiple floating panes and native floating-window acceptance are open.
 - WM-06 is partially implemented, not accepted: a Tauri command validates a saved, non-temporary, unscoped conversation against the authenticated existing loopback backend, focuses an existing window for the same chat ID, caps detached windows at eight, and opens a second WebView using the same packaged frontend/backend. A restricted detached-chat-* capability is added. Frontend/backend regression and Rust tests compile this path, but a real detached Tauri window has not been launched or interacted with; close/reopen, event synchronization, geometry, docking, cross-monitor and packaged acceptance remain open.
-- Latest source verification: scripts/test-all.ps1 passed 407 backend / 148 frontend tests, TypeScript and Vite (533.01 KB JS / 157.95 KB gzip; existing chunk-size warning). scripts/test-desktop.ps1 passed Rust 11/11, Cargo check and desktop runtime/security 3/3. git diff --check passed. These are source/build checks and do not constitute native-window UI acceptance.
+- Latest detached-window source verification before WM-07 model changes: scripts/test-all.ps1 passed 407 backend / 148 frontend tests; desktop checks passed Rust 11/11, Cargo check and runtime/security 3/3. WM-07 model changes separately pass the latest 407 backend / 151 frontend, TypeScript and Vite build (533.01 KB JS / 157.95 KB gzip; existing chunk-size warning). scripts/test-desktop.ps1 passed Rust 11/11, Cargo check and desktop runtime/security 3/3. git diff --check passed. These are source/build checks and do not constitute native-window UI acceptance.
 - CI is green through abe3e1b (49198532998). The detached-window source and capability changes are committed as `2515773`; Windows CI run `49200596746` is in progress. Native UI automation is unavailable in this execution: the previously documented @oai/sky package/RPC is not installed/trusted, and the documented computer-use skill disallows switching to PowerShell UI Automation in the same active computer-use task. Do not claim native detached-window acceptance.
-- VUWE remains 0/93 accepted; WM-05 and WM-06 are partial, WM-07 through WM-20 remain pending, and the combined Advanced Chat/VUWE release remains unqualified at v0.7.0.
+- VUWE remains 0/93 accepted; WM-05 WM-06 and WM-07 are partial, WM-08 through WM-20 remain pending, and the combined Advanced Chat/VUWE release remains unqualified at v0.7.0.
 
 # 2026-12-14 WM-04 saved arrangement presets slice
 
@@ -86,7 +91,7 @@ Updated: 2026-12-14
 Repository baseline before this slice: `48811ca3e06f4385b3b4f1bf23e6e60b77927466` (`main`, matched `origin/main`)
 Release baseline remains `v0.7.0`; `v0.8.0` is not qualified.
 
-This tracker follows the 20 work packages and 93 acceptance items in the approved VUWE master specification. Existing Vaikunth capabilities are recorded as foundations, not counted as accepted VUWE requirements until the new integrated acceptance gates pass.
+This tracker follows the 20 work packages and 93 acceptance items in the approved VUWE master specification. Existing Vaikunth capabilities are recorded as foundations, not counted as accepted VUWE requirements until the new integrated acceptance gates pass. The original item-by-item register was absent from the repository; VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md records 93 local tracking IDs reconstructed from the approved prompt and explicitly marks all rows Not accepted. It does not claim historical verbatim wording or allocation.
 
 ## Current assessment
 
@@ -104,7 +109,7 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-04 | Custom layouts and Focus Mode | Partial | Desktop/compact Focus Mode and restore; saved arrangement/ratio preset create/apply/rename/delete implemented. Keyboard Focus Mode shortcut, explicit maximize/reset and workspace-wide restart integration remain |
 | WM-05 | Internal floating windows | Partial implementation | Browser floating pane supports move/keyboard move, resize, minimize/maximize, stacking, dock and opt-in geometry restore; native floating windows, simultaneous-pane behavior and expanded interaction acceptance remain |
 | WM-06 | Native detached windows | Partial implementation | Saved unscoped chat eligibility, authenticated backend check, same-ID window reuse, eight-window limit, restricted capability and shared runtime routing implemented; actual Tauri window interaction, lifecycle synchronization, close/reopen, geometry, docking, monitor and packaged acceptance remain |
-| WM-07 | Universal docking | Pending | Drag/drop targets, docking, undocking, keyboard alternatives and failure recovery |
+| WM-07 | Universal docking | Partial model foundation | Identity-preserving, validated model operations transfer a panel to a tab group or left/right/top/bottom split; live drag/drop targets, previews, keyboard/menu UI, state transfer and browser/native acceptance remain |
 | WM-08 | Mini Vaikunth | Pending | Native compact assistant lifecycle and privacy-safe interaction |
 | WM-09 | Multiple monitors | Pending | Monitor-aware geometry, unplug/reconnect and display acceptance |
 | WM-10 | Hybrid workspace | Pending | Integrated live Chat and supported module panels |

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createWorkspaceLayout,
+  dockWorkspacePanel,
   moveWorkspacePanel,
   parseWorkspaceLayout,
   removeWorkspacePanel,
@@ -32,6 +33,45 @@ test('workspace groups split, move and collapse while keeping panel identities',
   const collapsed=removeWorkspacePanel(moved,'chat-a');
   assert.equal(collapsed.root.type,'group');
   assert.deepEqual(collapsed.root.panels.map(panel=>panel.conversationId),['conversation-b']);
+});
+
+test('docking a panel into a tab group preserves its identity and does not mutate the source layout',()=>{
+  const base=splitPanelGroup(createWorkspaceLayout('workspace-main',chat('chat-a','conversation-a'),'group-a'),'group-a','split-a','group-b','vertical','after',chat('chat-b','conversation-b'));
+  const before=structuredClone(base);
+  const docked=dockWorkspacePanel(base,'chat-b',{kind:'tab',groupId:'group-a'});
+  assert.deepEqual(base,before);
+  assert.equal(docked.root.type,'group');
+  assert.deepEqual(docked.root.panels,[chat('chat-a','conversation-a'),chat('chat-b','conversation-b')]);
+});
+
+test('docking a panel beside a selected group supports left right top and bottom while preserving panel identity',()=>{
+  const base=splitPanelGroup(createWorkspaceLayout('workspace-main',chat('chat-a','conversation-a'),'group-a'),'group-a','split-a','group-b','horizontal','after',chat('chat-b','conversation-b'));
+  const before=structuredClone(base);
+  for(const [axis,placement,expectedAxis,expectedFirst] of [
+    ['horizontal','before','horizontal','chat-b'],
+    ['horizontal','after','horizontal','chat-a'],
+    ['vertical','before','vertical','chat-b'],
+    ['vertical','after','vertical','chat-a'],
+  ]){
+    const moved=dockWorkspacePanel(base,'chat-b',{kind:'split',groupId:'group-a',splitId:`dock-${axis}-${placement}`,newGroupId:`dock-group-${axis}-${placement}`,axis,placement});
+    const locate=(node,id)=>node.type==='group'?node.panels.find(panel=>panel.id===id):locate(node.first,id)||locate(node.second,id);
+    const moving=locate(moved.root,'chat-b'),target=locate(moved.root,'chat-a');
+    assert.deepEqual(moving,chat('chat-b','conversation-b'));
+    assert.deepEqual(target,chat('chat-a','conversation-a'));
+    const findPair=(node)=>node.type==='group'?null:(node.first.type==='group'&&node.second.type==='group'&&[node.first.panels[0].id,node.second.panels[0].id].includes('chat-b')?[node.axis,node.first.panels[0].id]:findPair(node.first)||findPair(node.second));
+    const pair=findPair(moved.root);
+    assert.deepEqual(pair,[expectedAxis,expectedFirst]);
+  }
+  assert.deepEqual(base,before);
+});
+
+test('failed docking leaves original workspace recoverable',()=>{
+  const base=splitPanelGroup(createWorkspaceLayout('workspace-main',chat('chat-a','conversation-a'),'group-a'),'group-a','split-a','group-b','horizontal','after',chat('chat-b','conversation-b'));
+  const before=structuredClone(base);
+  assert.throws(()=>dockWorkspacePanel(base,'chat-b',{kind:'tab',groupId:'missing-group'}),WorkspaceLayoutError);
+  assert.throws(()=>dockWorkspacePanel(base,'chat-b',{kind:'split',groupId:'group-a',splitId:'split-a',newGroupId:'group-a',axis:'vertical',placement:'before'}),WorkspaceLayoutError);
+  assert.deepEqual(base,before);
+  assert.equal(validateWorkspaceLayout(base).root.type,'split');
 });
 
 test('layout limits split ratios and rejects duplicate canonical conversations',()=>{
