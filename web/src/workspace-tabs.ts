@@ -1,4 +1,22 @@
 export type PinnedWorkspaceTab = { id: string; pinned: boolean; temporary?: boolean };
+export type WorkspaceTabGroup = { id: string; name: string; color: 'cyan' | 'blue' | 'violet' | 'amber' | 'green'; collapsed: boolean };
+const groupColors = new Set<WorkspaceTabGroup['color']>(['cyan','blue','violet','amber','green']);
+
+export function readWorkspaceTabGroups(value: unknown): WorkspaceTabGroup[] {
+  if (!Array.isArray(value)) return [];
+  const groups: WorkspaceTabGroup[] = [];
+  const ids = new Set<string>();
+  for (const item of value.slice(0, 20)) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Partial<WorkspaceTabGroup>;
+    const id = typeof candidate.id === 'string' ? candidate.id.trim() : '';
+    const name = typeof candidate.name === 'string' ? candidate.name.trim().slice(0, 48) : '';
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || ids.has(id) || !name) continue;
+    groups.push({id,name,color:groupColors.has(candidate.color as WorkspaceTabGroup['color'])?candidate.color as WorkspaceTabGroup['color']:'cyan',collapsed:candidate.collapsed===true});
+    ids.add(id);
+  }
+  return groups;
+}
 
 export function toggleWorkspaceTabPin<T extends PinnedWorkspaceTab>(tabs: readonly T[], id: string): T[] {
   const target = tabs.find(tab => tab.id === id);
@@ -20,4 +38,27 @@ export function reorderWorkspaceTab<T extends PinnedWorkspaceTab>(tabs: readonly
 export function closeOtherWorkspaceTabs<T extends PinnedWorkspaceTab>(tabs: readonly T[], activeId: string): { kept: T[]; closed: T[] } {
   const kept = tabs.filter(tab => tab.id === activeId || tab.pinned);
   return { kept, closed: tabs.filter(tab => !kept.includes(tab)) };
+}
+
+export function orderWorkspaceTabs<T extends PinnedWorkspaceTab & { groupId?: string }>(tabs: readonly T[], groups: readonly WorkspaceTabGroup[]): T[] {
+  const groupOrder = new Map(groups.map((group,index)=>[group.id,index]));
+  return tabs.map((tab,index)=>({tab,index})).sort((left,right)=>Number(right.tab.pinned)-Number(left.tab.pinned)
+    || (groupOrder.get(left.tab.groupId||'')??groups.length)-(groupOrder.get(right.tab.groupId||'')??groups.length)
+    || left.index-right.index).map(item=>item.tab);
+}
+
+export function assignWorkspaceTabGroup<T extends { id: string; groupId?: string }>(tabs: readonly T[], tabId: string, groupId: string): T[] {
+  return tabs.map(tab=>tab.id===tabId?{...tab,groupId}:tab);
+}
+
+export function moveWorkspaceTabGroup(groups: readonly WorkspaceTabGroup[], groupId: string, direction: -1|1): WorkspaceTabGroup[] {
+  const next=[...groups],index=next.findIndex(group=>group.id===groupId),target=index+direction;
+  if(index<0||target<0||target>=next.length)return next;
+  [next[index],next[target]]=[next[target],next[index]];
+  return next;
+}
+
+export function closeWorkspaceTabGroup<T extends { groupId?: string }>(tabs: readonly T[], groupId: string): { kept:T[];closed:T[] } {
+  const closed=tabs.filter(tab=>tab.groupId===groupId);
+  return {kept:tabs.filter(tab=>tab.groupId!==groupId),closed};
 }

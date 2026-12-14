@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {closeOtherWorkspaceTabs,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
+import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeWorkspaceTabGroup,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
@@ -31,4 +31,34 @@ test('Close others keeps pinned tabs while closing unpinned tabs',()=>{
   const result=closeOtherWorkspaceTabs(grouped,'active');
   assert.deepEqual(result.kept.map(tab=>tab.id),['pin','active']);
   assert.deepEqual(result.closed.map(tab=>tab.id),['other']);
+});
+
+test('group metadata parsing bounds values and rejects duplicate or malformed groups',()=>{
+  assert.deepEqual(readWorkspaceTabGroups([
+    {id:'g1',name:'  Research  ',color:'violet',collapsed:true},
+    {id:'g1',name:'duplicate',color:'blue'},
+    {id:'bad id',name:'malformed'},
+    {id:'g2',name:'  ',color:'cyan'},
+    {id:'g3',name:'x'.repeat(60),color:'invalid'},
+  ]),[
+    {id:'g1',name:'Research',color:'violet',collapsed:true},
+    {id:'g3',name:'x'.repeat(48),color:'cyan',collapsed:false},
+  ]);
+});
+
+test('tabs can be assigned, ordered by group and ungrouped without changing identity',()=>{
+  const groups=[{id:'g2',name:'Build',color:'blue',collapsed:false},{id:'g1',name:'Research',color:'violet',collapsed:false}];
+  const assigned=assignWorkspaceTabGroup(tabs,'a','g1');
+  const mixed=assignWorkspaceTabGroup(assignWorkspaceTabGroup(assigned,'c','g2'),'b','g1');
+  assert.deepEqual(orderWorkspaceTabs(mixed,groups).map(tab=>[tab.id,tab.groupId]),[['c','g2'],['a','g1'],['b','g1']]);
+  assert.deepEqual(assignWorkspaceTabGroup(mixed,'a','').map(tab=>tab.id),['a','b','c']);
+});
+
+test('groups reorder and close as a unit while keeping the closed tab records available',()=>{
+  const groups=[{id:'g1',name:'One',color:'cyan',collapsed:false},{id:'g2',name:'Two',color:'blue',collapsed:true}];
+  assert.deepEqual(moveWorkspaceTabGroup(groups,'g2',-1).map(group=>group.id),['g2','g1']);
+  const grouped=[{id:'a',groupId:'g1'},{id:'b',groupId:'g1'},{id:'c',groupId:'g2'}];
+  const result=closeWorkspaceTabGroup(grouped,'g1');
+  assert.deepEqual(result.kept.map(tab=>tab.id),['c']);
+  assert.deepEqual(result.closed.map(tab=>tab.id),['a','b']);
 });

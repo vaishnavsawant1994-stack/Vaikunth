@@ -1,3 +1,9 @@
+# 2026-12-14 VUWE WM-01 conversation tab groups
+
+- Added tab group metadata and controls for creating/renaming groups, assigning tabs, color selection, ordering, collapse/expand and closing a group. Group layout is included in opt-in eligible-tab restoration; protected-folder member tabs are excluded from persisted group metadata.
+- Headed browser acceptance with synthetic chats verified group operations, active-tab availability while collapsed, and restoration of group membership/collapse state after reload. Synthetic records were purged and QA services stopped. `scripts/test-all.ps1` passed **407 backend tests**, **136 frontend tests**, pip consistency, TypeScript and Vite (**512.24 KB JS / 151.05 KB gzip**, existing chunk-size warning). Native acceptance is not claimed.
+- This VUWE slice does not change CHAT-C through CHAT-P phase status. No CHAT phase is newly qualified; v0.8 remains unqualified. See `VUWE-DEVELOPMENT-TRACKER.md` for the current VUWE matrix.
+
 # 2026-12-14 CHAT-I sanitized provider failure reporting
 
 # 2026-12-14 VUWE live multi-pane Chat slice

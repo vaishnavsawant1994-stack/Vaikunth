@@ -1,5 +1,12 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-01 conversation tab groups
+
+- Added bounded group metadata (name, color and collapsed state), saved-tab assignment/unassignment, group ordering, collapse/expand and close-group controls. Group association is persisted with the existing opt-in tab restoration record. Protected-folder member tabs are excluded from the persisted group metadata to avoid leaking private group names or routing.
+- Real browser acceptance used three disposable synthetic conversations: created/renamed groups, assigned tabs, changed group color, reordered groups, collapsed/expanded groups, reloaded after opt-in persistence and confirmed group association/collapse restoration, then closed a group. Collapse hides inactive member tabs while keeping the active tab available. Synthetic records were purged and QA services stopped.
+- `scripts/test-all.ps1` passed **407 backend tests**, **136 frontend tests**, pip consistency, TypeScript and Vite. The bundle is **512.24 KB JS / 151.05 KB gzip**; Vite reports the existing >500 KB chunk warning. Native tab-group acceptance is not verified.
+- This closes only the tab-group behavior slice. Context-menu actions, pinned-tab close protection, duplicate-view behavior and native acceptance remain open. **WM-01 remains partial; VUWE remains 0/93 accepted; v0.8 remains unqualified.**
+
 # 2026-12-14 WM-01 pinned conversation tabs
 
 - Added saved-conversation tab pinning with an explicit Pin/Unpin control. Pinned tabs are grouped before unpinned tabs, drag reorder is constrained within the same group, Temporary Chat cannot be pinned, and “Close others” keeps pinned tabs. The pin bit is included in the existing opt-in tab restoration record and rehydrates on restart.
