@@ -25,6 +25,7 @@ import {canOpenSplitConversation,existingBookmarkTargetTab,hasConversationChange
 import {queuedAssistantProvenanceIndex} from './chat-provenance-index';
 import {loadFolderScopedDraft as loadDraftContent} from './chat-recovery';
 import {SerializedTaskQueue} from './draft-recovery-queue';
+import {restoreDetachedChats} from './detached-chat-restore';
 import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
 import {existingConversationTabIndex,workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
 import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reorderWorkspaceTab as reorderTabsByPin,toggleWorkspaceTabPin} from './workspace-tabs';
@@ -80,6 +81,8 @@ function virtualListOrigin(box:HTMLElement,list:HTMLElement){
 
 let desktopShell=false;
 let detachedChatId:string|null=null;
+let desktopRestoreNotice:string|null=null;
+function reportDesktopRestoreNotice(message:string){desktopRestoreNotice=message;window.dispatchEvent(new CustomEvent('vaikunth-detached-chat-restore-notice'));}
 async function installDesktopBridge(){
   const {isTauri,invoke}=await import('@tauri-apps/api/core');
   if(!isTauri())return;
@@ -99,6 +102,15 @@ async function installDesktopBridge(){
   const {listen}=await import('@tauri-apps/api/event');
   await listen<string>('desktop-action',event=>window.dispatchEvent(new CustomEvent('vaikunth-desktop-action',{detail:event.payload})));
   await listen<string>('desktop-dock-chat',event=>window.dispatchEvent(new CustomEvent('vaikunth-desktop-dock-chat',{detail:event.payload})));
+  if(!config.detachedChatId){
+    void (async()=>{
+      try{
+        const restoreIds=await invoke<string[]>('desktop_restorable_chat_ids');
+        const failed=await restoreDetachedChats(restoreIds,chatId=>invoke('desktop_open_chat_window',{chatId}));
+        if(failed.length)reportDesktopRestoreNotice('Some detached Chats could not be restored. Reopen them from Chat history.');
+      }catch{reportDesktopRestoreNotice('Previously detached Chats could not be restored.');}
+    })();
+  }
 }
 async function sendDesktopTestNotification(){
   if(!desktopShell)throw Error('This capability is available in Vaikunth Desktop.');
@@ -706,6 +718,7 @@ function App() {
   }
   useEffect(()=>{void check();void refreshModels();void platformApi('/preferences').then(setPlatformPrefs).catch(()=>{});void chatApi<{auto_save:boolean;draft_recovery:boolean;restore_tabs:boolean}>('/preferences').then(async p=>{setAutosave(p.auto_save);setRestoreTabs(!!p.restore_tabs);let enabled=p.draft_recovery;try{if(!enabled&&localStorage.getItem('vaikunth.chat.draft_recovery')==='true'){await chatApi('/preferences','PUT',{auto_save:p.auto_save,draft_recovery:true,restore_tabs:!!p.restore_tabs});enabled=true;}}catch{}setDraftRecovery(enabled);setRestorePreferencesLoaded(true);}).catch(()=>setRestorePreferencesLoaded(true));},[]);
   function changeAutosave(v:boolean){setAutosave(v);void chatApi('/preferences','PUT',{auto_save:v,draft_recovery:draftRecovery,restore_tabs:restoreTabs}).catch(e=>{setAutosave(!v);setSavedNotice('Auto-save preference could not be saved: '+e.message);});}
+  useEffect(()=>{const show=()=>{if(desktopRestoreNotice){setSavedNotice(desktopRestoreNotice);desktopRestoreNotice=null;}};show();window.addEventListener('vaikunth-detached-chat-restore-notice',show);return()=>window.removeEventListener('vaikunth-detached-chat-restore-notice',show);},[]);
   function queueDraftRecoveryOperation<T>(operation:()=>Promise<T>){return draftRecoveryQueue.current.run(operation);}
   function clearLegacyDraftCopy(id:string){try{localStorage.removeItem('vaikunth.chat.draft.'+id);}catch{}}
   function saveRecoveredDraft(id:string,payload:{content:string;revision:string;chat_id:string|null;folder_id:string;independent:boolean}){return queueDraftRecoveryOperation(async()=>{await chatApi('/drafts/'+encodeURIComponent(id),'PUT',payload);clearLegacyDraftCopy(id);});}

@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {restoreDetachedChats} from '../src/detached-chat-restore.ts';
+
+test('restored detached chats open sequentially, canonicalize IDs, and continue after one failure',async()=>{
+  const calls=[];
+  const ids=[
+    'D176EB95-C992-4D03-8189-C51C150C91C1',
+    'not-a-chat-id',
+    '6E8BB734-E56A-420B-A78C-2615A7BC0000',
+    'd176eb95-c992-4d03-8189-c51c150c91c1',
+  ];
+  const failed=await restoreDetachedChats(ids,async id=>{
+    calls.push(id);
+    if(id==='6e8bb734-e56a-420b-a78c-2615a7bc0000')throw new Error('transient open failure');
+  });
+  assert.deepEqual(calls,[
+    'd176eb95-c992-4d03-8189-c51c150c91c1',
+    '6e8bb734-e56a-420b-a78c-2615a7bc0000',
+  ]);
+  assert.deepEqual(failed,['6e8bb734-e56a-420b-a78c-2615a7bc0000']);
+});
+
+test('restoration is bounded to eight valid unique chats',async()=>{
+  const ids=Array.from({length:10},()=>randomUUID());
+  const calls=[];
+  const failed=await restoreDetachedChats(['invalid',...ids,ids[0]],async id=>calls.push(id));
+  assert.equal(calls.length,8);
+  assert.equal(new Set(calls).size,8);
+  assert.deepEqual(failed,[]);
+});

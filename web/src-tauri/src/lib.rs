@@ -21,6 +21,8 @@ use tauri_plugin_notification::NotificationExt;
 
 struct Runtime(Mutex<RuntimeProcess>);
 struct MiniWindowCloseAuthorization(AtomicBool);
+struct DetachedChatSessionLock(Mutex<()>);
+struct DesktopShutdownRequested(AtomicBool);
 struct RuntimeProcess {
     child: Option<Child>,
     base_url: String,
@@ -211,6 +213,16 @@ fn detached_chat_record_allowed(record: &serde_json::Value) -> bool {
             .and_then(serde_json::Value::as_str)
             .unwrap_or("")
             .is_empty()
+        && meta
+            .get("project")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .is_empty()
+        && meta
+            .get("task")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .is_empty()
         && record
             .get("id")
             .and_then(serde_json::Value::as_str)
@@ -244,16 +256,21 @@ async fn desktop_open_chat_window(
         .send()
         .map_err(|_| "Saved conversation could not be checked.".to_string())?;
     if !response.status().is_success() {
+        if response.status().as_u16() == 403 || response.status().as_u16() == 404 {
+            let _ = update_detached_chat_session(&app, &id, false);
+        }
         return Err("Only an existing saved conversation can open in a detached window.".into());
     }
     let record: serde_json::Value = response
         .json()
         .map_err(|_| "Saved conversation metadata is invalid.".to_string())?;
     if !detached_chat_record_allowed(&record) {
+        let _ = update_detached_chat_session(&app, &id, false);
         return Err("Temporary, archived, deleted, or folder-scoped conversations cannot open in a detached window.".into());
     }
     let label = format!("detached-chat-{id}");
     if let Some(window) = app.get_webview_window(&label) {
+        update_detached_chat_session(&app, &id, true)?;
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -279,6 +296,7 @@ async fn desktop_open_chat_window(
         .filter(|character| !character.is_control())
         .take(80)
         .collect::<String>();
+    update_detached_chat_session(&app, &id, true)?;
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title(format!("Vaikunth — {title}"))
         .inner_size(900.0, 720.0)
@@ -286,7 +304,10 @@ async fn desktop_open_chat_window(
         .center()
         .resizable(true)
         .build()
-        .map_err(|_| "Windows could not create the detached Chat window.".to_string())?;
+        .map_err(|_| {
+            let _ = update_detached_chat_session(&app, &id, false);
+            "Windows could not create the detached Chat window.".to_string()
+        })?;
     restore_detached_window(&app, &window);
     Ok(())
 }
@@ -307,11 +328,30 @@ fn desktop_dock_chat_window(
     let _ = main.unminimize();
     main.set_focus()
         .map_err(|_| "Main Vaikunth window could not be focused.".to_string())?;
-    main.emit("desktop-dock-chat", id)
+    main.emit("desktop-dock-chat", &id)
         .map_err(|_| "The conversation could not be sent to the main workspace.".to_string())?;
     window
         .close()
-        .map_err(|_| "The detached window could not be closed after docking.".to_string())
+        .map_err(|_| "The detached window could not be closed after docking.".to_string())?;
+    update_detached_chat_session(&app, &id, false)
+}
+
+#[tauri::command]
+fn desktop_restorable_chat_ids(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+) -> Result<Vec<String>, String> {
+    if window.label() != "main" {
+        return Err("Only the main Vaikunth window can restore detached Chats.".into());
+    }
+    let lock = app.state::<DetachedChatSessionLock>();
+    let _guard = lock
+        .0
+        .lock()
+        .map_err(|_| "Detached Chat session state is unavailable.".to_string())?;
+    let path = detached_chat_sessions_file(&app)
+        .ok_or_else(|| "Detached Chat session storage is unavailable.".to_string())?;
+    Ok(read_detached_chat_ids(&path))
 }
 
 #[tauri::command]
@@ -524,6 +564,93 @@ fn detached_window_state_file(app: &tauri::AppHandle, label: &str) -> Option<std
         .filter(|path| path.is_absolute())
         .or(app_config_dir)?;
     detached_window_state_path(&directory, label)
+}
+
+fn detached_chat_sessions_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let app_config_dir = app.path().app_config_dir().ok();
+    let override_dir = std::env::var_os("VAIKUNTH_WINDOW_STATE_DIR").map(std::path::PathBuf::from);
+    let directory = override_dir
+        .filter(|path| path.is_absolute())
+        .or(app_config_dir)?;
+    Some(directory.join("detached-chat-sessions.json"))
+}
+
+fn normalized_detached_chat_ids(ids: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut normalized = Vec::new();
+    for id in ids {
+        let Ok(parsed) = uuid::Uuid::parse_str(&id) else {
+            continue;
+        };
+        let id = parsed.to_string();
+        if !normalized.contains(&id) {
+            normalized.push(id);
+            if normalized.len() == 8 {
+                break;
+            }
+        }
+    }
+    normalized
+}
+
+fn read_detached_chat_ids(path: &std::path::Path) -> Vec<String> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let Ok(ids) = serde_json::from_slice::<Vec<String>>(&bytes) else {
+        return Vec::new();
+    };
+    normalized_detached_chat_ids(ids)
+}
+
+fn write_detached_chat_ids(path: &std::path::Path, ids: &[String]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Detached Chat session path is invalid.".to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|_| "Detached Chat session storage could not be created.".to_string())?;
+    let normalized = normalized_detached_chat_ids(ids.iter().cloned());
+    let bytes = serde_json::to_vec(&normalized)
+        .map_err(|_| "Detached Chat session state could not be encoded.".to_string())?;
+    let temp = path.with_extension("tmp");
+    std::fs::write(&temp, bytes)
+        .map_err(|_| "Detached Chat session state could not be written.".to_string())?;
+    std::fs::rename(&temp, path)
+        .map_err(|_| "Detached Chat session state could not be committed.".to_string())
+}
+
+fn update_detached_chat_ids(ids: &[String], id: &str, open: bool) -> Result<Vec<String>, String> {
+    let id = uuid::Uuid::parse_str(id)
+        .map_err(|_| "A canonical conversation ID is required.".to_string())?
+        .to_string();
+    let mut next = normalized_detached_chat_ids(ids.iter().cloned());
+    if open {
+        if !next.contains(&id) {
+            if next.len() >= 8 {
+                return Err("At most eight detached Chats can be restored.".into());
+            }
+            next.push(id);
+        }
+    } else {
+        next.retain(|existing| existing != &id);
+    }
+    Ok(next)
+}
+
+fn update_detached_chat_session(
+    app: &tauri::AppHandle,
+    id: &str,
+    open: bool,
+) -> Result<(), String> {
+    let lock = app.state::<DetachedChatSessionLock>();
+    let _guard = lock
+        .0
+        .lock()
+        .map_err(|_| "Detached Chat session state is unavailable.".to_string())?;
+    let path = detached_chat_sessions_file(app)
+        .ok_or_else(|| "Detached Chat session storage is unavailable.".to_string())?;
+    let current = read_detached_chat_ids(&path);
+    let next = update_detached_chat_ids(&current, id, open)?;
+    write_detached_chat_ids(&path, &next)
 }
 
 fn resolve_window_state_path(
@@ -896,6 +1023,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(Runtime(Mutex::new(RuntimeProcess::default())))
         .manage(MiniWindowCloseAuthorization(AtomicBool::new(false)))
+        .manage(DetachedChatSessionLock(Mutex::new(())))
+        .manage(DesktopShutdownRequested(AtomicBool::new(false)))
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -922,6 +1051,7 @@ pub fn run() {
             desktop_notify,
             desktop_open_chat_window,
             desktop_dock_chat_window,
+            desktop_restorable_chat_ids,
             desktop_open_mini_window,
             desktop_open_main_window,
             desktop_close_mini_window,
@@ -976,7 +1106,12 @@ pub fn run() {
                 .menu(&menu)
                 .tooltip("Vaikunth Desktop")
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "exit" => app.exit(0),
+                    "exit" => {
+                        if let Some(state) = app.try_state::<DesktopShutdownRequested>() {
+                            state.0.store(true, Ordering::Release);
+                        }
+                        app.exit(0)
+                    }
                     "new-chat" => emit_action(app, "new-chat"),
                     "search" => emit_action(app, "search"),
                     "today" => emit_action(app, "today"),
@@ -1012,6 +1147,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Vaikunth Desktop");
     app.run(|app, event| match event {
+        RunEvent::ExitRequested { .. } => {
+            if let Some(state) = app.try_state::<DesktopShutdownRequested>() {
+                state.0.store(true, Ordering::Release);
+            }
+        }
         RunEvent::Exit => {
             if let Some(runtime) = app.try_state::<Runtime>() {
                 stop_backend(&runtime);
@@ -1035,6 +1175,24 @@ pub fn run() {
                 let _ = app.emit_to("mini-vaikunth", "mini-close-requested", ());
             }
         }
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::CloseRequested { .. },
+            ..
+        } => {
+            if label == "main" {
+                if let Some(state) = app.try_state::<DesktopShutdownRequested>() {
+                    state.0.store(true, Ordering::Release);
+                }
+            } else if let Some(id) = detached_chat_id_from_label(&label) {
+                let shutting_down = app
+                    .try_state::<DesktopShutdownRequested>()
+                    .is_some_and(|state| state.0.load(Ordering::Acquire));
+                if !shutting_down {
+                    let _ = update_detached_chat_session(app, &id, false);
+                }
+            }
+        }
         _ => {}
     });
 }
@@ -1053,6 +1211,8 @@ mod tests {
             serde_json::json!({"deleted":true,"folder":""}),
             serde_json::json!({"temporary":true,"folder":""}),
             serde_json::json!({"folder":"private-folder"}),
+            serde_json::json!({"folder":"","project":"project-id"}),
+            serde_json::json!({"folder":"","task":"task-id"}),
         ] {
             assert!(!detached_chat_record_allowed(
                 &serde_json::json!({"id":id,"meta":meta})
@@ -1107,6 +1267,53 @@ mod tests {
             None
         );
         assert_eq!(detached_window_state_path(&directory, "main"), None);
+    }
+
+    #[test]
+    fn detached_chat_restore_ids_are_canonical_unique_and_bounded() {
+        let first = uuid::Uuid::new_v4().to_string();
+        let second = uuid::Uuid::new_v4().to_string();
+        let mixed_case = first.to_uppercase();
+        let ids = normalized_detached_chat_ids([
+            mixed_case,
+            "not-a-uuid".into(),
+            first.clone(),
+            second.clone(),
+        ]);
+        assert_eq!(ids, vec![first, second]);
+
+        let full = (0..10).map(|_| uuid::Uuid::new_v4().to_string());
+        assert_eq!(normalized_detached_chat_ids(full).len(), 8);
+    }
+
+    #[test]
+    fn detached_chat_restore_session_updates_are_idempotent_and_capped() {
+        let first = uuid::Uuid::new_v4().to_string();
+        let opened = update_detached_chat_ids(&[], &first, true).unwrap();
+        assert_eq!(
+            update_detached_chat_ids(&opened, &first, true).unwrap(),
+            opened
+        );
+
+        let full: Vec<_> = (0..8).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        assert!(update_detached_chat_ids(&full, &uuid::Uuid::new_v4().to_string(), true).is_err());
+        let closed = update_detached_chat_ids(&full, &full[3], false).unwrap();
+        assert_eq!(closed.len(), 7);
+        assert!(!closed.contains(&full[3]));
+    }
+
+    #[test]
+    fn detached_chat_restore_file_round_trips_only_valid_ids() {
+        let directory =
+            std::env::temp_dir().join(format!("vaikunth-detached-qa-{}", uuid::Uuid::new_v4()));
+        let path = directory.join("detached-chat-sessions.json");
+        let id = uuid::Uuid::new_v4().to_string();
+        assert!(write_detached_chat_ids(&path, &[id.clone(), "invalid".into()]).is_ok());
+        assert_eq!(read_detached_chat_ids(&path), vec![id]);
+        let replacement = uuid::Uuid::new_v4().to_string();
+        assert!(write_detached_chat_ids(&path, std::slice::from_ref(&replacement)).is_ok());
+        assert_eq!(read_detached_chat_ids(&path), vec![replacement]);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
