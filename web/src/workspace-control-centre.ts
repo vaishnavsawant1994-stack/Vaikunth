@@ -20,6 +20,27 @@ export type ControlCentreRequestRow = {
   state: 'running' | 'queued';
 };
 
+export type ControlCentreHistoryRow = {
+  requestId: string;
+  conversationId: string | null;
+  state: 'completed' | 'failed' | 'cancelled';
+  model: string;
+  provider: string;
+  durationMs: number;
+  updatedAt: number;
+};
+
+/** Keep only bounded, content-free session telemetry for the Control Centre. */
+export function appendControlCentreHistory(
+  history: readonly ControlCentreHistoryRow[],
+  row: ControlCentreHistoryRow,
+  limit = 20,
+): ControlCentreHistoryRow[] {
+  if (!row.requestId || !Number.isFinite(row.durationMs) || row.durationMs < 0) return [...history];
+  const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  return [...history.filter(item => item.requestId !== row.requestId), row].slice(-boundedLimit);
+}
+
 /** Build content-free request rows. Never copy prompt or response text into the Control Centre. */
 export function controlCentreRequestRows(
   running: ControlCentreRequestInput | null,
