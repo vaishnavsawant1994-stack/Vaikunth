@@ -48,3 +48,19 @@ test('every arrangement preserves all pane identities from one through nine pane
     }
   }
 });
+
+test('hybrid layouts place live module panel references beside Chat without duplicating identities',()=>{
+  const mixed=[
+    {id:'chat-primary',kind:'chat',conversationId:'conversation-1'},
+    {id:'chat-research',kind:'chat',conversationId:'conversation-2'},
+    {id:'files-main',kind:'files'},
+    {id:'tasks-main',kind:'tasks'},
+    {id:'memory-main',kind:'memory'},
+    {id:'knowledge-main',kind:'knowledge'},
+  ];
+  const layout=createChatWorkspaceLayout(mixed,'balanced','hybrid-workspace');
+  const grid=workspaceGridForLayout(layout);
+  assert.deepEqual(Object.keys(grid.placements).sort(),mixed.map(panel=>panel.id).sort());
+  assert.equal(layout.workspaceId,'hybrid-workspace');
+  assert.throws(()=>createChatWorkspaceLayout([...mixed,{id:'files-main',kind:'files'}],'columns'));
+});

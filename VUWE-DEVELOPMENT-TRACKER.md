@@ -1,3 +1,17 @@
+# 2026-12-14 WM-10 live browser follow-up
+
+- Isolated browser profile `.local/qa-wm10-20261214` was served on API port 8137 and Vite port 5175 because port 8000 was already occupied; the existing listener was left untouched. Playwright opened the actual Vaikunth UI and opened Files, Tasks, Memory, and Knowledge beside Chat. The snapshots showed the real Managed local files controls, task record form, Memory library/privacy controls, and Knowledge library/import form. A five-panel live composition rendered. No model prompt was sent and no user data was created.
+- The first click exposed the strict layout validator rejecting the UI-only `page` field. The live-panel projection now passes only the serializable `{id,kind}` reference into the canonical layout tree. After this fix, the same four panel additions succeeded; Playwright reported zero browser console errors. Screenshot: `.local/qa-wm10-20261214/wm10-hybrid-panels.png` (ignored local evidence). Isolated Vaikunth browser/backend processes were stopped with the project stop script.
+- After the boundary fix, `web/npm test` passed **160/160**, and `web/npm run build` passed TypeScript/Vite (**559.27 KB JS / 164.52 KB gzip**, existing >500 KB warning). The preceding full `scripts/test-all.ps1` run passed **408 backend / 160 frontend** and build before the one-line correction. `scripts/test-desktop.ps1` passed **Rust 14/14**, Cargo check and runtime/security **3/3**; Rust code was unchanged by the correction.
+- WM-10 remains partial: only four of the requested support kinds are wired; Activity, Notes and Control Centre, scoped project/folder combinations and native desktop interaction are still open. Browser smoke testing did not exercise data authorization, panel close confirmation, persistence or model workflows. VUWE-R043-R046 remain Not accepted; VUWE remains **0/93 accepted** and v0.8 remains unqualified.
+
+# 2026-12-14 WM-10 hybrid workspace implementation slice
+
+- Added live workspace controls to open the existing Files, Tasks, Memory, and Knowledge module pages alongside the primary Chat and secondary Chat panes. The panels reuse `EverydayPage` and its existing local APIs/components; this slice adds no duplicate record store or mock module content. Panel references have stable per-open IDs and remain mounted when recursive layout order changes. Closing a panel explicitly warns that transient form fields will be discarded.
+- The mixed Chat/module panel set participates in the existing validated recursive grid. Chat pane capacity accounts for supporting panels and the workspace enforces the existing nine-panel limit. Narrow layouts retain a vertical-scroll fallback.
+- `web/npm test` passed **160/160**; `web/npm run build` passed TypeScript and Vite (**559.14 KB JS / 164.48 KB gzip**, existing >500 KB warning). `git diff --check` passed. No backend or Rust source changed in this slice.
+- This is source/build evidence only. Actual browser/native interaction for each module, repeated add/close/reorder state checks, project/folder authorization when co-located, and representative composition acceptance have not been performed. WM-10 remains partial and VUWE-R043-R046 remain Not accepted. Activity, Notes, and Control Centre are not yet exposed as live hybrid panels. VUWE remains **0/93 accepted**; v0.8 remains unqualified.
+
 # Vaikunth Unified Workspace Engine (VUWE)
 
 # 2026-12-14 WM-08 native Mini Vaikunth routing and lifecycle follow-up
