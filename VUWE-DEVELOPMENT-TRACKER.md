@@ -1,3 +1,7 @@
+# 2026-12-14 WM-13 focus-origin action slice
+
+- Recent request history now includes a Focus Chat action. It switches to the originating tab while open, reopens the canonical saved conversation by ID when the source tab is closed, and reports when a closed unsaved Chat cannot be reopened. It stores no prompt/reply text. Frontend tests passed **179/179** and TypeScript/Vite passed (**594.45 KB JS / 174.11 KB gzip**, existing chunk warning). This action has compile/unit coverage but its click path has not yet received browser/native acceptance. WM-13 remains partial; VUWE remains **0/93 accepted**.
+
 # 2026-12-14 WM-13 session request history slice
 
 - Control Centre now keeps the latest 20 completed, failed, or cancelled request metadata rows in memory for the current app session. It records stable request identity, canonical saved-conversation ID when available, model/provider and elapsed inference time. It never stores prompt/reply text; Temporary and protected Chat are excluded. The history is explicitly session-only and is not written to browser storage or the backend.
@@ -208,7 +212,7 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-10 | Hybrid workspace | Partial | Seven live module panel kinds are connected; scoped/native acceptance remains |
 | WM-11 | Virtual and project workspaces | Partial | Live selector, isolated tab/group sessions and opt-in restore references; available Chat split topology reapplies on workspace switch while unscoped module panels are dropped; project link/scope, duplicate layout application and native acceptance remain |
 | WM-12 | Snapshots and recovery | Partial | Manual and opt-in debounced automatic v2 reference-only snapshots; one rolling auto entry per workspace, no content/drafts, and split ratios stored. A validated previous-generation fallback recovers from interrupted writes/corrupt primary data. Web acceptance covers opt-in/off, replacement, draft exclusion, two canonical tabs, a tab group, and one split-ratio round trip; native dev restart accepted for a synthetic saved Chat and automatic preference. Packaged installer, nested/multi-pane layouts, floating/detached geometry, real crash durability, recovery authorization matrix and integrated recovery remain open |
-| WM-13 | Control Centre | Partial | Live workspace summary, request identity/origin/model, cancellation and queue removal, CPU/RAM/local-runtime metrics, and bounded session-only content-free request outcome/provider/duration history implemented; interactive browser/native acceptance and broader control surface remain |
+| WM-13 | Control Centre | Partial | Live workspace summary, request identity/origin/model, cancellation and queue removal, CPU/RAM/local-runtime metrics, and bounded session-only content-free request outcome/provider/duration history and focus-origin action implemented; request history display has browser acceptance, but focus action/native interaction and broader control surface remain unaccepted |
 | WM-14 | Cross-chat collaboration | Pending | Explicit source selection, citations, scope boundaries and acceptance |
 | WM-15 | Master Chat | Pending | Supervised orchestration, bounded delegation and review controls |
 | WM-16 | Resource management | Pending | Hardware-aware scheduling, limits, observability and recovery |

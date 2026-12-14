@@ -22,6 +22,7 @@ export type ControlCentreRequestRow = {
 
 export type ControlCentreHistoryRow = {
   requestId: string;
+  tabId: string;
   conversationId: string | null;
   state: 'completed' | 'failed' | 'cancelled';
   model: string;

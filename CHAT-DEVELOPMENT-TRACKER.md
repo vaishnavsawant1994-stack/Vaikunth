@@ -1,3 +1,7 @@
+# 2026-12-14 VUWE WM-13 focus-origin checkpoint
+
+- Added Control Centre navigation back to the originating open tab or saved Chat. The focus action has not yet been interactively accepted. Frontend tests passed **179/179**, TypeScript/Vite passed (**594.45 KB JS / 174.11 KB gzip**, existing warning). Advanced Chat phase acceptance is unchanged; CHAT-P and v0.8 remain unqualified.
+
 # 2026-12-14 VUWE WM-13 Control Centre history checkpoint
 
 - Added bounded session-only content-free request outcome/provider/duration history in the workspace Control Centre. Temporary and protected chats are excluded; prompts and responses are not retained. Full regression passed **408 backend / 179 frontend**; TypeScript/Vite passed (**593.98 KB JS / 174.03 KB gzip**, existing chunk warning), and desktop Rust **14/14**, Cargo check, runtime/security **3/3** passed. Headed-browser smoke acceptance opened the panel and observed a completed synthetic local-model request row; no cloud call or private history was used. No Advanced Chat phase acceptance changed; CHAT-P and v0.8 remain unqualified.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {appendControlCentreHistory,controlCentreRequestRows} from '../src/workspace-control-centre.ts';
 
 test('control centre keeps bounded session-only request metadata and replaces duplicate IDs',()=>{
-  const first={requestId:'req-1',conversationId:'chat-1',state:'completed',model:'local-model',provider:'local',durationMs:1200,updatedAt:1};
+  const first={requestId:'req-1',tabId:'tab-1',conversationId:'chat-1',state:'completed',model:'local-model',provider:'local',durationMs:1200,updatedAt:1};
   const rows=appendControlCentreHistory([],first,2);
   const replaced=appendControlCentreHistory(rows,{...first,state:'failed',durationMs:800,updatedAt:2},2);
   assert.equal(replaced.length,1);
