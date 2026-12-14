@@ -13,7 +13,8 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
@@ -149,15 +150,27 @@ impl Default for RuntimeProcess {
 struct RuntimeConfig {
     api_base_url: String,
     token: String,
+    detached_chat_id: Option<String>,
 }
 
 #[tauri::command]
-fn desktop_runtime_config(runtime: State<'_, Runtime>) -> Result<RuntimeConfig, String> {
+fn desktop_runtime_config(
+    window: WebviewWindow,
+    runtime: State<'_, Runtime>,
+) -> Result<RuntimeConfig, String> {
     let runtime = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
     Ok(RuntimeConfig {
         api_base_url: runtime.base_url.clone(),
         token: runtime.token.clone(),
+        detached_chat_id: detached_chat_id_from_label(window.label()),
     })
+}
+
+fn detached_chat_id_from_label(label: &str) -> Option<String> {
+    let id = label.strip_prefix("detached-chat-")?;
+    uuid::Uuid::parse_str(id)
+        .ok()
+        .map(|parsed| parsed.to_string())
 }
 
 #[tauri::command]
@@ -201,7 +214,7 @@ fn detached_chat_record_allowed(record: &serde_json::Value) -> bool {
 }
 
 #[tauri::command]
-fn desktop_open_chat_window(
+async fn desktop_open_chat_window(
     app: tauri::AppHandle,
     runtime: State<'_, Runtime>,
     chat_id: String,
@@ -261,8 +274,7 @@ fn desktop_open_chat_window(
         .filter(|character| !character.is_control())
         .take(80)
         .collect::<String>();
-    let url = WebviewUrl::App(format!("index.html?detachedChat={id}").into());
-    WebviewWindowBuilder::new(&app, &label, url)
+    WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title(format!("Vaikunth — {title}"))
         .inner_size(900.0, 720.0)
         .min_inner_size(640.0, 520.0)
@@ -935,6 +947,20 @@ mod tests {
         assert!(!detached_chat_record_allowed(
             &serde_json::json!({"id":"not-a-uuid","meta":{}})
         ));
+    }
+
+    #[test]
+    fn detached_chat_identity_is_read_from_native_window_label() {
+        let id = "d176eb95-c992-4d03-8189-c51c150c91c1";
+        assert_eq!(
+            detached_chat_id_from_label(&format!("detached-chat-{id}")),
+            Some(id.into())
+        );
+        assert_eq!(detached_chat_id_from_label("main"), None);
+        assert_eq!(
+            detached_chat_id_from_label("detached-chat-not-a-uuid"),
+            None
+        );
     }
 
     #[test]

@@ -65,7 +65,7 @@ import type {VirtualWorkspaceRegistry} from './virtual-workspaces';
 import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from './workspace-snapshots';
 import type {WorkspaceSnapshot,WorkspaceSnapshotTabRef} from './workspace-snapshots';
 
-type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
+type DesktopRuntimeConfig = {apiBaseUrl:string;token:string;detachedChatId:string|null};
 
 function MeasuredVirtualRow({id,onMeasure,children}:{id:string;onMeasure:(id:string,height:number)=>void;children:ReactNode}){
   const ref=useRef<HTMLDivElement>(null);
@@ -78,11 +78,13 @@ function virtualListOrigin(box:HTMLElement,list:HTMLElement){
 }
 
 let desktopShell=false;
+let detachedChatId:string|null=null;
 async function installDesktopBridge(){
   const {isTauri,invoke}=await import('@tauri-apps/api/core');
   if(!isTauri())return;
   desktopShell=true;
   const config=await invoke<DesktopRuntimeConfig>('desktop_runtime_config');
+  detachedChatId=config.detachedChatId;
   window.__vaikunthOpenDesktopWebSocket=(path)=>createDesktopWebSocket(config.apiBaseUrl,config.token,path);
   const original=window.fetch.bind(window);
   window.fetch=((input:RequestInfo|URL,init?:RequestInit)=>{
@@ -920,7 +922,7 @@ function App() {
   function loadConversation(m:Message[],id?:string){if(id){void chatApi<ChatDocument>('/chats/'+encodeURIComponent(id)+'?include_messages=false').then(openDocument).catch(e=>setSavedNotice(String(e.message||e)));return;}if(navigationBlocked||busy.current)return;createWorkspaceTab();setMessages(m);setDraft('');setError('');setUseContext(false);setContextCount(0);setSavedNotice('');setDetailTab('Chat');navigate('chat');settingsDialog.current?.close();}
   async function applyDocument(c:ChatDocument){const request=++historyRequest.current;createIdempotencyKey.current='';appendIdempotency.current='';setActiveChat({...c,messages:[]});setNewMeta(c.meta);setTemporary(false);setMessages([]);historySnapshot.current=[];setHistoryOffset(0);setHistoryTotal(c.message_count||0);setHistoryLoading(true);setDraft('');setError('');setUseContext(false);setContextPreview('');setContextSourceCitations([]);setContextCount(0);setSavedNotice('');setDetailTab('Chat');setEditIndex(null);setChatPanel(true);navigate('chat');settingsDialog.current?.close();try{const total=c.message_count||0,offset=Math.max(0,total-50);const page=await chatApi<{messages:Message[];offset:number;total:number;revision:string}>('/chats/'+c.id+'/messages?offset='+offset+'&limit=50');if(request!==historyRequest.current)return;setMessages(page.messages);historySnapshot.current=page.messages;setActiveChat({...c,revision:page.revision,messages:page.messages});setHistoryOffset(page.offset);setHistoryTotal(page.total);}catch(e){if(request===historyRequest.current)setError(e instanceof Error?e.message:'Could not load conversation history.');}finally{if(request===historyRequest.current)setHistoryLoading(false);}}
   function openDocument(c:ChatDocument){if(navigationBlocked||saveInFlight.current||c.meta.archived||c.meta.deleted)return;const existing=tabsRef.current.find(t=>t.chat?.id===c.id);if(existing){switchTab(existing.id);return;}createWorkspaceTab();void applyDocument(c);}
-  useEffect(()=>{if(!desktopShell)return;const id=new URLSearchParams(window.location.search).get('detachedChat');if(!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return;let active=true;void chatApi<ChatDocument>('/chats/'+encodeURIComponent(id)+'?include_messages=false').then(chat=>{if(active)openDocument(chat);}).catch(error=>setSavedNotice('Detached conversation could not be opened: '+(error instanceof Error?error.message:'invalid conversation')));return()=>{active=false;};},[]);
+  useEffect(()=>{if(!desktopShell)return;const id=detachedChatId||new URLSearchParams(window.location.search).get('detachedChat');if(!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return;let active=true;void chatApi<ChatDocument>('/chats/'+encodeURIComponent(id)+'?include_messages=false').then(chat=>{if(active)openDocument(chat);}).catch(error=>setSavedNotice('Detached conversation could not be opened: '+(error instanceof Error?error.message:'invalid conversation')));return()=>{active=false;};},[]);
   async function detachSplitConversation(id:string):Promise<boolean>{try{const {invoke}=await import('@tauri-apps/api/core');await invoke('desktop_open_chat_window',{chatId:id});return true;}catch(error){setSavedNotice('Native Chat window could not be opened: '+(error instanceof Error?error.message:'desktop capability unavailable'));return false;}}
   async function openMiniVaikunth(){try{const {invoke}=await import('@tauri-apps/api/core');await invoke('desktop_open_mini_window');}catch(error){setSavedNotice('Mini Vaikunth could not be opened: '+(error instanceof Error?error.message:'desktop capability unavailable'));}}
   function splitDirtyState(chatId:string){
