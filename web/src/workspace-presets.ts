@@ -2,7 +2,7 @@ import type {ChatArrangement} from './workspace-grid';
 
 export type WorkspacePreset={id:string;name:string;arrangement:ChatArrangement;ratios:number[]};
 const KEY='vaikunth.workspace.presets.v1';
-const arrangements=new Set<ChatArrangement>(['balanced','primary-stack','columns','rows']);
+const arrangements=new Set<ChatArrangement>(['balanced','primary-stack','columns','rows','grid']);
 const validRatio=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=.15&&value<=.85;
 
 export function parseWorkspacePresets(value:unknown):WorkspacePreset[]{

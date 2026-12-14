@@ -1,3 +1,15 @@
+# 2026-12-15 WM-04 Focus Mode shortcut implementation
+
+- Added `Ctrl+Alt+Shift+F` to toggle split-pane Focus Mode from the global keyboard handler and command palette. The shortcut avoids editable fields; with no split Chat open, it reports that a split Chat is required. Command label and help text reflect enter/exit behavior.
+- Regression/build verification: `web/npm test` passed **200/200**; TypeScript and Vite passed (**625.39 KB JS / 182.88 KB gzip**, existing chunk-size warning). Unit tests cover the resolver and editable-field exclusion. The shortcut has not yet had live browser or native key-injection acceptance.
+- WM-04 remains Partial pending live shortcut acceptance, explicit maximize/reset and workspace-wide restart integration. VUWE remains **0/93 accepted**; v0.8 remains unqualified.
+
+# 2026-12-15 WM-04 grid preset integration
+
+- Extended saved workspace preset validation to retain the new `grid` arrangement and added the grid arrangement command to the searchable command palette. Regression coverage checks both paths.
+- Verification: `web/npm test` passed **200/200**; `web/npm run build` passed TypeScript and Vite (**624.94 KB JS / 182.71 KB gzip**, existing >500 KB chunk warning).
+- This closes the model/command availability gap for grid presets only. Saved grid preset interaction, keyboard Focus Mode, maximize/reset, and workspace-wide restart integration remain unaccepted. WM-04 remains Partial; VUWE remains **0/93 accepted**; v0.8 remains unqualified.
+
 # 2026-12-15 WM-03 named one-to-nine layout presets
 
 - Added named presets for 1 pane, side-by-side and stacked 2-pane layouts, 3 columns, primary-plus-stack, and 4-9 pane grids. Resizing retains the conversations already assigned to visible panes; manual arrangement supports the grid mode.
@@ -327,7 +339,7 @@ The recursive layout model is wired into the live Chat renderer through `web/src
 | WM-01 | Advanced tabs and tab groups | Partial foundation | Duplicate-view semantics, broader tab/session edge cases, native tab/group acceptance and remaining interaction-state indicators |
 | WM-02 | Flexible split engine | Partial implementation | Recursive live Chat geometry and bounded accessible ratio controls implemented; drag-to-split, keyboard resizing, arbitrary live panel movement, native acceptance and comprehensive layout interactions remain |
 | WM-03 | Multi-chat grids | Partial implementation | Browser acceptance covers all 11 named presets across 1-9 distinct synthetic Chats and validates visible row composition; native acceptance, keyboard pane switching, resource profiling and broader independent-state acceptance remain |
-| WM-04 | Custom layouts and Focus Mode | Partial | Desktop/compact Focus Mode and restore; saved arrangement/ratio preset create/apply/rename/delete implemented. Keyboard Focus Mode shortcut, explicit maximize/reset and workspace-wide restart integration remain |
+| WM-04 | Custom layouts and Focus Mode | Partial | Desktop/compact Focus Mode and restore; saved arrangement/ratio presets including grid; keyboard toggle shortcut implemented. Live browser/native shortcut acceptance, explicit maximize/reset and workspace-wide restart integration remain |
 | WM-05 | Internal floating windows | Partial implementation | Browser floating pane supports move/keyboard move, resize, minimize/maximize, stacking, dock and opt-in geometry restore; native floating windows, simultaneous-pane behavior and expanded interaction acceptance remain |
 | WM-06 | Native detached windows | Partial implementation | Saved unscoped chat eligibility, authenticated backend check, validated window-label identity, async trusted-app window creation, same-ID window reuse, eight-window limit and restricted capability. Packaged Windows open/content/title, native close/reopen and reuse are accepted with synthetic data. Per-chat geometry persistence, native move/close/reopen, simulated off-screen recovery/clamping to the available primary display, and native Dock to main are accepted. Physical multi-monitor recovery, mixed-DPI behavior, eight-window limit interaction, cross-window request/session synchronization, upgrade/reinstall and integrated acceptance remain |
 | WM-07 | Universal docking | Partial; Chat browser slice accepted | Validated identity-preserving panel model and live floating-Chat “Dock beside” menu for left/right/top/bottom. Synthetic browser acceptance verified each direction with the same conversation, one loaded message, and an unsaved composer draft retained; drag/drop targets, preview/snap indicators, cross-panel-type destinations, running-request transfer, native docking and packaged acceptance remain |

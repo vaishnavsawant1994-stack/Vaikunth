@@ -8,6 +8,7 @@ function memoryStorage(seed={}){const values=new Map(Object.entries(seed));retur
 test('saved layout parsing bounds names, count and ratios and rejects malformed records',()=>{
  const parsed=parseWorkspacePresets([preset(),preset({id:'layout-1',name:'duplicate'}),preset({id:'bad',arrangement:'freeform'}),preset({id:'bad-ratio',ratios:[.1]}),preset({id:'bad-long',name:'x'.repeat(49)})]);
  assert.deepEqual(parsed,[preset()]);
+ assert.deepEqual(parseWorkspacePresets([preset({id:'grid',arrangement:'grid'})]),[preset({id:'grid',arrangement:'grid'})]);
  assert.equal(parseWorkspacePresets(Array.from({length:24},(_,i)=>preset({id:`layout-${i}`}))).length,20);
 });
 

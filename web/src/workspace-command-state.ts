@@ -8,11 +8,13 @@ export type WorkspaceCommand={
  run:()=>void;
 };
 
-export type WorkspaceShortcut='palette'|'new-chat'|'next-tab'|'previous-tab'|null;
+export type WorkspaceShortcut='palette'|'new-chat'|'next-tab'|'previous-tab'|'toggle-focus-mode'|null;
 
 export function resolveWorkspaceShortcut(event:{key:string;ctrlKey?:boolean;metaKey?:boolean;shiftKey?:boolean;altKey?:boolean},editable=false):WorkspaceShortcut{
- if(event.altKey||!(event.ctrlKey||event.metaKey))return null;
+ if(!(event.ctrlKey||event.metaKey))return null;
  const key=event.key.toLowerCase();
+ if(key==='f'&&event.altKey&&event.shiftKey&&!editable)return 'toggle-focus-mode';
+ if(event.altKey)return null;
  if(key==='p'&&event.shiftKey)return 'palette';
  if(key==='n'&&!event.shiftKey&&!editable)return 'new-chat';
  if(key==='tab')return event.shiftKey?'previous-tab':'next-tab';
