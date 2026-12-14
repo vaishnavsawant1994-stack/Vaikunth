@@ -274,15 +274,16 @@ async fn desktop_open_chat_window(
         .filter(|character| !character.is_control())
         .take(80)
         .collect::<String>();
-    WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title(format!("Vaikunth — {title}"))
         .inner_size(900.0, 720.0)
         .min_inner_size(640.0, 520.0)
         .center()
         .resizable(true)
         .build()
-        .map(|_| ())
-        .map_err(|_| "Windows could not create the detached Chat window.".to_string())
+        .map_err(|_| "Windows could not create the detached Chat window.".to_string())?;
+    restore_detached_window(&app, &window);
+    Ok(())
 }
 
 #[tauri::command]
@@ -480,6 +481,23 @@ fn mini_window_state_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> 
     Some(directory.join("mini-window-state.json"))
 }
 
+fn detached_window_state_path(
+    directory: &std::path::Path,
+    label: &str,
+) -> Option<std::path::PathBuf> {
+    let id = detached_chat_id_from_label(label)?;
+    Some(directory.join(format!("detached-chat-{id}-window-state.json")))
+}
+
+fn detached_window_state_file(app: &tauri::AppHandle, label: &str) -> Option<std::path::PathBuf> {
+    let app_config_dir = app.path().app_config_dir().ok();
+    let override_dir = std::env::var_os("VAIKUNTH_WINDOW_STATE_DIR").map(std::path::PathBuf::from);
+    let directory = override_dir
+        .filter(|path| path.is_absolute())
+        .or(app_config_dir)?;
+    detached_window_state_path(&directory, label)
+}
+
 fn resolve_window_state_path(
     app_config_dir: Option<std::path::PathBuf>,
     override_dir: Option<std::path::PathBuf>,
@@ -560,6 +578,70 @@ fn restore_window(app: &tauri::AppHandle) {
     let _ = window.center();
 }
 
+fn restore_detached_window(app: &tauri::AppHandle, window: &WebviewWindow) {
+    let Some(path) = detached_window_state_file(app, window.label()) else {
+        return;
+    };
+    let Ok(saved) = std::fs::read(&path).and_then(|bytes| {
+        serde_json::from_slice::<SavedWindow>(&bytes).map_err(std::io::Error::other)
+    }) else {
+        return;
+    };
+    let monitors = window.available_monitors().unwrap_or_default();
+    let primary = window.primary_monitor().ok().flatten();
+    let monitor_bounds: Vec<_> = monitors
+        .iter()
+        .map(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            MonitorBounds {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }
+        })
+        .collect();
+    let primary_index = primary.as_ref().and_then(|primary| {
+        monitors.iter().position(|monitor| {
+            monitor.position() == primary.position() && monitor.size() == primary.size()
+        })
+    });
+    let monitor = select_saved_monitor_index(&saved, &monitor_bounds, primary_index)
+        .and_then(|index| monitors.get(index).cloned())
+        .or(primary);
+
+    if let Some(monitor) = monitor {
+        let position = monitor.position();
+        let size = monitor.size();
+        if let Some(bounds) = fit_saved_window_with_minimum(
+            &saved,
+            position.x,
+            position.y,
+            size.width,
+            size.height,
+            640,
+            520,
+        ) {
+            let frame = window
+                .outer_size()
+                .ok()
+                .zip(window.inner_size().ok())
+                .map(|(outer, inner)| {
+                    (
+                        outer.width.saturating_sub(inner.width),
+                        outer.height.saturating_sub(inner.height),
+                    )
+                })
+                .unwrap_or_default();
+            let inner =
+                inner_size_for_saved_outer_size(bounds.width, bounds.height, frame.0, frame.1);
+            let _ = window.set_size(tauri::PhysicalSize::new(inner.0, inner.1));
+            let _ = window.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
+        }
+    }
+}
+
 fn restore_mini_window(app: &tauri::AppHandle) {
     let (Some(path), Some(window)) = (
         mini_window_state_file(app),
@@ -628,11 +710,14 @@ fn restore_mini_window(app: &tauri::AppHandle) {
 }
 
 fn persist_window(app: &tauri::AppHandle, label: &str) {
-    if label != "main" && label != "mini-vaikunth" {
+    let detached = label.starts_with("detached-chat-");
+    if label != "main" && label != "mini-vaikunth" && !detached {
         return;
     }
     let path = if label == "mini-vaikunth" {
         mini_window_state_file(app)
+    } else if detached {
+        detached_window_state_file(app, label)
     } else {
         window_state_file(app)
     };
@@ -961,6 +1046,26 @@ mod tests {
             detached_chat_id_from_label("detached-chat-not-a-uuid"),
             None
         );
+    }
+
+    #[test]
+    fn detached_window_state_path_accepts_only_canonical_chat_labels() {
+        let directory = std::path::PathBuf::from(r"C:\Vaikunth\state");
+        assert_eq!(
+            detached_window_state_path(
+                &directory,
+                "detached-chat-d176eb95-c992-4d03-8189-c51c150c91c1"
+            ),
+            Some(
+                directory
+                    .join("detached-chat-d176eb95-c992-4d03-8189-c51c150c91c1-window-state.json")
+            )
+        );
+        assert_eq!(
+            detached_window_state_path(&directory, "detached-chat-../../escape"),
+            None
+        );
+        assert_eq!(detached_window_state_path(&directory, "main"), None);
     }
 
     #[test]
