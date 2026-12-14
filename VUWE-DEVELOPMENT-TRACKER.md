@@ -1,7 +1,14 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
-Updated: 2026-12-13  
-Repository baseline: `9b8ae4697d529fce2d7dd1f1681fc79e05a71c73` (`main`)  
+# 2026-12-14 WM-02/WM-03 live Chat multi-pane integration
+
+- Added a visible Chat pane-count control backed by saved conversations already open in tabs, bounded to 1 through 9 total panes. Multi-pane views use responsive grid placement; each secondary pane reuses the existing split Chat component with its own conversation ID, model/context controls, paginated history, composer and request state. Multi-pane restoration is opt-in and compatible with the previous single-split record. Reducing pane count warns when removed panes have unsaved content. Narrow screens can focus one selected pane and keep its composer reachable.
+- Disposable browser acceptance used synthetic conversations: a three-pane workspace displayed three distinct histories and composers; two split composers retained separate synthetic drafts; at 600 by 800, one selected split pane remained usable with its composer visible. Screenshots are `output/playwright/vuwe-three-pane.png` and `output/playwright/vuwe-mobile-focused-pane.png`. No inference or owner data was used.
+- `scripts/test-all.ps1` passed 407 backend tests, 129 frontend tests, pip consistency, TypeScript and Vite. The latest build emitted 506.77 KB JavaScript (149.24 KB gzip) and the existing chunk-size warning. `scripts/test-desktop.ps1` passed Rust 10/10, Cargo check and desktop runtime/security 3/3.
+- This does not accept all 1 through 9 layouts or integrate the recursive layout model. Exact nine-pane rendering, full presets, multiple divider resizing, tab/request transitions, native Windows, resource profiling and restart restoration remain open. WM-02 and WM-03 remain partial; VUWE remains 0/93 accepted and v0.8 remains unqualified.
+
+Updated: 2026-12-14
+Repository baseline before this slice: `48811ca3e06f4385b3b4f1bf23e6e60b77927466` (`main`, matched `origin/main`)
 Release baseline remains `v0.7.0`; `v0.8.0` is not qualified.
 
 This tracker follows the 20 work packages and 93 acceptance items in the approved VUWE master specification. Existing Vaikunth capabilities are recorded as foundations, not counted as accepted VUWE requirements until the new integrated acceptance gates pass.
@@ -10,15 +17,15 @@ This tracker follows the 20 work packages and 93 acceptance items in the approve
 
 VUWE acceptance: **0/93 accepted**. This is not a claim that no related functionality exists. Vaikunth already has conversation tabs, a bounded two-chat split pane, independent split drafts/preferences, a request queue, virtualized history, durable recovery, indexed search, local context controls, existing modules, and native Tauri support. Those implementations remain the starting point and must be preserved. They do not yet satisfy the broader VUWE requirements for a reusable multi-panel engine, tab groups, up to nine-pane layouts, floating/detached windows, docking, virtual workspaces, and integrated orchestration.
 
-Current source changes introduce the first reusable layout foundation in `web/src/workspace-layout.ts` and opt-in reference-only local restoration in `web/src/workspace-layout-storage.ts`. The model supports validated panel references, recursive horizontal/vertical split nodes, ratio bounds, group moves/removal, duplicate-conversation rejection, maximum nine visible groups, bounded serialization, and omission of explicitly marked Temporary Chat panels. Persistent layout parsing rejects any temporary panel. This is an unintegrated foundation; no visible UI or runtime acceptance is claimed yet.
+The reusable recursive layout model in `web/src/workspace-layout.ts` remains separate from the live renderer. A first live integration extends the existing canonical Chat workspace: the pane-count selector can show one primary conversation plus up to eight saved split conversations, split panes are keyed by canonical conversation ID, multi-pane IDs restore through the existing opt-in layout record, and narrow layouts can focus one selected pane. Temporary Chat is not included in persistent layout state. This uses responsive grid arrangements; it does not yet integrate the recursive model, arbitrary panel registry or docking. UI acceptance is limited to the exact browser scenarios recorded above.
 
 ## Work package checklist
 
 | Package | Scope | Status | Remaining acceptance |
 | --- | --- | --- | --- |
 | WM-01 | Advanced tabs and tab groups | Partial foundation | Pinning, group identity/metadata and lifecycle, group restoration, tab actions, UI acceptance |
-| WM-02 | Flexible split engine | Partial foundation | Integrate recursive model with live panels; resizing, persistence, keyboard access and browser/native acceptance |
-| WM-03 | Multi-chat grids | Pending | Working 3–9 pane presets, resource-aware behavior and acceptance |
+| WM-02 | Flexible split engine | Partial implementation | Recursive model not integrated; arbitrary nested live panels, per-divider resizing, keyboard resizing and native acceptance remain |
+| WM-03 | Multi-chat grids | Partial implementation | Browser showed 3 panes; 4 through 9 layouts, full presets, resource-aware behavior and native acceptance remain |
 | WM-04 | Custom layouts and Focus Mode | Pending | Layout selector, restore/maximize behavior and focus mode |
 | WM-05 | Internal floating windows | Pending | Functional draggable/resizable windows, stacking, dock/snap and persistence |
 | WM-06 | Native detached windows | Pending | Secure Tauri window lifecycle, backend auth, routing, close/reopen and acceptance |
@@ -37,11 +44,13 @@ Current source changes introduce the first reusable layout foundation in `web/sr
 | WM-19 | Performance and accessibility | Pending | Multi-pane profiling, keyboard/screen-reader/reduced-motion acceptance |
 | WM-20 | Integration and acceptance | Pending | Web/native scenarios, installer lifecycle, full regression, CI and release gates |
 
-## Verification for the current foundation slice
+## Verification for the current live integration slice
 
-- `node --experimental-strip-types --test tests/workspace-layout.test.mjs`: **7/7 passed** after adding the storage tests.
-- TypeScript and Vite production build: passed, `493.12 KB` JavaScript (`145.01 KB` gzip); VUWE model/storage are not yet imported into the app bundle.
-- No browser/native integration, multi-window acceptance, full regression, commit, push, or CI result is claimed for this slice.
+- `web/npm test`: 129/129 passed.
+- `web/npm run build`: TypeScript and Vite passed; JavaScript 506.77 KB (149.24 KB gzip) with the existing chunk-size warning.
+- Real disposable browser session showed three distinct synthetic Chat panes; two split composers retained separate synthetic drafts; at 600 by 800 the selected split pane and composer remained usable. Screenshots are in `output/playwright/`.
+- `scripts/test-all.ps1` passed 407 backend tests, 129 frontend tests, pip consistency, TypeScript and Vite.
+- `scripts/test-desktop.ps1` passed Rust 10/10, Cargo check and desktop runtime/security 3/3. Native multi-pane, nine-pane, presets, resizing, restart restoration and installer acceptance remain unverified.
 
 ## Next implementation order
 

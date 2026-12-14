@@ -15,6 +15,14 @@ test('eligible saved primary and split conversation IDs persist with a bounded p
  clearSplitLayout(storage);assert.equal(readSplitLayout(storage),null);
 });
 
+test('multi-pane split state restores at most eight unique saved conversations',()=>{
+ const storage=memoryStorage(),primaryChatId='11111111-1111-4111-8111-111111111111';
+ const splitChatIds=Array.from({length:8},(_,index)=>`${String(index+2).padStart(8,'0')}-1111-4111-8111-111111111111`);
+ assert.equal(writeSplitLayout(storage,{primaryChatId,splitChatId:splitChatIds[0],splitChatIds,ratio:48}),true);
+ assert.deepEqual(readSplitLayout(storage),{primaryChatId,splitChatId:splitChatIds[0],splitChatIds,ratio:48});
+ assert.equal(writeSplitLayout(storage,{primaryChatId,splitChatId:splitChatIds[0],splitChatIds:[...splitChatIds,`${'10'.padStart(8,'0')}-1111-4111-8111-111111111111`],ratio:48}),false);
+});
+
 test('split restoration rejects duplicate, malformed, temporary-like, and corrupt state',()=>{
  const storage=memoryStorage(),id='11111111-1111-4111-8111-111111111111';
  assert.equal(writeSplitLayout(storage,{primaryChatId:id,splitChatId:id,ratio:50}),false);
