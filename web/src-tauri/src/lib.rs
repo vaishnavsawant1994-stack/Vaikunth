@@ -3,7 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     net::{SocketAddr, TcpListener},
     process::{Child, Command, Stdio},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -16,6 +19,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use tauri_plugin_notification::NotificationExt;
 
 struct Runtime(Mutex<RuntimeProcess>);
+struct MiniWindowCloseAuthorization(AtomicBool);
 struct RuntimeProcess {
     child: Option<Child>,
     base_url: String,
@@ -27,6 +31,12 @@ struct SavedWindow {
     y: i32,
     width: u32,
     height: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
+struct MiniWindowState {
+    geometry: SavedWindow,
+    always_on_top: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,12 +75,36 @@ fn fit_saved_window(
     monitor_width: u32,
     monitor_height: u32,
 ) -> Option<SavedWindow> {
+    fit_saved_window_with_minimum(
+        saved,
+        monitor_x,
+        monitor_y,
+        monitor_width,
+        monitor_height,
+        900,
+        650,
+    )
+}
+
+fn fit_saved_window_with_minimum(
+    saved: &SavedWindow,
+    monitor_x: i32,
+    monitor_y: i32,
+    monitor_width: u32,
+    monitor_height: u32,
+    minimum_width: u32,
+    minimum_height: u32,
+) -> Option<SavedWindow> {
     if monitor_width == 0 || monitor_height == 0 {
         return None;
     }
 
-    let width = saved.width.clamp(900.min(monitor_width), monitor_width);
-    let height = saved.height.clamp(650.min(monitor_height), monitor_height);
+    let width = saved
+        .width
+        .clamp(minimum_width.min(monitor_width), monitor_width);
+    let height = saved
+        .height
+        .clamp(minimum_height.min(monitor_height), monitor_height);
     let width_i32 = i32::try_from(width).unwrap_or(i32::MAX);
     let height_i32 = i32::try_from(height).unwrap_or(i32::MAX);
     let monitor_right = monitor_x.saturating_add(i32::try_from(monitor_width).unwrap_or(i32::MAX));
@@ -425,6 +459,15 @@ fn window_state_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     resolve_window_state_path(app_config_dir, override_dir)
 }
 
+fn mini_window_state_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let app_config_dir = app.path().app_config_dir().ok();
+    let override_dir = std::env::var_os("VAIKUNTH_WINDOW_STATE_DIR").map(std::path::PathBuf::from);
+    let directory = override_dir
+        .filter(|path| path.is_absolute())
+        .or(app_config_dir)?;
+    Some(directory.join("mini-window-state.json"))
+}
+
 fn resolve_window_state_path(
     app_config_dir: Option<std::path::PathBuf>,
     override_dir: Option<std::path::PathBuf>,
@@ -505,8 +548,83 @@ fn restore_window(app: &tauri::AppHandle) {
     let _ = window.center();
 }
 
+fn restore_mini_window(app: &tauri::AppHandle) {
+    let (Some(path), Some(window)) = (
+        mini_window_state_file(app),
+        app.get_webview_window("mini-vaikunth"),
+    ) else {
+        return;
+    };
+    let Ok(saved) = std::fs::read(&path).and_then(|bytes| {
+        serde_json::from_slice::<MiniWindowState>(&bytes).map_err(std::io::Error::other)
+    }) else {
+        return;
+    };
+    let monitors = window.available_monitors().unwrap_or_default();
+    let primary = window.primary_monitor().ok().flatten();
+    let monitor_bounds: Vec<_> = monitors
+        .iter()
+        .map(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            MonitorBounds {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }
+        })
+        .collect();
+    let primary_index = primary.as_ref().and_then(|primary| {
+        monitors.iter().position(|monitor| {
+            monitor.position() == primary.position() && monitor.size() == primary.size()
+        })
+    });
+    let monitor = select_saved_monitor_index(&saved.geometry, &monitor_bounds, primary_index)
+        .and_then(|index| monitors.get(index).cloned())
+        .or(primary);
+    if let Some(monitor) = monitor {
+        let position = monitor.position();
+        let size = monitor.size();
+        if let Some(bounds) = fit_saved_window_with_minimum(
+            &saved.geometry,
+            position.x,
+            position.y,
+            size.width,
+            size.height,
+            360,
+            420,
+        ) {
+            let frame = window
+                .outer_size()
+                .ok()
+                .zip(window.inner_size().ok())
+                .map(|(outer, inner)| {
+                    (
+                        outer.width.saturating_sub(inner.width),
+                        outer.height.saturating_sub(inner.height),
+                    )
+                })
+                .unwrap_or_default();
+            let inner =
+                inner_size_for_saved_outer_size(bounds.width, bounds.height, frame.0, frame.1);
+            let _ = window.set_size(tauri::PhysicalSize::new(inner.0, inner.1));
+            let _ = window.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
+        }
+    }
+    let _ = window.set_always_on_top(saved.always_on_top);
+}
+
 fn persist_window(app: &tauri::AppHandle, label: &str) {
-    let (Some(path), Some(window)) = (window_state_file(app), app.get_webview_window(label)) else {
+    if label != "main" && label != "mini-vaikunth" {
+        return;
+    }
+    let path = if label == "mini-vaikunth" {
+        mini_window_state_file(app)
+    } else {
+        window_state_file(app)
+    };
+    let (Some(path), Some(window)) = (path, app.get_webview_window(label)) else {
         return;
     };
     let (Ok(position), Ok(size)) = (window.outer_position(), window.outer_size()) else {
@@ -515,17 +633,107 @@ fn persist_window(app: &tauri::AppHandle, label: &str) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Ok(bytes) = serde_json::to_vec(&SavedWindow {
+    let geometry = SavedWindow {
         x: position.x,
         y: position.y,
         width: size.width,
         height: size.height,
-    }) {
+    };
+    let serialized = if label == "mini-vaikunth" {
+        let always_on_top = window.is_always_on_top().unwrap_or(false);
+        serde_json::to_vec(&MiniWindowState {
+            geometry,
+            always_on_top,
+        })
+    } else {
+        serde_json::to_vec(&geometry)
+    };
+    if let Ok(bytes) = serialized {
         let temp = path.with_extension("tmp");
         if std::fs::write(&temp, bytes).is_ok() {
             let _ = std::fs::rename(temp, path);
         }
     }
+}
+
+fn show_mini_window(app: &tauri::AppHandle, toggle: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("mini-vaikunth") {
+        if toggle && window.is_visible().unwrap_or(false) {
+            return window
+                .hide()
+                .map_err(|_| "Mini Vaikunth could not be hidden.".to_string());
+        }
+        window
+            .show()
+            .map_err(|_| "Mini Vaikunth could not be shown.".to_string())?;
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(
+        app,
+        "mini-vaikunth",
+        WebviewUrl::App("index.html?miniVaikunth=1".into()),
+    )
+    .title("Mini Vaikunth")
+    .inner_size(460.0, 640.0)
+    .min_inner_size(360.0, 420.0)
+    .resizable(true)
+    .always_on_top(false)
+    .build()
+    .map_err(|_| "Mini Vaikunth window could not be created.".to_string())?;
+    let _ = window.center();
+    restore_mini_window(app);
+    let _ = window.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn desktop_open_mini_window(app: tauri::AppHandle) -> Result<(), String> {
+    show_mini_window(&app, false)
+}
+
+#[tauri::command]
+fn desktop_open_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or("Main Vaikunth window is unavailable.")?;
+    window
+        .show()
+        .map_err(|_| "Main Vaikunth window could not be shown.".to_string())?;
+    let _ = window.unminimize();
+    window
+        .set_focus()
+        .map_err(|_| "Main Vaikunth window could not be focused.".to_string())
+}
+
+#[tauri::command]
+fn desktop_close_mini_window(
+    app: tauri::AppHandle,
+    close_authorization: State<'_, MiniWindowCloseAuthorization>,
+) -> Result<(), String> {
+    let window = app
+        .get_webview_window("mini-vaikunth")
+        .ok_or("Mini Vaikunth window is unavailable.")?;
+    let _ = persist_window(&app, "mini-vaikunth");
+    close_authorization.0.store(true, Ordering::Release);
+    if let Err(error) = window.close() {
+        close_authorization.0.store(false, Ordering::Release);
+        return Err(format!("Mini Vaikunth window could not be closed: {error}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn desktop_set_mini_always_on_top(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let window = app
+        .get_webview_window("mini-vaikunth")
+        .ok_or("Mini Vaikunth window is unavailable.")?;
+    window
+        .set_always_on_top(enabled)
+        .map_err(|_| "Mini Vaikunth window setting could not be changed.".to_string())?;
+    persist_window(&app, "mini-vaikunth");
+    Ok(())
 }
 
 fn emit_action(app: &tauri::AppHandle, action: &str) {
@@ -546,8 +754,13 @@ pub fn run() {
         Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
         Code::KeyV,
     );
+    let mini_shortcut = Shortcut::new(
+        Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
+        Code::KeyM,
+    );
     let app = tauri::Builder::default()
         .manage(Runtime(Mutex::new(RuntimeProcess::default())))
+        .manage(MiniWindowCloseAuthorization(AtomicBool::new(false)))
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -558,6 +771,12 @@ pub fn run() {
                     ) && event.state() == ShortcutState::Pressed
                     {
                         emit_action(app, "toggle");
+                    } else if shortcut.matches(
+                        Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT,
+                        Code::KeyM,
+                    ) && event.state() == ShortcutState::Pressed
+                    {
+                        let _ = show_mini_window(app, true);
                     }
                 })
                 .build(),
@@ -566,7 +785,11 @@ pub fn run() {
             desktop_runtime_config,
             desktop_status,
             desktop_notify,
-            desktop_open_chat_window
+            desktop_open_chat_window,
+            desktop_open_mini_window,
+            desktop_open_main_window,
+            desktop_close_mini_window,
+            desktop_set_mini_always_on_top
         ])
         .setup(move |app| {
             let runtime = start_backend(app.handle()).map_err(std::io::Error::other)?;
@@ -641,6 +864,12 @@ pub fn run() {
                     "Ctrl+Alt+Shift+V is busy; the shortcut was not registered.",
                 );
             }
+            if app.global_shortcut().register(mini_shortcut).is_err() {
+                let _ = app.emit(
+                    "desktop-shortcut-status",
+                    "Ctrl+Alt+Shift+M is busy; the Mini Vaikunth shortcut was not registered.",
+                );
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -656,6 +885,19 @@ pub fn run() {
             event: WindowEvent::Moved(_) | WindowEvent::Resized(_),
             ..
         } => persist_window(app, &label),
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "mini-vaikunth" => {
+            let allowed = app
+                .try_state::<MiniWindowCloseAuthorization>()
+                .is_some_and(|state| state.0.swap(false, Ordering::AcqRel));
+            if !allowed {
+                api.prevent_close();
+                let _ = app.emit_to("mini-vaikunth", "mini-close-requested", ());
+            }
+        }
         _ => {}
     });
 }
@@ -749,6 +991,54 @@ mod tests {
         assert_eq!(restored.y, 0);
         assert_eq!(restored.width, 800);
         assert_eq!(restored.height, 600);
+    }
+
+    #[test]
+    fn mini_window_geometry_keeps_its_compact_minimum_and_restores_on_primary_display() {
+        let saved = SavedWindow {
+            x: 2400,
+            y: 250,
+            width: 460,
+            height: 640,
+        };
+        let monitor = MonitorBounds {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720,
+        };
+        let selected = select_saved_monitor_index(&saved, &[monitor], Some(0));
+        assert_eq!(selected, Some(0));
+        let restored = fit_saved_window_with_minimum(
+            &saved,
+            monitor.x,
+            monitor.y,
+            monitor.width,
+            monitor.height,
+            360,
+            420,
+        )
+        .unwrap();
+        assert_eq!(restored.x, 820);
+        assert_eq!(restored.y, 80);
+        assert_eq!(restored.width, 460);
+        assert_eq!(restored.height, 640);
+    }
+
+    #[test]
+    fn mini_window_state_round_trips_geometry_and_always_on_top_preference() {
+        let state = MiniWindowState {
+            geometry: SavedWindow {
+                x: -420,
+                y: 32,
+                width: 500,
+                height: 680,
+            },
+            always_on_top: true,
+        };
+        let encoded = serde_json::to_vec(&state).unwrap();
+        let decoded: MiniWindowState = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(decoded, state);
     }
 
     #[test]

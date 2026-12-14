@@ -1,6 +1,7 @@
 import base64
 import json
 import io
+import os
 import sqlite3
 import zipfile
 from pathlib import Path
@@ -65,6 +66,42 @@ def test_managed_attachment_upload_preview_link_and_delete(c):
     assert path.read_bytes().startswith(b'VAF1') and b'local attachment text' not in path.read_bytes()
     assert c.delete('/api/setup/records/'+item['record_id']).status_code==200
     assert not path.exists() and not c.get('/api/setup/files/'+item['id']+'/content').status_code==200
+
+def test_startup_attachment_recovery_removes_only_unreferenced_managed_blobs(c):
+    ordinary=c.post('/api/setup/files',files={'file':('kept.txt',b'ordinary attachment stays linked','text/plain')})
+    assert ordinary.status_code==201,ordinary.text
+    folder,chat=make_protected_chat(c,'Synthetic orphan-recovery private folder')
+    private=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('private-kept.txt',b'private attachment stays linked','text/plain')})
+    assert private.status_code==201,private.text
+    orphan_id='c5e68fbd-6430-4bbd-8e8a-a88e153e4678'
+    orphan=s.ROOT/'attachments'/(orphan_id+'.pdf')
+    orphan.write_bytes(b'abandoned interrupted-upload ciphertext')
+    os.utime(orphan,(1,1))
+    recent_id='61d8b72e-b4a5-4fb3-b2ee-122bdfd9b568'
+    recent=s.ROOT/'attachments'/(recent_id+'.txt')
+    recent.write_bytes(b'recent staged attachment is not an orphan yet')
+    unrelated=s.ROOT/'attachments'/'legacy-unmanaged.dat'
+    unrelated.write_bytes(b'preserve unrecognized file')
+    with s.db() as db:
+        db.execute("UPDATE attachment_cleanup_runtime SET runtime_id='simulated-previous-process' WHERE id=1")
+        ordinary_name=db.execute('SELECT storage_name FROM attachments WHERE id=?',(ordinary.json()['id'],)).fetchone()['storage_name']
+        private_name=db.execute('SELECT storage_name FROM private_attachments WHERE id=?',(private.json()['id'],)).fetchone()['storage_name']
+    # The next database open represents a restarted backend and runs the recovery sweep.
+    status=c.get('/api/setup/status')
+    assert status.status_code==200,status.text
+    assert not orphan.exists()
+    assert recent.is_file()
+    assert unrelated.read_bytes()==b'preserve unrecognized file'
+    assert (s.ROOT/'attachments'/ordinary_name).is_file()
+    assert (s.ROOT/'attachments'/private_name).is_file()
+    assert c.get('/api/setup/files/'+ordinary.json()['id']+'/content').content==b'ordinary attachment stays linked'
+    assert c.get(f"/api/setup/chat-private/files/{private.json()['id']}/content").status_code==200
+    # A just-created but unreferenced file survives the grace interval. Once it
+    # is old and the rescan cooldown has elapsed, the next DB open reclaims it.
+    os.utime(recent,(1,1))
+    with s.db() as db:db.execute('UPDATE attachment_cleanup_runtime SET last_scan=0 WHERE id=1')
+    assert c.get('/api/setup/status').status_code==200
+    assert not recent.exists()
 
 def test_ordinary_upload_respects_shared_private_attachment_storage_quota(c):
     chat=create(c,'memory','conversation',title='Synthetic quota owner',content=json.dumps([

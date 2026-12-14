@@ -15,6 +15,7 @@ import type {Page} from './navigation';
 import {ChatSidebar,MainNavigation,ConversationDetails,detailTabs,chatApi,emptyMeta,exportSavedMessage} from './chat-workspace';
 import type {ChatDocument,ChatInfo,Meta,DetailTab} from './chat-workspace';
 import {SplitChatPane} from './split-chat-pane';
+import {MiniVaikunth} from './mini-vaikunth';
 import {moveFloatingPane,resizeFloatingPane,toggleFloatingPaneMaximized,toggleFloatingPaneMinimized} from './floating-pane-state';
 import type {FloatingPaneGeometry} from './floating-pane-state';
 import {withInferenceSlot} from './inference-queue';
@@ -679,6 +680,7 @@ function App() {
   function openDocument(c:ChatDocument){if(navigationBlocked||saveInFlight.current||c.meta.archived||c.meta.deleted)return;const existing=tabsRef.current.find(t=>t.chat?.id===c.id);if(existing){switchTab(existing.id);return;}createWorkspaceTab();void applyDocument(c);}
   useEffect(()=>{if(!desktopShell)return;const id=new URLSearchParams(window.location.search).get('detachedChat');if(!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return;let active=true;void chatApi<ChatDocument>('/chats/'+encodeURIComponent(id)+'?include_messages=false').then(chat=>{if(active)openDocument(chat);}).catch(error=>setSavedNotice('Detached conversation could not be opened: '+(error instanceof Error?error.message:'invalid conversation')));return()=>{active=false;};},[]);
   async function detachSplitConversation(id:string):Promise<boolean>{try{const {invoke}=await import('@tauri-apps/api/core');await invoke('desktop_open_chat_window',{chatId:id});return true;}catch(error){setSavedNotice('Native Chat window could not be opened: '+(error instanceof Error?error.message:'desktop capability unavailable'));return false;}}
+  async function openMiniVaikunth(){try{const {invoke}=await import('@tauri-apps/api/core');await invoke('desktop_open_mini_window');}catch(error){setSavedNotice('Mini Vaikunth could not be opened: '+(error instanceof Error?error.message:'desktop capability unavailable'));}}
   function splitDirtyState(chatId:string){
     if(chatId===splitChatId){splitUnsavedStates.current.set(chatId,splitUnsavedState);return splitUnsavedState;}
     let state=splitUnsavedStates.current.get(chatId);if(!state){state={current:false};splitUnsavedStates.current.set(chatId,state);}return state;
@@ -865,7 +867,7 @@ function App() {
     }catch(e){setSavedNotice(e instanceof Error?`Split conversation saved, but the open tab could not refresh: ${e.message}`:'Split conversation saved, but the open tab could not refresh.');}
   }
   return <div className="app">
-    <header className="topbar"><div className="brand-group"><button ref={menuButton} className={'menu-toggle'+(sidebarOpen?' active':'')} type="button" aria-label={sidebarOpen?'Close sidebar':'Open sidebar'} aria-expanded={sidebarOpen} aria-controls="chat-sidebar" title={sidebarOpen?'Close sidebar':'Open sidebar'} onClick={()=>setSidebarOpen(open=>!open)}><MenuIcon/></button><div className="brand"><Mark small/><div><strong>Vaikunth<span className="brand-dot">.</span></strong><div className="subtitle">PERSONAL AI</div></div></div></div><div className="top-actions"><button className="status" onClick={()=>void check()} disabled={checking} title={health?.detail ?? 'Checking connection'}><span className={'indicator '+(health?.ready?'online':'')}/>{checking?'Checking…':health?.ready?(health.provider==='local'?'Local AI connected':'Cloud key configured'):health?'AI offline':'Connecting…'}</button></div></header>
+    <header className="topbar"><div className="brand-group"><button ref={menuButton} className={'menu-toggle'+(sidebarOpen?' active':'')} type="button" aria-label={sidebarOpen?'Close sidebar':'Open sidebar'} aria-expanded={sidebarOpen} aria-controls="chat-sidebar" title={sidebarOpen?'Close sidebar':'Open sidebar'} onClick={()=>setSidebarOpen(open=>!open)}><MenuIcon/></button><div className="brand"><Mark small/><div><strong>Vaikunth<span className="brand-dot">.</span></strong><div className="subtitle">PERSONAL AI</div></div></div></div><div className="top-actions">{desktopShell&&<button type="button" className="status" onClick={()=>void openMiniVaikunth()}>Mini Vaikunth</button>}<button className="status" onClick={()=>void check()} disabled={checking} title={health?.detail ?? 'Checking connection'}><span className={'indicator '+(health?.ready?'online':'')}/>{checking?'Checking…':health?.ready?(health.provider==='local'?'Local AI connected':'Cloud key configured'):health?'AI offline':'Connecting…'}</button></div></header>
     <div className={'workspace'+(sidebarOpen?' sidebar-open':'')}>
       <aside id="chat-sidebar" className="sidebar" aria-label="Chat sidebar" inert={!sidebarOpen} aria-hidden={!sidebarOpen}>
         <div className="sidebar-inner">
@@ -924,6 +926,7 @@ function App() {
     </dialog></div>;
 }
 const root=createRoot(document.getElementById('root')!);
-root.render(<StrictMode><App/></StrictMode>);
+const miniVaikunthWindow=new URLSearchParams(window.location.search).get('miniVaikunth')==='1';
+root.render(<StrictMode>{miniVaikunthWindow?<MiniVaikunth/>:<App/>}</StrictMode>);
 // Clean up this entry's tree before Vite replaces the module during development.
 if(import.meta.hot)import.meta.hot.dispose(()=>root.unmount());

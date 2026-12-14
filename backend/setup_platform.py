@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 import zipfile
@@ -32,11 +33,15 @@ from backend import voice, attachment_crypto, chat_private
 
 router = APIRouter(prefix='/api/setup')
 ROOT = Path(os.getenv('VAIKUNTH_SETUP_DIR', str(Path.home()/'.vaikunth'/'setup')))
+ATTACHMENT_CLEANUP_RUNTIME_ID=str(uuid.uuid4())
+_ATTACHMENT_CLEANUP_LOCK=threading.Lock()
+ATTACHMENT_CLEANUP_RESCAN_SECONDS=5*60
 MAX_RECORDS = 3000
 MAX_BACKUP = 8_000_000
 MAX_CHAT_ARCHIVE = 48_000_000
 MAX_ATTACHMENT = 25_000_000
 MAX_ATTACHMENT_STORAGE = 250_000_000
+ORPHAN_ATTACHMENT_GRACE_SECONDS=60*60
 ATTACHMENT_TYPES = {
     '.txt': ('text/plain',), '.md': ('text/markdown','text/plain'), '.json': ('application/json','text/plain'),
     '.csv': ('text/csv','text/plain','application/vnd.ms-excel'), '.pdf': ('application/pdf',),
@@ -379,6 +384,59 @@ def cleanup_deleted_attachments(c):
         except (OSError,ValueError):continue
         c.execute('DELETE FROM attachment_delete_cleanup WHERE id=?',(row['id'],))
 
+def cleanup_orphaned_managed_attachments(c):
+    """On a new backend runtime, remove abandoned UUID-managed blobs only.
+
+    Every managed blob uses a random UUID filename. Files younger than a one-hour
+    grace window are preserved because upload/import creates the blob before its
+    SQLite row. Scanning is protected by a
+    per-database runtime marker and a SQLite write lock, so regular requests do
+    not race the cleanup. Unrecognized files and symlinks are deliberately
+    preserved. Referenced blobs and all retry-journal entries are protected.
+    """
+    directory=ROOT/'attachments'
+    try:entries=list(directory.iterdir())
+    except FileNotFoundError:return True
+    except OSError:return False
+    try:
+        references={row[0] for row in c.execute('''
+            SELECT storage_name FROM attachments
+            UNION SELECT storage_name FROM private_attachments
+            UNION SELECT storage_name FROM attachment_migration_cleanup
+            UNION SELECT storage_name FROM attachment_delete_cleanup
+            UNION SELECT storage_name FROM private_attachment_cleanup
+        ''')}
+    except sqlite3.Error:return False
+    managed_name=re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]{1,10}$',re.IGNORECASE)
+    complete=True
+    for path in entries:
+        if not managed_name.fullmatch(path.name) or path.name in references:continue
+        try:
+            if path.is_symlink() or not path.is_file():continue
+            if time.time()-path.stat().st_mtime<ORPHAN_ATTACHMENT_GRACE_SECONDS:continue
+            path.unlink()
+        except OSError:
+            complete=False
+    return complete
+
+def recover_orphaned_managed_attachments(c):
+    """Run a throttled orphan sweep; old crash leftovers are eventually reclaimed."""
+    with _ATTACHMENT_CLEANUP_LOCK:
+        row=c.execute('SELECT runtime_id,last_scan FROM attachment_cleanup_runtime WHERE id=1').fetchone()
+        now=time.monotonic()
+        if row and row['runtime_id']==ATTACHMENT_CLEANUP_RUNTIME_ID and now-row['last_scan']<ATTACHMENT_CLEANUP_RESCAN_SECONDS:return
+        # Do not perform filesystem cleanup inside the schema transaction. Take
+        # an immediate lock so another initializer cannot scan concurrently.
+        c.commit()
+        c.execute('BEGIN IMMEDIATE')
+        row=c.execute('SELECT runtime_id,last_scan FROM attachment_cleanup_runtime WHERE id=1').fetchone()
+        now=time.monotonic()
+        if row and row['runtime_id']==ATTACHMENT_CLEANUP_RUNTIME_ID and now-row['last_scan']<ATTACHMENT_CLEANUP_RESCAN_SECONDS:
+            c.commit();return
+        cleanup_orphaned_managed_attachments(c)
+        c.execute('INSERT INTO attachment_cleanup_runtime(id,runtime_id,last_scan) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET runtime_id=excluded.runtime_id,last_scan=excluded.last_scan',(ATTACHMENT_CLEANUP_RUNTIME_ID,time.monotonic()))
+        c.commit()
+
 def validate_record(r):
     if r.kind not in KINDS.get(r.module,()): raise HTTPException(422,'Unknown record type.')
     if r.module=='browser':
@@ -421,10 +479,14 @@ def db():
         c.execute('CREATE TABLE IF NOT EXISTS private_attachments(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,folder_id TEXT NOT NULL,storage_name TEXT NOT NULL UNIQUE,size INTEGER NOT NULL,metadata TEXT NOT NULL,created TEXT NOT NULL)')
         c.execute('CREATE INDEX IF NOT EXISTS private_attachment_chat_index ON private_attachments(chat_id,created)')
         c.execute('CREATE TABLE IF NOT EXISTS private_attachment_cleanup(id TEXT PRIMARY KEY,storage_name TEXT NOT NULL UNIQUE,created TEXT NOT NULL)')
+        c.execute('CREATE TABLE IF NOT EXISTS attachment_cleanup_runtime(id INTEGER PRIMARY KEY CHECK(id=1),runtime_id TEXT NOT NULL,last_scan REAL NOT NULL DEFAULT 0)')
+        if 'last_scan' not in {r[1] for r in c.execute('PRAGMA table_info(attachment_cleanup_runtime)')}:
+            c.execute('ALTER TABLE attachment_cleanup_runtime ADD COLUMN last_scan REAL NOT NULL DEFAULT 0')
         c.execute("CREATE TRIGGER IF NOT EXISTS private_attachment_blob_cleanup BEFORE DELETE ON private_attachments BEGIN INSERT OR IGNORE INTO private_attachment_cleanup(id,storage_name,created) VALUES (OLD.id,OLD.storage_name,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END")
         cleanup_private_attachment_files(c)
         cleanup_attachment_migration(c)
         cleanup_deleted_attachments(c)
+        recover_orphaned_managed_attachments(c)
         # Startup schema/cleanup work may have performed DML. Commit it before
         # yielding so request handlers can safely begin their own transaction.
         # Cleanup remains retryable if this commit fails because its journal
