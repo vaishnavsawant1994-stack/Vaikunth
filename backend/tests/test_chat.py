@@ -362,6 +362,54 @@ def test_local_model_comparison_reports_scoped_context_source_ids(monkeypatch):
     assert body['context_retrieval']=='lexical'
     assert body['context_citations']==[{'id':'related-chat:message-1','title':'Related chat · Message 2','kind':'related_conversation'}]
 
+def test_local_model_comparison_uses_only_explicit_chat_sources(monkeypatch):
+    source_id='39c09176-fd2f-4c66-97dd-19b7292e0db4'
+    calls=[]
+    async def fake(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+        calls.append(kwargs['json'])
+        return {'message':{'content':'Local candidate answer.'}}
+    def scoped(chat_id,include,folder,query,selected):
+        assert chat_id=='' and include is True and folder==''
+        assert selected==[source_id]
+        return {'scoped':True,'local_only':True,'references':[{
+            'id':source_id+':message-7','title':'Selected source · Message 8',
+            'kind':'related_conversation','content':'Synthetic detail from the selected chat.'
+        }],'retrieval':'lexical'}
+    async def forbidden_semantic(*args):
+        raise AssertionError('Explicitly selected source comparison must not add automatic retrieval.')
+    monkeypatch.setattr(main,'ollama_request',fake)
+    monkeypatch.setattr(main.chat_workspace,'scoped_context',scoped)
+    monkeypatch.setattr(main.chat_workspace,'semantic_context',forbidden_semantic)
+    response=client.post('/api/chat/compare',json={
+        'models':['first:latest','second:latest'],'collaboration_chat_ids':[source_id],
+        'messages':[{'role':'user','content':'Compare using the selected evidence.'}]
+    })
+    assert response.status_code==200,response.text
+    body=response.json()
+    assert body['context_used'] is True and body['context_profile_included'] is False
+    assert body['context_citations']==[{
+        'id':source_id+':message-7','title':'Selected source · Message 8','kind':'related_conversation'
+    }]
+    assert len(calls)==2
+    assert all('Synthetic detail from the selected chat.' in call['messages'][0]['content'] for call in calls)
+
+def test_cloud_model_comparison_rejects_explicit_chat_sources(monkeypatch):
+    called=[]
+    async def fake(*args,**kwargs):
+        called.append(args)
+        return {'models':[{'name':'first:latest'},{'name':'second:latest'}]}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    monkeypatch.setattr(main.ai_setup,'credential',lambda provider:'configured')
+    response=client.post('/api/chat/compare',json={
+        'models':['first:latest','second:latest'],'collaboration_chat_ids':['39c09176-fd2f-4c66-97dd-19b7292e0db4'],
+        'cloud_candidate':{'provider':'google','model':'gemini-test'},'cloud_consent':True,
+        'messages':[{'role':'user','content':'This prompt must remain local.'}]
+    })
+    assert response.status_code==403
+    assert 'unscoped chat' in response.json()['detail']
+    assert called==[]
+
 def test_local_model_comparison_can_opt_into_bounded_collaborative_synthesis(monkeypatch):
     calls=[]
     async def fake(method,path,**kwargs):

@@ -117,6 +117,7 @@ class CompareRequest(BaseModel):
     critique: bool = False
     workspace_chat_id: str = Field(default='', max_length=64)
     workspace_folder_id: str = Field(default='', max_length=64)
+    collaboration_chat_ids: list[str] = Field(default_factory=list, max_length=3)
 
     @field_validator('messages')
     @classmethod
@@ -133,6 +134,18 @@ class CompareRequest(BaseModel):
         if len({m.strip().casefold() for m in models}) != len(models):
             raise ValueError('Choose distinct models for comparison.')
         return models
+
+    @field_validator('collaboration_chat_ids')
+    @classmethod
+    def valid_collaboration_sources(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError('Choose distinct source conversations.')
+        for ident in value:
+            try:
+                uuid.UUID(ident)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValueError('Collaboration source IDs must be UUIDs.') from exc
+        return value
 
 MAX_COMPARE_RESPONSE_CHARS=12_000
 MAX_COMPARE_RESPONSE_TOKENS=1_024
@@ -461,7 +474,7 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
         if request.cloud_candidate.provider not in ai_setup.PROVIDERS:
             raise HTTPException(422,'Choose a supported cloud provider.')
         request.cloud_candidate.model=ai_setup.valid_model(request.cloud_candidate.model.strip())
-        if request.local_only or request.use_local_context or request.workspace_chat_id or request.workspace_folder_id:
+        if request.local_only or request.use_local_context or request.workspace_chat_id or request.workspace_folder_id or request.collaboration_chat_ids:
             raise HTTPException(403,'Cloud comparison is available only for a new, unscoped chat with local context off.')
         if not ai_setup.credential(request.cloud_candidate.provider):
             raise HTTPException(409,'Connect the selected cloud provider before comparing models.')
@@ -501,7 +514,8 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
         models.append(resolved)
     messages=[m.model_dump() for m in request.messages]
     query=messages[-1]['content']
-    scope=chat_workspace.scoped_context(request.workspace_chat_id,request.use_local_context,request.workspace_folder_id,query) if request.workspace_chat_id or request.workspace_folder_id else None
+    include_context=request.use_local_context or bool(request.collaboration_chat_ids)
+    scope=chat_workspace.scoped_context(request.workspace_chat_id,include_context,request.workspace_folder_id,query,request.collaboration_chat_ids) if request.workspace_chat_id or request.workspace_folder_id or request.collaboration_chat_ids else None
     if request.workspace_chat_id:
         messages=chat_workspace.inference_context(request.workspace_chat_id,query)
     elif len(messages)>40:
@@ -511,9 +525,13 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
     retrieval='none'
     context_citations=[]
     context_profile_included=False
-    if request.use_local_context:
+    if include_context:
         if scope and scope.get('scoped'):
-            scope=await chat_workspace.semantic_context(scope,request.workspace_chat_id,request.workspace_folder_id,query,ollama_request)
+            # Explicit source selections are an authorization boundary. Use
+            # only the backend's bounded excerpts from those exact chats; the
+            # automatic semantic retriever may not add other conversations.
+            if not request.collaboration_chat_ids:
+                scope=await chat_workspace.semantic_context(scope,request.workspace_chat_id,request.workspace_folder_id,query,ollama_request)
             references=scope['references'];retrieval=scope.get('retrieval','none')
             context=json.dumps([{k:v for k,v in row.items() if k!='id'} for row in references],ensure_ascii=False)
             sources=[row['id'] for row in references]
@@ -631,7 +649,7 @@ async def compare_local_models(request: CompareRequest, http_request: Request):
                 synthesis={'model':model,'provider':'local','ok':False,'duration_ms':round((time.perf_counter()-started)*1000,1),'error':'Local response synthesis failed.'}
         else:
             synthesis={'model':'','provider':'local','ok':False,'duration_ms':0,'error':'At least two models must return successfully to synthesize a response.'}
-    return {'comparison_id':str(uuid.uuid4()),'provider':'mixed' if request.cloud_candidate else 'local','results':results,'synthesis':synthesis,'context_used':request.use_local_context,
+    return {'comparison_id':str(uuid.uuid4()),'provider':'mixed' if request.cloud_candidate else 'local','results':results,'synthesis':synthesis,'context_used':include_context,
         'context_profile_included':context_profile_included,'context_retrieval':retrieval,'context_citations':context_citations,
         'persisted':False,'execution':'sequential'}
 
