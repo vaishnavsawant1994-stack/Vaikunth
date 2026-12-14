@@ -54,7 +54,7 @@ import {reconcileWorkspaceChatLayout} from './workspace-session-layout';
 import {archiveVirtualWorkspace,createVirtualWorkspace,duplicateWorkspaceLayout,readVirtualWorkspaceRegistry,renameVirtualWorkspace,switchVirtualWorkspace,writeVirtualWorkspaceRegistry,saveVirtualWorkspaceSession} from './virtual-workspaces';
 import type {VirtualWorkspaceRegistry} from './virtual-workspaces';
 import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,readWorkspaceSnapshots,writeWorkspaceSnapshots} from './workspace-snapshots';
-import type {WorkspaceSnapshot} from './workspace-snapshots';
+import type {WorkspaceSnapshot,WorkspaceSnapshotTabRef} from './workspace-snapshots';
 
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string};
 
@@ -128,6 +128,7 @@ function App() {
   const [workspaceSnapshots,setWorkspaceSnapshots]=useState<WorkspaceSnapshot[]>(()=>readWorkspaceSnapshots(localStorage));
   const [selectedWorkspaceSnapshotId,setSelectedWorkspaceSnapshotId]=useState('');
   const pendingSnapshotRestore=useRef('');
+  const snapshotRestoreInFlight=useRef(false);
   const activeVirtualWorkspace=virtualWorkspaceRegistry.workspaces.find(workspace=>workspace.id===virtualWorkspaceRegistry.activeWorkspaceId)!;
   const [wakeOpen,setWakeOpen]=useState(false);
   const visionSpeakAfterClose=useRef<string|null>(null);
@@ -368,7 +369,7 @@ function App() {
   function persistVirtualWorkspaceRegistry(next:VirtualWorkspaceRegistry){if(writeVirtualWorkspaceRegistry(localStorage,next))setVirtualWorkspaceRegistry(next);else setSavedNotice('Workspace preferences could not be saved in browser storage.');}
   function persistWorkspaceSnapshots(next:WorkspaceSnapshot[]){if(writeWorkspaceSnapshots(localStorage,next))setWorkspaceSnapshots(next);else setError('Workspace snapshots could not be saved in browser storage.');}
   async function saveWorkspaceSnapshotFromUi(){
-    if(navBlocked||saveInFlight.current){setError('Wait for the active save or request before taking a workspace snapshot.');return;}
+    if(navBlocked||saveInFlight.current||busy.current||queuedRequestsRef.current.length){setError('Wait for the active save or request before taking a workspace snapshot.');return;}
     const name=window.prompt('Name this workspace snapshot (up to 48 characters):');if(!name?.trim())return;
     saveCurrentTab();
     try{
@@ -379,30 +380,53 @@ function App() {
       const protectedConversations=new Set(sourceTabs.filter(tab=>protectedIds.has(tab.id)).map(tab=>tab.chat?.id).filter((id):id is string=>!!id));
       const excludedPanels=new Set(workspacePanels.filter(panel=>panel.kind==='chat'&&(('temporary' in panel&&panel.temporary)||panel.conversationId&&protectedConversations.has(panel.conversationId))).map(panel=>panel.id));
       const id='snapshot-'+crypto.randomUUID().replaceAll('-','');
-      const snapshot=createWorkspaceSnapshot({id,name:name.trim(),createdAt:new Date().toISOString(),workspaceId:activeVirtualWorkspace.id,activeTabId,layout:baseWorkspaceLayout,tabIds:eligible.map(tab=>tab.id),tabGroups:tabGroups.map(group=>({id:group.id,name:group.name,color:group.color,collapsed:group.collapsed,tabIds:eligible.filter(tab=>tab.groupId===group.id).map(tab=>tab.id)}))},new Set(sourceTabs.filter(tab=>tab.temporary).map(tab=>tab.id)),excludedPanels);
+      const snapshotTabs:WorkspaceSnapshotTabRef[]=eligible.map(tab=>({id:tab.id,conversationId:tab.chat?.id||null,recoveryId:tab.recoveryId,folderId:tab.chat?.meta.folder||tab.meta.folder||'',preferredModel:tab.meta.preferred_model||'',useContext:tab.useContext,detailTab:tab.detailTab,scrollTop:tab.scrollTop,pinned:tab.pinned,groupId:tab.groupId}));
+      const snapshot=createWorkspaceSnapshot({id,name:name.trim(),createdAt:new Date().toISOString(),workspaceId:activeVirtualWorkspace.id,activeTabId,layout:baseWorkspaceLayout,tabIds:snapshotTabs.map(tab=>tab.id),tabs:snapshotTabs,tabGroups:tabGroups.map(group=>({id:group.id,name:group.name,color:group.color,collapsed:group.collapsed,tabIds:eligible.filter(tab=>tab.groupId===group.id).map(tab=>tab.id)}))},new Set(sourceTabs.filter(tab=>tab.temporary).map(tab=>tab.id)),excludedPanels);
       persistWorkspaceSnapshots(addWorkspaceSnapshot(workspaceSnapshots,snapshot));setSelectedWorkspaceSnapshotId(snapshot.id);setSavedNotice('Workspace snapshot saved locally with tab and layout references only.');
     }catch(error){setError(error instanceof Error?error.message:'Could not save workspace snapshot.');}
   }
-  function restoreWorkspaceSnapshotFromUi(){
-    if(navBlocked||saveInFlight.current){setError('Wait for the active save or request before restoring a snapshot.');return;}
+  async function restoreWorkspaceSnapshotFromUi(){
+    if(snapshotRestoreInFlight.current||navBlocked||saveInFlight.current||busy.current||queuedRequestsRef.current.length){setError('Wait for the active save or request before restoring a snapshot.');return;}
     const snapshot=workspaceSnapshots.find(item=>item.id===selectedWorkspaceSnapshotId);if(!snapshot){setError('Choose a workspace snapshot first.');return;}
     if(snapshot.workspaceId!==activeVirtualWorkspace.id){pendingSnapshotRestore.current=snapshot.id;try{if(!switchWorkspaceFromUi(snapshot.workspaceId))pendingSnapshotRestore.current='';}catch(error){pendingSnapshotRestore.current='';setError(error instanceof Error?error.message:'Could not switch to the snapshot workspace.');}return;}
-    saveCurrentTab();const existing=workspaceTabsRef.current.get(activeVirtualWorkspace.id)||tabsRef.current;
-    const byId=new Map(existing.map(tab=>[tab.id,tab])),restored=snapshot.tabIds.map(id=>byId.get(id)).filter((tab):tab is WorkspaceTab=>!!tab);
-    const target=restored.find(tab=>tab.id===snapshot.activeTabId);
-    if(!target){setError('The snapshot’s active tab is not currently available. Reopen its eligible saved Chat first.');return;}
-    const dropped=existing.filter(tab=>!snapshot.tabIds.includes(tab.id));
-    if(dropped.some(tab=>tab.draft.trim()||tab.messages.length>0&&!tab.chat)&&!window.confirm('Restoring this snapshot will close tabs with unsaved content. You can reopen the tabs from the closed-tab list, but unsaved content may be lost. Continue?'))return;
-    if(dropped.length)setClosedTabs(current=>[...dropped,...current].slice(0,20));
-    const groups=readWorkspaceTabGroups(snapshot.tabGroups);const ordered=restored;
-    replaceTabs(ordered);setTabGroups(groups);setSelectedTabGroupId(target.groupId||groups[0]?.id||'');
-    if(target.id!==activeTabId)switchTab(target.id,true);
-    const conversations=new Set(ordered.map(tab=>tab.chat?.id).filter((id):id is string=>!!id));
-    const reconciled=reconcileWorkspaceChatLayout(snapshot.layout,target.id,target.chat?.id||'',conversations);
-    setSupportWorkspacePanels([]);setWorkspaceLayoutOverride(reconciled.layout);setSplitChatId(reconciled.splitConversationIds[0]||'');setExtraSplitChatIds(reconciled.splitConversationIds.slice(1,8));setWorkspaceSplitRatios({});setSavedNotice(`Restored ${ordered.length} eligible tabs from “${snapshot.name}”.`);
-  }
-  function deleteWorkspaceSnapshotFromUi(){const snapshot=workspaceSnapshots.find(item=>item.id===selectedWorkspaceSnapshotId);if(!snapshot)return;if(!window.confirm(`Delete workspace snapshot “${snapshot.name}”? This removes only its local layout references.`))return;persistWorkspaceSnapshots(deleteWorkspaceSnapshot(workspaceSnapshots,snapshot.id));setSelectedWorkspaceSnapshotId('');}
-  useEffect(()=>{const id=pendingSnapshotRestore.current;if(!id)return;const snapshot=workspaceSnapshots.find(item=>item.id===id);if(!snapshot){pendingSnapshotRestore.current='';return;}if(snapshot.workspaceId!==activeVirtualWorkspace.id)return;pendingSnapshotRestore.current='';setSelectedWorkspaceSnapshotId(id);requestAnimationFrame(()=>restoreWorkspaceSnapshotFromUi());},[activeVirtualWorkspace.id,workspaceSnapshots]);
+    snapshotRestoreInFlight.current=true;
+    try{
+      saveCurrentTab();const existing=workspaceTabsRef.current.get(activeVirtualWorkspace.id)||tabsRef.current,byId=new Map(existing.map(tab=>[tab.id,tab])),restored:WorkspaceTab[]=[];
+      for(const ref of snapshot.tabs){
+        let tab=byId.get(ref.id);
+        if(tab?.chat&&tab.chat.id!==ref.conversationId)throw new Error('A snapshot tab now points to a different canonical conversation. Restore was cancelled.');
+        if(!tab||ref.conversationId&&!tab.chat){
+          const pendingDraft=tab?.draft||'';
+          tab={...emptyWorkspaceTab(ref.id,ref.folderId,false,ref.preferredModel),workspaceId:snapshot.workspaceId,recoveryId:ref.recoveryId,pinned:ref.pinned,groupId:ref.groupId,useContext:ref.useContext,detailTab:ref.detailTab,scrollTop:ref.scrollTop};
+          if(ref.conversationId){
+            const chat=await chatApi<ChatDocument>('/chats/'+encodeURIComponent(ref.conversationId)+'?include_messages=false');
+            if(chat.meta.archived||chat.meta.deleted)throw new Error('A saved conversation in this snapshot is archived or deleted.');
+            const folderId=chat.meta.folder||ref.folderId;if(folderId&&await isProtectedFolderForRestore(folderId))throw new Error('A snapshot conversation is now protected and cannot be restored in a general workspace.');
+            const count=chat.message_count||0,offset=Math.max(0,count-50),page=await chatApi<{messages:Message[];offset:number;total:number;revision:string}>('/chats/'+encodeURIComponent(chat.id)+'/messages?offset='+offset+'&limit=50');
+            tab={...tab,title:chat.title,chat:{...chat,revision:page.revision,messages:page.messages},meta:{...chat.meta,preferred_model:ref.preferredModel||chat.meta.preferred_model},messages:page.messages,historyOffset:page.offset,historyTotal:page.total,historySnapshot:page.messages,draft:pendingDraft};
+          }else if(draftRecovery){
+            if(ref.folderId&&await isProtectedFolderForRestore(ref.folderId))throw new Error('A snapshot draft is now inside a protected folder and was not restored.');
+            tab.draft=await loadRecoveredDraft(ref.recoveryId,null,'',ref.folderId);
+          }
+        }
+        const folderId=tab.chat?.meta.folder||tab.meta.folder;if(folderId&&await isProtectedFolderForRestore(folderId))continue;
+        if(tab.temporary)continue;
+        restored.push({...tab,pinned:ref.pinned,groupId:ref.groupId,useContext:ref.useContext,detailTab:ref.detailTab,scrollTop:ref.scrollTop,meta:{...tab.meta,preferred_model:ref.preferredModel||tab.meta.preferred_model}});
+      }
+      const target=restored.find(tab=>tab.id===snapshot.activeTabId);if(!target)throw new Error('The snapshot active tab is unavailable or protected; no tabs were changed.');
+      const dropped=existing.filter(tab=>!snapshot.tabIds.includes(tab.id));
+      if(dropped.some(tab=>tab.draft.trim()||tab.messages.length>0&&!tab.chat)&&!window.confirm('Restoring this snapshot will close tabs with unsaved content. You can reopen the tabs from the closed-tab list, but unsaved content may be lost. Continue?'))return;
+      if(dropped.length)setClosedTabs(current=>[...dropped,...current].slice(0,20));
+      const groups=readWorkspaceTabGroups(snapshot.tabGroups),ordered=restored;
+      replaceTabs(ordered);setTabGroups(groups);setSelectedTabGroupId(target.groupId||groups[0]?.id||'');
+      if(target.id!==activeTabId)switchTab(target.id,true);
+      const conversations=new Set(ordered.map(tab=>tab.chat?.id).filter((id):id is string=>!!id));
+      const reconciled=reconcileWorkspaceChatLayout(snapshot.layout,target.id,target.chat?.id||'',conversations);
+      setSupportWorkspacePanels([]);setWorkspaceLayoutOverride(reconciled.layout);setSplitChatId(reconciled.splitConversationIds[0]||'');setExtraSplitChatIds(reconciled.splitConversationIds.slice(1,8));setWorkspaceSplitRatios({});setSavedNotice(`Restored ${ordered.length} eligible tabs from “${snapshot.name}”.`);
+    }catch(error){setError(error instanceof Error?error.message:'Could not restore this workspace snapshot.');}
+    finally{snapshotRestoreInFlight.current=false;}
+  }  function deleteWorkspaceSnapshotFromUi(){const snapshot=workspaceSnapshots.find(item=>item.id===selectedWorkspaceSnapshotId);if(!snapshot)return;if(!window.confirm(`Delete workspace snapshot “${snapshot.name}”? This removes only its local layout references.`))return;persistWorkspaceSnapshots(deleteWorkspaceSnapshot(workspaceSnapshots,snapshot.id));setSelectedWorkspaceSnapshotId('');}
+  useEffect(()=>{const id=pendingSnapshotRestore.current;if(!id)return;const snapshot=workspaceSnapshots.find(item=>item.id===id);if(!snapshot){pendingSnapshotRestore.current='';return;}if(snapshot.workspaceId!==activeVirtualWorkspace.id)return;pendingSnapshotRestore.current='';setSelectedWorkspaceSnapshotId(id);requestAnimationFrame(()=>void restoreWorkspaceSnapshotFromUi());},[activeVirtualWorkspace.id,workspaceSnapshots]);
   function createVirtualWorkspaceFromUi(){const name=window.prompt('Name this workspace (up to 48 characters):');if(!name?.trim())return;try{const id='workspace-'+crypto.randomUUID().replaceAll('-','');const next=createVirtualWorkspace({...virtualWorkspaceRegistry,activeWorkspaceId:virtualWorkspaceRegistry.activeWorkspaceId},id,name.trim());workspaceTabsRef.current.set(id,[{...emptyWorkspaceTab(crypto.randomUUID()),workspaceId:id}]);switchWorkspaceFromUi(id,next);}catch(error){setError(error instanceof Error?error.message:'Could not create workspace.');}}
   function renameVirtualWorkspaceFromUi(){const name=window.prompt('Rename this workspace:',activeVirtualWorkspace.name);if(!name?.trim())return;try{persistVirtualWorkspaceRegistry(renameVirtualWorkspace(virtualWorkspaceRegistry,activeVirtualWorkspace.id,name.trim()));}catch(error){setError(error instanceof Error?error.message:'Could not rename workspace.');}}
   function duplicateVirtualWorkspaceFromUi(){const name=window.prompt('Name the duplicated workspace layout:',activeVirtualWorkspace.name+' copy');if(!name?.trim())return;try{const id='workspace-'+crypto.randomUUID().replaceAll('-','');const next=duplicateWorkspaceLayout(virtualWorkspaceRegistry,activeVirtualWorkspace.id,id,name.trim());workspaceTabsRef.current.set(id,[{...emptyWorkspaceTab(crypto.randomUUID()),workspaceId:id}]);switchWorkspaceFromUi(id,next);}catch(error){setError(error instanceof Error?error.message:'Could not duplicate workspace.');}}

@@ -1,3 +1,6 @@
+# 2026-12-14 VUWE snapshot follow-up regression checkpoint
+
+- This slice changes workspace snapshot recovery only; it does not change Advanced Chat implementation or phase acceptance. Regression on the current source passed **408 backend tests**, **175 frontend tests**, TypeScript, Vite, Rust **14/14**, Cargo check, and desktop runtime/security **3/3**. Vite reports the existing >500 KB chunk warning. CHAT-P and v0.8 remain unqualified.
 # 2026-12-14 current checkout verification note (HEAD 69db4f3)
 
 - No Chat implementation changed in commits `61dabb6`, `b0f653d`, `1f4afc3`, or `69db4f3`; those slices are VUWE workspace switching, tab restoration, layout scoping and reference-only snapshots. Preserve the last accepted Chat phase matrix below; this note does not reopen previously accepted CHAT-C through CHAT-G/D/E/F scope or qualify CHAT-I/J/L/M/N/O/P beyond their recorded states.
