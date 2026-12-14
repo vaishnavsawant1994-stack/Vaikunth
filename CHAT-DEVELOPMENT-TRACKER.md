@@ -1,3 +1,8 @@
+# 2026-12-14 CHAT-H / VUWE WM-14 native explicit-source acceptance
+
+- The current-source Tauri development app, using an isolated setup database and WebView2 profile, displayed two same-scope synthetic source chats. UI Automation selected only the basalt source and submitted one prompt to local `llama3.2:latest`. The rendered context receipt cited that source's stable message ID and the local reply correctly named blue basalt on the east wall. No cloud provider or private conversation was used. The test-owned app was stopped; the isolated DB passed SQLite integrity, has zero saved Chat metadata rows, and its context preference is disabled. Screenshot: `.local/qa-wm14-native-20261214/native-source-picker-inference.png`.
+- This is one native single-source inference/citation path, not a new CHAT-H phase claim or release qualification. Multi-source budgets, split-pane and detached-window source behavior, citation jump interaction, broader authorization/error cases and installed-package acceptance remain. CHAT phase matrix and v0.8 status are unchanged.
+
 # 2026-12-14 CHAT-H explicit source selection foundation
 
 - The primary Chat composer can explicitly select up to three eligible saved conversations in exactly matching folder/project/task scope. The backend returns no message content in the picker list, excludes protected sources, validates authorization again at inference time, and adds bounded excerpts only from selected chats. Requests are local-only, queued jobs capture their own source IDs, and Temporary Chat excludes the picker. Model comparison is blocked while sources are selected because its separate endpoint does not consume selected-source context. This extends CHAT-H but does not close it.
