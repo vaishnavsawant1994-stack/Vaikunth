@@ -6,6 +6,7 @@ import type {WorkspaceTabGroupRef} from './virtual-workspaces.ts';
 export const WORKSPACE_SNAPSHOT_VERSION=2 as const;
 export const MAX_WORKSPACE_SNAPSHOTS=20;
 const STORAGE_KEY='vaikunth.workspace-snapshots.v2';
+const BACKUP_STORAGE_KEY='vaikunth.workspace-snapshots.backup.v1';
 const LEGACY_STORAGE_KEY='vaikunth.workspace-snapshots.v1';
 const AUTO_SNAPSHOT_PREFERENCE_KEY='vaikunth.workspace-snapshots.auto.v1';
 const stableId=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -64,10 +65,17 @@ export function parseWorkspaceSnapshotStore(raw:string):WorkspaceSnapshotStore{
  return validateWorkspaceSnapshotStore(JSON.parse(raw));
 }
 export function readWorkspaceSnapshots(storage:Pick<Storage,'getItem'>):WorkspaceSnapshot[]{
- try{const raw=storage.getItem(STORAGE_KEY)||storage.getItem(LEGACY_STORAGE_KEY);return raw?parseWorkspaceSnapshotStore(raw).snapshots:[];}catch{return [];}
+ for(const key of [STORAGE_KEY,BACKUP_STORAGE_KEY,LEGACY_STORAGE_KEY]){
+  try{const raw=storage.getItem(key);if(raw)return parseWorkspaceSnapshotStore(raw).snapshots;}catch{}
+ }
+ return [];
 }
-export function writeWorkspaceSnapshots(storage:Pick<Storage,'setItem'>,snapshots:readonly WorkspaceSnapshot[]):boolean{
- try{storage.setItem(STORAGE_KEY,JSON.stringify(validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots})));return true;}catch{return false;}
+export function writeWorkspaceSnapshots(storage:Pick<Storage,'getItem'|'setItem'>,snapshots:readonly WorkspaceSnapshot[]):boolean{
+ try{
+  const current=storage.getItem(STORAGE_KEY)||storage.getItem(LEGACY_STORAGE_KEY);
+  if(current){try{parseWorkspaceSnapshotStore(current);storage.setItem(BACKUP_STORAGE_KEY,current);}catch{}}
+  storage.setItem(STORAGE_KEY,JSON.stringify(validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots})));return true;
+ }catch{return false;}
 }
 export function createWorkspaceSnapshot(input:WorkspaceSnapshot,temporaryTabIds:ReadonlySet<string>=new Set(),temporaryPanelIds:ReadonlySet<string>=new Set()):WorkspaceSnapshot{
  const tabs=input.tabs.filter(tab=>!temporaryTabIds.has(tab.id)),tabIds=tabs.map(tab=>tab.id);
@@ -102,4 +110,5 @@ export function findWorkspaceSnapshot(snapshots:readonly WorkspaceSnapshot[],id:
  return validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots}).snapshots.find(snapshot=>snapshot.id===id);
 }
 export const workspaceSnapshotStorageKey=STORAGE_KEY;
+export const workspaceSnapshotBackupStorageKey=BACKUP_STORAGE_KEY;
 export const automaticWorkspaceSnapshotPreferenceKey=AUTO_SNAPSHOT_PREFERENCE_KEY;

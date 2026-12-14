@@ -1,3 +1,6 @@
+# 2026-12-14 VUWE snapshot fallback regression checkpoint
+
+- No Advanced Chat behavior changed. The current frontend suite passed **178/178**, TypeScript/Vite passed (591.84 KB JS / 173.56 KB gzip; existing chunk warning); backend and Rust sources were unchanged. CHAT-P and v0.8 remain unqualified.
 # 2026-12-14 VUWE automatic snapshot regression checkpoint
 
 - No Advanced Chat functionality changed in this workspace slice. Current frontend suite passed **177/177**, TypeScript/Vite passed (591.71 KB JS / 173.51 KB gzip; existing chunk warning); backend and Rust sources were unchanged. CHAT-P and v0.8 remain unqualified.

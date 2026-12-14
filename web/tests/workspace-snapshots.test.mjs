@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,findWorkspaceSnapshot,parseWorkspaceSnapshotStore,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,validateWorkspaceSnapshotStore,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from '../src/workspace-snapshots.ts';
+import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,findWorkspaceSnapshot,parseWorkspaceSnapshotStore,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,validateWorkspaceSnapshotStore,workspaceSnapshotBackupStorageKey,workspaceSnapshotStorageKey,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from '../src/workspace-snapshots.ts';
 
 const tabs=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
 const sample=(overrides={})=>({id:'snapshot-one',name:'Research setup',createdAt:'2026-12-14T00:00:00.000Z',workspaceId:'workspace-research',activeTabId:tabs[0],layout:{version:1,workspaceId:'workspace-research',root:{type:'group',id:'root',activePanelId:'primary-tab',panels:[{id:'primary-tab',kind:'chat',conversationId:'conversation-one'}]}},tabIds:[...tabs],tabs:[{id:tabs[0],conversationId:'conversation-one',recoveryId:'recovery-one',folderId:'',preferredModel:'qwen2.5:0.5b-instruct',useContext:true,detailTab:'Chat',scrollTop:18,pinned:false,groupId:'group-one'},{id:tabs[1],conversationId:null,recoveryId:'recovery-two',folderId:'',preferredModel:'',useContext:false,detailTab:'Chat',scrollTop:0,pinned:false,groupId:''}],tabGroups:[{id:'group-one',name:'Research',color:'cyan',collapsed:false,tabIds:[tabs[0]]}],...overrides});
@@ -36,6 +36,20 @@ test('snapshot storage round-trips and deletion does not affect the workspace re
   assert.throws(()=>addWorkspaceSnapshot(Array.from({length:20},(_,i)=>sample({id:'snapshot-'+i})),sample()),/limit/);
 });
 
+test('interrupted snapshot writes preserve a validated previous generation for recovery',()=>{
+  const current=[sample({id:'snapshot-current'})],next=[sample({id:'snapshot-next'})],values=new Map([[workspaceSnapshotStorageKey,JSON.stringify({version:2,snapshots:current})]]);
+  let interruptPrimary=true;
+  const storage={getItem:key=>values.get(key)||null,setItem(key,value){if(key===workspaceSnapshotStorageKey&&interruptPrimary)throw Error('simulated interruption');values.set(key,value);}};
+  assert.equal(writeWorkspaceSnapshots(storage,next),false);
+  assert.equal(readWorkspaceSnapshots(storage)[0].id,'snapshot-current');
+  assert.ok(values.has(workspaceSnapshotBackupStorageKey));
+  values.set(workspaceSnapshotStorageKey,'{corrupt primary');
+  assert.equal(readWorkspaceSnapshots(storage)[0].id,'snapshot-current');
+  interruptPrimary=false;
+  assert.equal(writeWorkspaceSnapshots(storage,next),true);
+  assert.equal(readWorkspaceSnapshots(storage)[0].id,'snapshot-next');
+});
+
 test('automatic snapshots replace their own entry without evicting manual snapshots',()=>{
   const manual=sample({id:'manual-one'}),automatic=sample({id:'automatic-workspace-research',name:'Automatic · Research'});
   const first=upsertWorkspaceSnapshot([manual],automatic);
@@ -54,5 +68,5 @@ test('automatic snapshot preference is opt-in and unavailable storage remains di
 
 test('snapshot storage denial remains non-fatal',()=>{
   assert.equal(readWorkspaceSnapshots({getItem(){throw Error('blocked')}}).length,0);
-  assert.equal(writeWorkspaceSnapshots({setItem(){throw Error('blocked')}},[sample()]),false);
+  assert.equal(writeWorkspaceSnapshots({getItem(){return null;},setItem(){throw Error('blocked')}},[sample()]),false);
 });
