@@ -1755,3 +1755,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Layout-model regressions now validate all four arrangements for every pane count from 1 through 9. Recursive grid tracks have 360px minimum height and width, with workspace scrolling so dense arrangements retain usable composer/control sizes.
 - `web/npm test`: **142/142** and TypeScript/Vite passed (**523.64 KB JS / 154.89 KB gzip**, existing warning). Nine-pane live browser/native acceptance is still open; this does not change CHAT-C–P status or qualify v0.8.
 
+# 2026-12-14 VUWE saved layout controls slice
+
+- Added device-local, bounded named arrangement/ratio presets with Save, Apply, Rename and Delete controls. Browser acceptance verified the full CRUD flow and Apply restoring the previously saved arrangement; the QA preset was deleted and synthetic chats purged. Presets hold no conversation content or IDs.
+- `web/npm test`: **144/144**; TypeScript/Vite passed (**526.27 KB JS / 155.63 KB gzip**, existing warning). Native acceptance is not claimed. This is WM-04 partial progress; it does not change CHAT-C–P qualification.
+

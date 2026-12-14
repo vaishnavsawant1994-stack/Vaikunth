@@ -1,5 +1,12 @@
 # Vaikunth Unified Workspace Engine (VUWE)
 
+# 2026-12-14 WM-04 saved arrangement presets slice
+
+- Added up to 20 device-local named layout presets. A saved preset contains only its name, arrangement kind and bounded divider ratios; it stores no conversation text, titles or IDs. Users can save, apply, rename and delete presets. Invalid records and unavailable browser storage fail closed to an empty preset list.
+- Browser acceptance exercised Save layout, switching arrangements, Apply restoring the saved arrangement, Rename and confirmed Delete using the isolated QA profile. Synthetic conversations were used and purged; the saved preset was deleted. The browser/server were stopped after acceptance.
+- `web/npm test` passed **144/144**; TypeScript/Vite passed (**526.27 KB JS / 155.63 KB gzip**, existing chunk-size warning). Native preset acceptance is not verified.
+- WM-04 remains partial: keyboard Focus Mode shortcut, explicit maximize/reset and workspace-wide restart integration remain. VUWE remains **0/93 accepted** and v0.8 remains unqualified.
+
 # 2026-12-14 WM-03 minimum-size and 1–9 layout model slice
 
 - Recursive tracks now enforce 360px minimum dimensions and the live workspace scrolls on shorter/narrower viewports. This prevents column layouts from shrinking every composer and control to unusable widths; hidden/offscreen panes remain open and can still be focused.
@@ -86,7 +93,7 @@ The recursive layout model is now wired into the live Chat renderer through `web
 | WM-01 | Advanced tabs and tab groups | Partial foundation | Duplicate-view semantics, broader tab/session edge cases, native tab/group acceptance and remaining interaction-state indicators |
 | WM-02 | Flexible split engine | Partial implementation | Recursive live Chat geometry and bounded accessible ratio controls implemented; drag-to-split, keyboard resizing, arbitrary live panel movement, native acceptance and comprehensive layout interactions remain |
 | WM-03 | Multi-chat grids | Partial implementation | Model tests cover 1–9 panels in four arrangements and live tracks enforce 360px minimum dimensions; browser accepted 3 panes only; named presets, live 4–9 pane, resource and native acceptance remain |
-| WM-04 | Custom layouts and Focus Mode | Partial | Desktop and compact Focus Mode now expands a selected secondary Chat pane and restores the existing split; saved custom layout CRUD, named presets, keyboard shortcut, maximize/reset and restart restoration remain |
+| WM-04 | Custom layouts and Focus Mode | Partial | Desktop/compact Focus Mode and restore; saved arrangement/ratio preset create/apply/rename/delete implemented. Keyboard Focus Mode shortcut, explicit maximize/reset and workspace-wide restart integration remain |
 | WM-05 | Internal floating windows | Pending | Functional draggable/resizable windows, stacking, dock/snap and persistence |
 | WM-06 | Native detached windows | Pending | Secure Tauri window lifecycle, backend auth, routing, close/reopen and acceptance |
 | WM-07 | Universal docking | Pending | Drag/drop targets, docking, undocking, keyboard alternatives and failure recovery |
