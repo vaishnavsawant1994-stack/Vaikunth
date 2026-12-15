@@ -278,6 +278,31 @@ def test_protected_chat_managed_attachment_is_encrypted_scoped_and_not_indexed(c
     assert not (s.ROOT/'attachments'/row['storage_name']).exists()
     with s.db() as db:assert db.execute('SELECT 1 FROM private_attachments WHERE id=?',(item['id'],)).fetchone() is None
 
+def test_child_chat_uses_ancestor_key_for_private_generated_attachment_scope(c):
+    root=c.post('/api/chat-workspace/folders',json={'name':'Synthetic inherited attachment protection'}).json()
+    configured=c.put(f"/api/chat-workspace/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic inherited attachment phrase'})
+    assert configured.status_code==200,configured.text
+    child=c.post('/api/chat-workspace/folders',json={'name':'Synthetic inherited child','parent':root['id']})
+    assert child.status_code==201,child.text
+    child_id=child.json()['id']
+    child_status=c.get(f'/api/chat-workspace/folders/{child_id}/key-protection').json()
+    assert child_status['key_protection_configured'] is False and child_status['protected_by_ancestor'] is True and child_status['unlocked'] is True
+    chat=c.post('/api/chat-workspace/chats',json={'title':'Synthetic inherited private attachment chat','messages':[{'role':'user','content':'Synthetic scoped content.'}],'meta':{'folder':child_id}})
+    assert chat.status_code==201,chat.text
+    payload=b'SYNTHETIC_INHERITED_ATTACHMENT_CANARY'
+    upload=c.post(f"/api/setup/chat-private/chats/{chat.json()['id']}/files",files={'file':('synthetic-response.md',payload,'text/markdown')})
+    assert upload.status_code==201,upload.text
+    attachment=upload.json()
+    with s.db() as db:
+        row=db.execute('SELECT folder_id,storage_name,metadata FROM private_attachments WHERE id=?',(attachment['id'],)).fetchone()
+        assert row['folder_id']==root['id'] and row['metadata'].startswith('v1.')
+        assert db.execute('SELECT COUNT(*) FROM attachments').fetchone()[0]==0
+    encrypted=(s.ROOT/'attachments'/row['storage_name']).read_bytes()
+    assert encrypted.startswith(b'VPA1') and payload not in encrypted
+    assert c.get(f"/api/setup/chat-private/files/{attachment['id']}/download").content==payload
+    assert c.post(f"/api/chat-workspace/folders/{root['id']}/lock").status_code==200
+    assert c.get(f"/api/setup/chat-private/files/{attachment['id']}/content").status_code==423
+
 @pytest.mark.parametrize(('extension','media_type','payload'),[
     ('.mp3','audio/mpeg',b'ID3\x04\x00\x00\x00\x00\x00\x00\x00synthetic-private-audio'),
     ('.mp4','video/mp4',b'\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2'),

@@ -2005,3 +2005,10 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Generated assistant-response files now recognize folders protected by an ancestor, not only folders that own a key. Protected descendants route to the encrypted private-chat attachment store; locked protected scopes are refused before upload. Unknown or malformed protection-status responses fail closed instead of selecting the ordinary managed-file path.
 - Added focused state tests for direct protection, inherited protection, unprotected folders, locked folders, and malformed status. `web/npm test`: **208/208**; TypeScript and Vite production build passed (**627.21 KB JS / 183.38 KB gzip**, existing chunk-size warning); `git diff --check` passed.
 - This closes the current-source CHAT-J inherited-protection routing defect. It does not provide packaged-native generated-response interaction or broaden transcription-quality evidence. CHAT-J remains Partial; CHAT-O/P remain Partial/Pending and v0.8 remains unqualified. Windows CI for this change will be recorded after its run completes.
+
+
+# 2026-12-15 CHAT-J inherited private attachment backend regression
+
+- Added an isolated API regression for the inherited-protection path: a child-folder Chat uploads through the private attachment route, stores ciphertext under its protected ancestor key, downloads the exact fixture bytes, and returns HTTP 423 after the ancestor folder is locked. The focused test passed **1/1** (71 deselected). The test uses only a disposable database and synthetic bytes.
+- Full backend suite was not rerun after this test-only addition. The frontend test/build results for implementation commit `c33cc3f` are recorded in the preceding entry; Windows CI run **49504152034** is still running on that implementation commit and does not yet include this additional regression.
+- CHAT-J remains Partial pending packaged-native protected/generated-file interaction, broader transcription-quality acceptance, archive boundary, and complete package lifecycle evidence. CHAT-P remains Pending; v0.8 remains unqualified.
