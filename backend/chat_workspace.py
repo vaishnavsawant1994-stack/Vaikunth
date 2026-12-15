@@ -638,7 +638,8 @@ def save_ai_suggestion(chat_id,revision,model,source_first,source_last,analysis)
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before analyzing it.')
         if item['revision']!=revision:raise HTTPException(409,'Conversation changed; reload before accepting AI analysis.')
         ident=str(uuid.uuid4());created=sp.now();payload=analysis.model_dump(mode='json')
-        c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,0)',(ident,chat_id,revision,model,source_first,source_last,json.dumps(payload,ensure_ascii=False),'pending',created))
+        stored_payload=protect_analysis_payload(c,chat_id,ident,payload)
+        c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,0)',(ident,chat_id,revision,model,source_first,source_last,stored_payload,'pending',created))
         return {'id':ident,'chat_id':chat_id,'revision':revision,'model':model,'source_first':source_first,'source_last':source_last,'analysis':payload,'status':'pending','created':created,'summary_applied':False,'summary_outdated':False}
 
 def summary_source_fingerprint(c,chat_id,message_ids):
@@ -653,15 +654,16 @@ def summary_source_fingerprint(c,chat_id,message_ids):
 
 def summary_version_is_outdated(c,chat_id,row,current_revision=None):
     """Compare a saved summary with its source messages, independent of chat metadata revisions."""
-    source_ids=json.loads(row['source_message_ids'])
+    source_ids=read_summary_version_payload(c,row)['source_message_ids']
     fingerprint=summary_source_fingerprint(c,chat_id,source_ids)
     latest_ordinal=c.execute('SELECT MAX(ordinal) FROM chat_messages WHERE chat_id=?',(chat_id,)).fetchone()[0]
     if not fingerprint:return True
-    if not row['source_fingerprint']:
+    source_fingerprint=read_summary_version_payload(c,row)['source_fingerprint']
+    if not source_fingerprint:
         # Legacy summaries lack enough data to distinguish a metadata edit from a
         # source-message edit, so retain the conservative revision-based status.
         return current_revision is not None and row['revision']!=current_revision
-    return fingerprint!=row['source_fingerprint'] or (latest_ordinal is not None and row['source_last']<latest_ordinal)
+    return fingerprint!=source_fingerprint or (latest_ordinal is not None and row['source_last']<latest_ordinal)
 
 @router.get('/chats/{ident}/analysis')
 def list_ai_suggestions(ident:str,request:Request):
@@ -670,10 +672,11 @@ def list_ai_suggestions(ident:str,request:Request):
         item=conversation(c,ident,include_messages=False)
         suggestions=[]
         for r in c.execute('SELECT * FROM chat_ai_suggestions WHERE chat_id=? ORDER BY created DESC LIMIT 20',(ident,)):
-            analysis=json.loads(r['payload'])
+            analysis=reveal_analysis_payload(c,r)
             summary_outdated=False
             if r['summary_applied']:
-                version=c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? AND revision=? AND model=? AND source_first=? AND source_last=? AND summary=? ORDER BY created DESC LIMIT 1',(ident,r['revision'],r['model'],r['source_first'],r['source_last'],analysis.get('summary',''))).fetchone()
+                candidates=c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? AND revision=? AND model=? AND source_first=? AND source_last=? ORDER BY created DESC',(ident,r['revision'],r['model'],r['source_first'],r['source_last'])).fetchall()
+                version=next((candidate for candidate in candidates if read_summary_version_payload(c,candidate)['summary']==analysis.get('summary','')),None)
                 summary_outdated=summary_version_is_outdated(c,ident,version,item['revision']) if version else r['revision']!=item['revision']
             actions=[]
             for action in c.execute('SELECT a.task_index,a.record_id FROM chat_ai_task_actions a WHERE a.suggestion_id=? ORDER BY a.task_index',(r['id'],)):
@@ -694,7 +697,8 @@ def list_summary_versions(ident:str,request:Request):
         versions=[]
         for r in c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=? ORDER BY created DESC LIMIT 50',(ident,)):
             outdated=summary_version_is_outdated(c,ident,r,item['revision'])
-            versions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'summary':r['summary'],'created':r['created'],'outdated':outdated})
+            payload=read_summary_version_payload(c,r)
+            versions.append({'id':r['id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'summary':payload['summary'],'created':r['created'],'outdated':outdated})
         return {'revision':item['revision'],'current_summary':item['meta']['summary'],'versions':versions}
 
 @router.post('/chats/{ident}/summaries/{version_id}/restore')
@@ -708,7 +712,8 @@ def restore_summary_version(ident:str,version_id:str,p:SummaryRestoreRequest,req
         if item['revision']!=p.revision:raise HTTPException(409,'Conversation changed; reload before restoring a summary.')
         row=c.execute('SELECT * FROM chat_summary_versions WHERE id=? AND chat_id=?',(version_id,ident)).fetchone()
         if not row:raise HTTPException(404,'Summary version not found in this conversation.')
-        meta=Meta.model_validate(item['meta']);meta.summary=row['summary'];validate_links(c,meta,existing_linked_files=meta.linked_files)
+        payload=read_summary_version_payload(c,row)
+        meta=Meta.model_validate(item['meta']);meta.summary=payload['summary'];validate_links(c,meta,existing_linked_files=meta.linked_files)
         set_meta(c,ident,meta)
         record=sp.Record(module='memory',kind='conversation',title=item['title'],content='[]',tags=item['tags'],status='archived' if meta.archived or meta.deleted else 'active')
         revision=sp.now();c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),revision,ident));sp.audit(c,'chat_summary_version_restored','memory',ident)
@@ -731,7 +736,7 @@ def apply_task_suggestion(suggestion_id:str,task_index:int,p:ApplyTaskSuggestion
         if row['status']!='pending':raise HTTPException(409,'Review this suggestion before creating a task.')
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before applying suggestions.')
         if item['revision']!=p.revision or row['revision']!=p.revision:raise HTTPException(409,'Conversation changed after this analysis. Generate a fresh suggestion before applying it.')
-        analysis=ChatAnalysis.model_validate_json(row['payload'])
+        analysis=ChatAnalysis.model_validate(reveal_analysis_payload(c,row))
         if task_index>=len(analysis.task_suggestions):raise HTTPException(404,'Task suggestion not found.')
         content=analysis.task_suggestions[task_index].strip()
         if not content:raise HTTPException(422,'Task suggestion is empty.')
@@ -762,7 +767,7 @@ def apply_memory_or_knowledge_suggestion(suggestion_id:str,action_kind:Literal['
         if row['status']!='pending':raise HTTPException(409,'Review this suggestion before creating a record.')
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before applying suggestions.')
         if item['revision']!=p.revision or row['revision']!=p.revision:raise HTTPException(409,'Conversation changed after this analysis. Generate a fresh suggestion before applying it.')
-        analysis=ChatAnalysis.model_validate_json(row['payload'])
+        analysis=ChatAnalysis.model_validate(reveal_analysis_payload(c,row))
         suggestions=analysis.memory_suggestions if action_kind=='memory' else analysis.knowledge_suggestions
         if item_index>=len(suggestions):raise HTTPException(404,'Suggestion not found.')
         content=suggestions[item_index].strip()
@@ -793,7 +798,7 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         if p.action=='dismiss':
             c.execute("UPDATE chat_ai_suggestions SET status='dismissed' WHERE id=?",(suggestion_id,))
             return {'status':'dismissed','revision':item['revision'],'summary_applied':False}
-        analysis=ChatAnalysis.model_validate_json(row['payload']);title=analysis.title if p.apply_title else item['title'];tags=', '.join(analysis.tags)[:200] if p.apply_tags else item['tags'];m=Meta.model_validate(item['meta'])
+        analysis=ChatAnalysis.model_validate(reveal_analysis_payload(c,row));title=analysis.title if p.apply_title else item['title'];tags=', '.join(analysis.tags)[:200] if p.apply_tags else item['tags'];m=Meta.model_validate(item['meta'])
         if p.apply_folder:
             if not analysis.folder_suggestion.strip():raise HTTPException(422,'This suggestion has no folder to apply.')
             candidates=[r['id'] for r in c.execute('SELECT id,payload FROM chat_folders') if folder(c,r['id']).name.casefold()==analysis.folder_suggestion.strip().casefold()]
@@ -809,7 +814,8 @@ def decide_ai_suggestion(suggestion_id:str,p:AnalysisDecision,request:Request):
         if summary_version_id:
             source_ids=[r['message_id'] for r in c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND ordinal BETWEEN ? AND ? ORDER BY ordinal',(row['chat_id'],row['source_first'],row['source_last']))]
             fingerprint=summary_source_fingerprint(c,row['chat_id'],source_ids)
-            c.execute('INSERT INTO chat_summary_versions(id,chat_id,revision,model,source_first,source_last,source_message_ids,summary,created,source_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)',(summary_version_id,row['chat_id'],now,row['model'],row['source_first'],row['source_last'],json.dumps(source_ids),m.summary,now,fingerprint))
+            stored_ids,stored_summary,stored_fingerprint=store_summary_version_payload(c,row['chat_id'],summary_version_id,m.summary,source_ids,fingerprint)
+            c.execute('INSERT INTO chat_summary_versions(id,chat_id,revision,model,source_first,source_last,source_message_ids,summary,created,source_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)',(summary_version_id,row['chat_id'],now,row['model'],row['source_first'],row['source_last'],stored_ids,stored_summary,now,stored_fingerprint))
         c.execute("UPDATE chat_ai_suggestions SET status='accepted',summary_applied=?,revision=? WHERE id=?",(int(p.apply_summary),now,suggestion_id));sp.audit(c,'chat_ai_suggestion_accepted','memory',row['chat_id'])
         return {'status':'accepted','revision':now,'title':title,'tags':tags,'meta':m.model_dump(mode='json'),'summary_applied':bool(p.apply_summary),'summary_version_id':summary_version_id}
 
@@ -1153,6 +1159,54 @@ def reveal_private_json(c,folder_id,record_id,value):
     try:return chat_private.unseal(protected_id,record_id,value[9:],key).decode('utf-8')
     except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Protected recovery data failed authentication.') from exc
 
+def chat_meta_folder_id(c,chat_id):
+    row=c.execute('SELECT payload FROM chat_meta WHERE id=?',(chat_id,)).fetchone()
+    return json.loads(row['payload']).get('folder','') if row else ''
+
+def protect_analysis_payload(c,chat_id,suggestion_id,payload):
+    folder_id=chat_meta_folder_id(c,chat_id)
+    encoded=json.dumps(payload,ensure_ascii=False,separators=(',',':'))
+    return protect_private_json(c,folder_id,f'chat-analysis:{suggestion_id}',encoded)
+
+def reveal_analysis_payload(c,row):
+    folder_id=chat_meta_folder_id(c,row['chat_id'])
+    value=row['payload']
+    record_id=f"chat-analysis:{row['id']}"
+    if folder_id and folder_is_key_protected(c,folder_id) and not value.startswith('private1.'):
+        # Migrate suggestions written by earlier versions while the folder is unlocked.
+        try:json.loads(value)
+        except (TypeError,ValueError) as exc:raise HTTPException(409,'Legacy protected analysis data is invalid; restore a verified backup.') from exc
+        value=protect_private_json(c,folder_id,record_id,value)
+        c.execute('UPDATE chat_ai_suggestions SET payload=? WHERE id=?',(value,row['id']))
+        return json.loads(reveal_private_json(c,folder_id,record_id,value))
+    try:return json.loads(reveal_private_json(c,folder_id,record_id,value))
+    except (TypeError,ValueError) as exc:raise HTTPException(409,'Saved Chat analysis data is invalid; restore a verified backup.') from exc
+
+def store_summary_version_payload(c,chat_id,version_id,summary,source_message_ids,source_fingerprint):
+    folder_id=chat_meta_folder_id(c,chat_id)
+    if folder_id and folder_is_key_protected(c,folder_id):
+        payload=json.dumps({'summary':summary,'source_message_ids':source_message_ids,'source_fingerprint':source_fingerprint},ensure_ascii=False,separators=(',',':'))
+        return '[]',protect_private_json(c,folder_id,f'chat-summary:{version_id}',payload),''
+    return json.dumps(source_message_ids),summary,source_fingerprint
+
+def read_summary_version_payload(c,row):
+    folder_id=chat_meta_folder_id(c,row['chat_id'])
+    if folder_id and folder_is_key_protected(c,folder_id):
+        record_id=f"chat-summary:{row['id']}"
+        if row['summary'].startswith('private1.'):
+            try:payload=json.loads(reveal_private_json(c,folder_id,record_id,row['summary']))
+            except (TypeError,ValueError) as exc:raise HTTPException(409,'Protected summary history failed validation.') from exc
+            if not isinstance(payload,dict) or set(payload)!={'summary','source_message_ids','source_fingerprint'}:raise HTTPException(409,'Protected summary history failed validation.')
+            return payload
+        # One-time migration of legacy plaintext summary history into the folder envelope.
+        try:payload={'summary':row['summary'],'source_message_ids':json.loads(row['source_message_ids']),'source_fingerprint':row['source_fingerprint']}
+        except (TypeError,ValueError) as exc:raise HTTPException(409,'Legacy protected summary history is invalid; restore a verified backup.') from exc
+        sealed=protect_private_json(c,folder_id,record_id,json.dumps(payload,ensure_ascii=False,separators=(',',':')))
+        c.execute("UPDATE chat_summary_versions SET source_message_ids='[]',summary=?,source_fingerprint='' WHERE id=?",(sealed,row['id']))
+        return payload
+    try:return {'summary':row['summary'],'source_message_ids':json.loads(row['source_message_ids']),'source_fingerprint':row['source_fingerprint']}
+    except (TypeError,ValueError) as exc:raise HTTPException(409,'Summary history failed validation.') from exc
+
 def protect_inference_result(c,folder_id,request_id,value):
     if folder_id and folder_is_key_protected(c,folder_id):
         return protect_private_json(c,folder_id,f"inference:{request_id}",value)
@@ -1279,6 +1333,11 @@ def clear_request_recovery_content(c,chat_id):
 
 def set_meta(c,i,m):
     previous=meta(c,i)
+    if c.execute('SELECT 1 FROM chat_meta WHERE id=?',(i,)).fetchone():
+        old_scope=protected_folder_ancestor(c,previous.folder) if previous.folder else ''
+        next_scope=protected_folder_ancestor(c,m.folder) if m.folder else ''
+        if old_scope!=next_scope and (old_scope or next_scope):
+            raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
     preserve_existing_files=unchanged_private_linked_files(c,previous.folder,m.folder,previous.linked_files)
     validate_links(c,m,existing_linked_files=preserve_existing_files)
     payload=m.model_dump(mode='json')
@@ -2114,7 +2173,29 @@ def backup_snapshot(c):
     for row in c.execute('SELECT id,payload FROM chat_folders'):
         payload=json.loads(row['payload']);envelope=payload.pop('private_payload',None);folder_data[row['id']]=payload
         if envelope:private_folders[row['id']]=envelope
-    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':folder_data,'private_folders':private_folders,'folder_keys':{r['folder_id']:{'envelope':json.loads(r['envelope']),'created':r['created']} for r in c.execute('SELECT * FROM chat_folder_keys')},'meta':meta_data,'private_meta':private_meta,'versions':versions,'messages':messages,'private_records':private_records,'ai_suggestions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'payload':json.loads(r['payload']),'status':r['status'],'created':r['created'],'summary_applied':bool(r['summary_applied'])} for r in c.execute('SELECT * FROM chat_ai_suggestions')},'summary_versions':{r['id']:{'chat_id':r['chat_id'],'revision':r['revision'],'model':r['model'],'source_first':r['source_first'],'source_last':r['source_last'],'source_message_ids':json.loads(r['source_message_ids']),'summary':r['summary'],'created':r['created'],'source_fingerprint':r['source_fingerprint']} for r in c.execute('SELECT * FROM chat_summary_versions')},'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'ai_record_actions':record_actions,'agent_runs':agent_runs}
+    ai_suggestions={}
+    for row in c.execute('SELECT * FROM chat_ai_suggestions'):
+        raw=row['payload']
+        if raw.startswith('private1.'):
+            payload={'private_envelope':raw}
+        else:
+            analysis=reveal_analysis_payload(c,row)
+            migrated=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(row['id'],)).fetchone()['payload']
+            payload={'private_envelope':migrated} if migrated.startswith('private1.') else analysis
+        ai_suggestions[row['id']]={'chat_id':row['chat_id'],'revision':row['revision'],'model':row['model'],'source_first':row['source_first'],'source_last':row['source_last'],'payload':payload,'status':row['status'],'created':row['created'],'summary_applied':bool(row['summary_applied'])}
+    summary_versions={}
+    for row in c.execute('SELECT * FROM chat_summary_versions'):
+        if row['summary'].startswith('private1.'):
+            summary={'private_envelope':row['summary']};source_ids=[];fingerprint=''
+        else:
+            data=read_summary_version_payload(c,row)
+            migrated=c.execute('SELECT summary FROM chat_summary_versions WHERE id=?',(row['id'],)).fetchone()['summary']
+            if migrated.startswith('private1.'):
+                summary={'private_envelope':migrated};source_ids=[];fingerprint=''
+            else:
+                summary=data['summary'];source_ids=data['source_message_ids'];fingerprint=data['source_fingerprint']
+        summary_versions[row['id']]={'chat_id':row['chat_id'],'revision':row['revision'],'model':row['model'],'source_first':row['source_first'],'source_last':row['source_last'],'source_message_ids':source_ids,'summary':summary,'created':row['created'],'source_fingerprint':fingerprint}
+    return {'collections':{r['id']:json.loads(r['payload']) for r in c.execute('SELECT * FROM chat_collections')},'folders':folder_data,'private_folders':private_folders,'folder_keys':{r['folder_id']:{'envelope':json.loads(r['envelope']),'created':r['created']} for r in c.execute('SELECT * FROM chat_folder_keys')},'meta':meta_data,'private_meta':private_meta,'versions':versions,'messages':messages,'private_records':private_records,'ai_suggestions':ai_suggestions,'summary_versions':summary_versions,'ai_task_actions':{f"{r['suggestion_id']}:{r['task_index']}":{'suggestion_id':r['suggestion_id'],'task_index':r['task_index'],'record_id':r['record_id'],'created':r['created']} for r in c.execute('SELECT * FROM chat_ai_task_actions')},'ai_record_actions':record_actions,'agent_runs':agent_runs}
 
 def restore_snapshot(c,snapshot,validated,confirm):
     """Validate complete folder ancestry and record links before any writes."""
@@ -2182,18 +2263,31 @@ def restore_snapshot(c,snapshot,validated,confirm):
         for k,v in snapshot.get('ai_suggestions',{}).items():
             ident=str(uuid.UUID(k));chat_id=str(uuid.UUID(v['chat_id']));status=v['status'];model=str(v['model']);revision=str(v['revision']);created=str(v['created']);first=v['source_first'];last=v['source_last']
             if chat_id not in rec or rec[chat_id].kind!='conversation' or status not in ('pending','accepted','dismissed') or len(model)>200 or len(revision)>64 or len(created)>64 or not isinstance(first,int) or not isinstance(last,int) or first<0 or last<first or last>10000:raise ValueError()
-            summary_applied=v.get('summary_applied',False)
-            if not isinstance(summary_applied,bool) or summary_applied and (status!='accepted' or not ChatAnalysis.model_validate(v['payload']).summary):raise ValueError()
-            suggestions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'payload':ChatAnalysis.model_validate(v['payload']).model_dump(mode='json'),'status':status,'created':created,'summary_applied':summary_applied}
+            summary_applied=v.get('summary_applied',False);raw_payload=v['payload'];chat_meta=ms.get(chat_id,Meta())
+            if isinstance(raw_payload,dict) and set(raw_payload)=={'private_envelope'}:
+                envelope=raw_payload['private_envelope']
+                if not isinstance(envelope,str) or not envelope.startswith('private1.') or len(envelope)>64_000 or not chat_meta.folder or chat_meta.folder not in folder_keys:raise ValueError()
+                normalized_payload={'private_envelope':envelope}
+            else:normalized_payload=ChatAnalysis.model_validate(raw_payload).model_dump(mode='json')
+            if not isinstance(summary_applied,bool) or summary_applied and (status!='accepted' or ('private_envelope' not in normalized_payload and not normalized_payload['summary'])):raise ValueError()
+            suggestions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'payload':normalized_payload,'status':status,'created':created,'summary_applied':summary_applied}
         summary_versions={}
         for k,v in snapshot.get('summary_versions',{}).items():
             ident=str(uuid.UUID(k));chat_id=str(uuid.UUID(v['chat_id']));revision=str(v['revision']);model=str(v['model']);created=str(v['created']);first=v['source_first'];last=v['source_last'];summary=v['summary'];source_ids=v['source_message_ids'];fingerprint=v.get('source_fingerprint','')
-            if chat_id not in rec or rec[chat_id].kind!='conversation' or len(revision)>64 or len(model)>200 or len(created)>64 or not isinstance(first,int) or not isinstance(last,int) or first<0 or last<first or last>10000 or not isinstance(summary,str) or not summary.strip() or len(summary)>8000 or not isinstance(source_ids,list) or len(source_ids)>40 or any(not isinstance(x,str) or not x or len(x)>64 for x in source_ids) or len(set(source_ids))!=len(source_ids):raise ValueError()
-            available={m.id for m in message_map.get(chat_id,[])}
-            if not available:available={r['message_id'] for r in c.execute('SELECT message_id FROM chat_messages WHERE chat_id=?',(chat_id,))}
-            if not set(source_ids)<=available:raise ValueError()
+            chat_meta=ms.get(chat_id,Meta())
+            if isinstance(summary,dict) and set(summary)=={'private_envelope'}:
+                envelope=summary['private_envelope']
+                if not isinstance(envelope,str) or not envelope.startswith('private1.') or len(envelope)>64_000 or not chat_meta.folder or chat_meta.folder not in folder_keys or source_ids!=[] or fingerprint:raise ValueError()
+                normalized_summary={'private_envelope':envelope};source_ids=[];fingerprint=''
+            else:
+                if not isinstance(summary,str) or not summary.strip() or len(summary)>8000 or not isinstance(source_ids,list) or len(source_ids)>40 or any(not isinstance(x,str) or not x or len(x)>64 for x in source_ids) or len(set(source_ids))!=len(source_ids):raise ValueError()
+                available={m.id for m in message_map.get(chat_id,[])}
+                if not available:available={r['message_id'] for r in c.execute('SELECT message_id FROM chat_messages WHERE chat_id=?',(chat_id,))}
+                if not set(source_ids)<=available:raise ValueError()
+                normalized_summary=summary
+            if chat_id not in rec or rec[chat_id].kind!='conversation' or len(revision)>64 or len(model)>200 or len(created)>64 or not isinstance(first,int) or not isinstance(last,int) or first<0 or last<first or last>10000:raise ValueError()
             if not isinstance(fingerprint,str) or (fingerprint and (len(fingerprint)!=64 or any(ch not in '0123456789abcdef' for ch in fingerprint))):raise ValueError()
-            summary_versions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'source_message_ids':source_ids,'summary':summary,'created':created,'source_fingerprint':fingerprint}
+            summary_versions[ident]={'chat_id':chat_id,'revision':revision,'model':model,'source_first':first,'source_last':last,'source_message_ids':source_ids,'summary':normalized_summary,'created':created,'source_fingerprint':fingerprint}
         task_actions={}
         # Action links are validated after combining snapshot and current records below.
         for key,v in snapshot.get('ai_task_actions',{}).items():
@@ -2278,9 +2372,9 @@ def restore_snapshot(c,snapshot,validated,confirm):
         record=rec.get(action['record_id']);suggestion=suggestions.get(action['suggestion_id'])
         if suggestion is None:
             saved=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(action['suggestion_id'],)).fetchone()
-            suggestion={'payload':json.loads(saved['payload'])} if saved else None
-        analysis=ChatAnalysis.model_validate(suggestion['payload']) if suggestion else None
-        values=(analysis.memory_suggestions if action['action_kind']=='memory' else analysis.knowledge_suggestions) if analysis else []
+            suggestion={'payload':{'private_envelope':saved['payload']}} if saved and saved['payload'].startswith('private1.') else {'payload':json.loads(saved['payload'])} if saved else None
+        analysis=ChatAnalysis.model_validate(suggestion['payload']) if suggestion and 'private_envelope' not in suggestion['payload'] else None
+        values=(analysis.memory_suggestions if action['action_kind']=='memory' else analysis.knowledge_suggestions) if analysis else (['']*12 if suggestion else [])
         module=action['action_kind'];kind='fact' if module=='memory' else 'note'
         record_exists=bool(record and record.module==module and record.kind==kind) or bool(not record and c.execute('SELECT 1 FROM records WHERE id=? AND module=? AND json_extract(payload,\'$.kind\')=?',(action['record_id'],module,kind)).fetchone())
         if action['suggestion_id'] not in available_suggestions or action['item_index']>=len(values) or not record_exists:raise HTTPException(422,'Backup contains invalid AI Memory/Knowledge action links.')
@@ -2290,8 +2384,9 @@ def restore_snapshot(c,snapshot,validated,confirm):
         suggestion=suggestions.get(action['suggestion_id'])
         if suggestion is None:
             saved=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(action['suggestion_id'],)).fetchone()
-            suggestion={'payload':json.loads(saved['payload'])} if saved else None
-        suggestion_tasks=ChatAnalysis.model_validate(suggestion['payload']).task_suggestions if suggestion else []
+            suggestion={'payload':{'private_envelope':saved['payload']}} if saved and saved['payload'].startswith('private1.') else {'payload':json.loads(saved['payload'])} if saved else None
+        analysis=ChatAnalysis.model_validate(suggestion['payload']) if suggestion and 'private_envelope' not in suggestion['payload'] else None
+        suggestion_tasks=analysis.task_suggestions if analysis else (['']*12 if suggestion else [])
         task_exists=bool(task and task.module=='workspace' and task.kind=='task') or bool(not task and c.execute('SELECT 1 FROM records WHERE id=? AND module=\'workspace\' AND json_extract(payload,\'$.kind\')=\'task\'',(action['record_id'],)).fetchone())
         if action['suggestion_id'] not in available_suggestions or action['task_index']>=len(suggestion_tasks) or not task_exists:raise HTTPException(422,'Backup contains invalid AI task action links.')
     if any(k in existing['ai_task_actions'] and existing['ai_task_actions'][k]!=v for k,v in task_actions.items()):raise HTTPException(409,'Backup conflicts with AI task action history.')
@@ -2324,9 +2419,15 @@ def restore_snapshot(c,snapshot,validated,confirm):
                 stored_payload=v['payload']['private_envelope'] if set(v['payload'])=={'private_envelope'} else json.dumps(v['payload'],ensure_ascii=False)
                 c.execute('INSERT INTO chat_versions VALUES (?,?,?,?)',(k,v['chat_id'],v['created'],stored_payload))
         for k,v in suggestions.items():
-            if k not in existing['ai_suggestions']:c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['payload'],ensure_ascii=False),v['status'],v['created'],int(v['summary_applied'])))
+            if k not in existing['ai_suggestions']:
+                stored=v['payload']['private_envelope'] if set(v['payload'])=={'private_envelope'} else protect_analysis_payload(c,v['chat_id'],k,v['payload'])
+                c.execute('INSERT INTO chat_ai_suggestions(id,chat_id,revision,model,source_first,source_last,payload,status,created,summary_applied) VALUES (?,?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],stored,v['status'],v['created'],int(v['summary_applied'])))
         for k,v in summary_versions.items():
-            if k not in existing['summary_versions']:c.execute('INSERT INTO chat_summary_versions(id,chat_id,revision,model,source_first,source_last,source_message_ids,summary,created,source_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],json.dumps(v['source_message_ids']),v['summary'],v['created'],v['source_fingerprint']))
+            if k not in existing['summary_versions']:
+                if isinstance(v['summary'],dict) and set(v['summary'])=={'private_envelope'}:
+                    stored_ids='[]';stored_summary=v['summary']['private_envelope'];stored_fingerprint=''
+                else:stored_ids,stored_summary,stored_fingerprint=store_summary_version_payload(c,v['chat_id'],k,v['summary'],v['source_message_ids'],v['source_fingerprint'])
+                c.execute('INSERT INTO chat_summary_versions(id,chat_id,revision,model,source_first,source_last,source_message_ids,summary,created,source_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)',(k,v['chat_id'],v['revision'],v['model'],v['source_first'],v['source_last'],stored_ids,stored_summary,v['created'],stored_fingerprint))
         for k,v in task_actions.items():
             if k not in existing['ai_task_actions']:c.execute('INSERT INTO chat_ai_task_actions VALUES (?,?,?,?)',(v['suggestion_id'],v['task_index'],v['record_id'],v['created']))
         for k,v in record_actions.items():

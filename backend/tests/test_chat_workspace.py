@@ -1395,6 +1395,64 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     restored_task=restored.get('/api/setup/records',params={'module':'workspace','kind':'task','record_id':task.json()['task']['id']})
     assert restored_task.status_code==200 and restored_task.json()['records'][0]['kind']=='task'
 
+def test_private_ai_analysis_and_summary_history_are_sealed_and_backup_safe(api,monkeypatch,tmp_path):
+    protected=folder(api,'Synthetic derived-data protection')
+    phrase='synthetic derived-data passphrase'
+    configured=api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+    assert configured.status_code==200,configured.text
+    chat=create(api,'Synthetic protected analysis',meta={'folder':protected['id']})
+    analysis=chat_workspace.ChatAnalysis.model_validate({'title':'Synthetic title marker','summary':'SYNTHETIC_SUMMARY_SECRET','tags':['synthetic'],'folder_suggestion':'','decisions':[],'task_suggestions':['SYNTHETIC_TASK_SECRET'],'memory_suggestions':[],'knowledge_suggestions':[],'open_questions':[],'next_steps':[]})
+    suggestion=chat_workspace.save_ai_suggestion(chat['id'],chat['revision'],'local:test',0,1,analysis)
+    with sp.db() as c:
+        row=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()
+        assert row['payload'].startswith('private1.')
+        assert 'SYNTHETIC_SUMMARY_SECRET' not in row['payload'] and 'SYNTHETIC_TASK_SECRET' not in row['payload']
+    visible=api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions'][0]
+    assert visible['analysis']['summary']=='SYNTHETIC_SUMMARY_SECRET'
+    decision=api.post('/api/chat-workspace/analysis/'+suggestion['id']+'/decision',json={'action':'accept','revision':chat['revision'],'apply_summary':True})
+    assert decision.status_code==200,decision.text
+    version_id=decision.json()['summary_version_id']
+    history=api.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
+    assert len(history)==1 and history[0]['summary']=='SYNTHETIC_SUMMARY_SECRET'
+    with sp.db() as c:
+        row=c.execute('SELECT source_message_ids,summary,source_fingerprint FROM chat_summary_versions WHERE id=?',(version_id,)).fetchone()
+        assert row['summary'].startswith('private1.') and row['source_message_ids']=='[]' and row['source_fingerprint']==''
+        assert 'SYNTHETIC_SUMMARY_SECRET' not in row['summary']
+        source_ids=[message['id'] for message in chat['messages']]
+        fingerprint=chat_workspace.summary_source_fingerprint(c,chat['id'],source_ids)
+        c.execute('UPDATE chat_ai_suggestions SET payload=? WHERE id=?',(analysis.model_dump_json(),suggestion['id']))
+        c.execute('UPDATE chat_summary_versions SET source_message_ids=?,summary=?,source_fingerprint=? WHERE id=?',(json.dumps(source_ids),'SYNTHETIC_SUMMARY_SECRET',fingerprint,version_id))
+        unlocked_meta=chat_workspace.Meta.model_validate(chat['meta']);unlocked_meta.folder=''
+        with pytest.raises(chat_workspace.HTTPException) as blocked_move:chat_workspace.set_meta(c,chat['id'],unlocked_meta)
+        assert blocked_move.value.status_code==409
+    assert api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions'][0]['analysis']['summary']=='SYNTHETIC_SUMMARY_SECRET'
+    assert api.get(P+f"/chats/{chat['id']}/summaries").json()['versions'][0]['summary']=='SYNTHETIC_SUMMARY_SECRET'
+    with sp.db() as c:
+        raw_suggestion=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()['payload']
+        raw_summary=c.execute('SELECT source_message_ids,summary,source_fingerprint FROM chat_summary_versions WHERE id=?',(version_id,)).fetchone()
+        assert raw_suggestion.startswith('private1.') and 'SYNTHETIC_SUMMARY_SECRET' not in raw_suggestion
+        assert raw_summary['summary'].startswith('private1.') and raw_summary['source_message_ids']=='[]' and raw_summary['source_fingerprint']==''
+    password='synthetic derived-data backup password'
+    backup=api.post('/api/setup/backup/export',json={'password':password})
+    assert backup.status_code==200,backup.text
+    snapshot=sp.decrypt(backup.json()['envelope'],password)['chat_workspace']
+    saved_suggestion=snapshot['ai_suggestions'][suggestion['id']]['payload']
+    saved_summary=snapshot['summary_versions'][version_id]['summary']
+    assert set(saved_suggestion)=={'private_envelope'} and saved_suggestion['private_envelope'].startswith('private1.')
+    assert set(saved_summary)=={'private_envelope'} and saved_summary['private_envelope'].startswith('private1.')
+    assert 'SYNTHETIC_SUMMARY_SECRET' not in json.dumps(snapshot)
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'derived-data-restore')
+    restored=TestClient(main.app)
+    result=restored.post('/api/setup/backup/restore',json={'password':password,'envelope':backup.json()['envelope'],'confirm':True})
+    assert result.status_code==200,result.text
+    unlocked=restored.post(P+f"/folders/{protected['id']}/unlock",json={'method':'passphrase','passphrase':phrase})
+    assert unlocked.status_code==200,unlocked.text
+    restored_suggestion=restored.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions'][0]
+    restored_history=restored.get(P+f"/chats/{chat['id']}/summaries").json()['versions']
+    assert restored_suggestion['analysis']['summary']=='SYNTHETIC_SUMMARY_SECRET'
+    assert len(restored_history)==1 and restored_history[0]['summary']=='SYNTHETIC_SUMMARY_SECRET'
+
+
 def test_local_ai_analysis_rejects_unknown_folders_and_deduplicates_suggestions(api,monkeypatch):
     from backend.ai_setup import Selection
     chat=create(api,'Suggestion sanitization')
