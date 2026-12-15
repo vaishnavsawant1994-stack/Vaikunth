@@ -2012,3 +2012,10 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Added an isolated API regression for the inherited-protection path: a child-folder Chat uploads through the private attachment route, stores ciphertext under its protected ancestor key, downloads the exact fixture bytes, and returns HTTP 423 after the ancestor folder is locked. The focused test passed **1/1** (71 deselected). The test uses only a disposable database and synthetic bytes.
 - Full backend suite was not rerun after this test-only addition. The frontend test/build results for implementation commit `c33cc3f` are recorded in the preceding entry; Windows CI run **49504152034** is still running on that implementation commit and does not yet include this additional regression.
 - CHAT-J remains Partial pending packaged-native protected/generated-file interaction, broader transcription-quality acceptance, archive boundary, and complete package lifecycle evidence. CHAT-P remains Pending; v0.8 remains unqualified.
+
+
+# 2026-12-15 CHAT-J current-source full backend regression follow-up
+
+- After adding the inherited-protection attachment test, the complete current-source backend suite on `0a14c97` passed **415 tests with 7 skipped**. The previously recorded frontend suite for the implementation slice passed **208/208**, with TypeScript and Vite build passing (**627.21 KB JS / 183.38 KB gzip**, existing chunk-size warning). The focused inherited-attachment backend test passed independently **1/1**.
+- Windows CI run **49504152034** for `c33cc3f` remains in progress at packaging; run **49504898974** for `0a14c97` remains in backend tests. Neither is yet a completed CI result.
+- The inherited-protection routing defect and its API boundary are verified locally. Packaged-native protected/generated-file interaction, wider transcription quality, archive boundary acceptance, and installer lifecycle remain open; CHAT-J is Partial and CHAT-P remains Pending.
