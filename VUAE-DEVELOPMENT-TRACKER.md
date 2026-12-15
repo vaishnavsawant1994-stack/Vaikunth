@@ -2,8 +2,9 @@
 
 ## 2026-12-16 integrated acceptance checkpoint
 
-- Current working tree passed `scripts/test-all.ps1`: **460 backend tests**, **223 frontend tests**, TypeScript checking, Vite build (**638.21 KB JS / 186.02 KB gzip**, existing chunk warning); `scripts/test-desktop.ps1`: **23 Rust tests**, Cargo check, **3 runtime/security tests**. These results are local to the integrated working tree; exact-source GitHub CI is pending its next push.
+- Current working tree passed `scripts/test-all.ps1`: **460 backend tests**, **226 frontend tests**, TypeScript checking, Vite build (**640.06 KB JS / 186.46 KB gzip**, existing chunk warning); `scripts/test-desktop.ps1` on the immediately preceding native-source checkpoint passed **23 Rust tests**, Cargo check, and **3 runtime/security tests**. These results are local; the exact-source CI run 553 is for the preceding commit, and this follow-up still requires a fresh push/CI run.
 - Added VUAE-08-01 as **Partial** in the item-level register for fixed Notepad app opening: explicit Action Desk approval, authenticated native receipt claim, system-directory allowlist resolution, mocked Rust process tests, and backup receipt validation are implemented. Actual packaged Windows app launch/restart acceptance remains open.
+- VUAE-03-08 now includes an isolated browser/reload acceptance showing the saved seven-day cadence; the singular cadence label now has a focused regression. VUAE-05-03 now includes isolated browser acceptance for project-linked task creation/completion and 0/1 to 1/1 progress. Both requirement rows are Partial/Accepted as stated in the item register; neither package is complete.
 - VUAE-04 local meeting browser/API lifecycle is recorded as accepted at the requirement level; VUAE-04 package remains Partial because recurrence, notifications, external coordination and packaged acceptance remain. This checkpoint does not mark any VUAE package or the overall engine complete.
 
 ## 2026-12-16 integrated regression checkpoint
