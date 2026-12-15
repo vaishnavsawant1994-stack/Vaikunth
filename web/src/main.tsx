@@ -41,6 +41,7 @@ import {contextCitations,relatedMessageTarget} from './chat-context';
 import {searchTargetPageMatches} from './chat-search-state';
 import {shouldCreateInactiveOriginChat,shouldPersistFirstMessageBeforeInference,unsavedChatAutosavePayload} from './chat-autosave';
 import {comparisonResultDisclosure,comparisonResultKey,cloudComparisonConsentIsCurrent,cloudComparisonConsentTarget,cloudComparisonCostDisclosure,cloudComparisonPricingUrl,defaultCloudComparisonModel,localComparisonCostDisclosure,localComparisonQualityDisclosure} from './comparison-state';
+import {isCurrentComparisonRequest} from './comparison-request-lifecycle';
 import {appendBoundedHistory} from './history-window';
 import {WorkspaceCommandPalette} from './workspace-command-palette';
 import {resolveWorkspaceShortcut} from './workspace-command-state';
@@ -676,16 +677,16 @@ function App() {
       const response=await withInferenceSlot(()=>fetch('/api/chat/compare',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({models:compareModels,collaborate:collaborateModels,critique:critiqueModels,messages:[...history,{role:'user',content:prompt}],use_local_context:!temporary&&(useContext||collaborationSourceIds.length>0),local_only:requiresLocalInference(currentMeta,temporary,protectedChat)||collaborationSourceIds.length>0,collaboration_chat_ids:collaborationSourceIds,cloud_candidate:includeCloudCandidate?{provider:cloudProvider,model:cloudModel}:undefined,cloud_consent:includeCloudCandidate&&cloudConsent,workspace_chat_id:activeChat?.id||'',workspace_folder_id:activeChat?'':currentMeta.folder})}),controller.signal);
       const result=await response.json();
       if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Model comparison failed.');
-      if(activeTabIdRef.current!==originTabId)return;
+      if(!isCurrentComparisonRequest(comparisonController.current,controller)||activeTabIdRef.current!==originTabId)return;
       const completed={...result,prompt,originTabId,originChatId,baseRevision} as ModelComparison;
       setComparison(completed);comparisonAccept.current=null;
       const first=completed.results.find(item=>item.ok);
       if(first)setComparisonChoice(comparisonResultKey(first));
       if(completed.synthesis?.ok)setComparisonChoice('@synthesis');
-    }catch(error){setComparisonError(controller.signal.aborted?'Comparison cancelled.':error instanceof Error?error.message:'Model comparison failed.');}
-    finally{if(comparisonController.current===controller)comparisonController.current=null;setComparisonBusy(false);}
+    }catch(error){if(isCurrentComparisonRequest(comparisonController.current,controller))setComparisonError(error instanceof Error?error.message:'Model comparison failed.');}
+    finally{if(isCurrentComparisonRequest(comparisonController.current,controller)){comparisonController.current=null;setComparisonBusy(false);}}
   }
-  function cancelModelComparison(){comparisonController.current?.abort();comparisonController.current=null;setComparison(null);setCompareOpen(false);setComparisonChoice('');comparisonAccept.current=null;}
+  function cancelModelComparison(){const controller=comparisonController.current;comparisonController.current=null;controller?.abort();setComparisonBusy(false);setComparison(null);setCompareOpen(false);setComparisonChoice('');comparisonAccept.current=null;}
   async function acceptComparedResponse(){
     const result=comparisonChoice==='@synthesis'?comparison?.synthesis&&comparison.synthesis.ok?comparison.synthesis:undefined:comparison?.results.find(item=>comparisonResultKey(item)===comparisonChoice&&item.ok);
     const prompt=comparison?.prompt||'';

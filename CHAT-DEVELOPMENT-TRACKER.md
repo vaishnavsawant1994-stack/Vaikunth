@@ -1,3 +1,9 @@
+# 2026-12-15 CHAT-I comparison cancellation lifecycle
+
+- Fixed comparison request ownership so cancellation detaches the old controller immediately, late responses/errors cannot repopulate a closed or reopened panel, and an old request finalizer cannot clear a newer comparison's busy state. Added focused lifecycle regressions.
+- Current-source verification: `web/npm test` **204/204**; `npm run build` passed TypeScript and Vite (**626.48 KB JS / 183.15 KB gzip**, existing chunk-size warning); `python -m pytest backend/tests/test_chat.py -q` **54 passed**; `git diff --check` passed. No AI/provider request was sent.
+- CHAT-I remains Partial: native split-pane comparison/inference acceptance, live automatic local routing when an installed model fits the measured RAM reserve, and broader model/provider quality and integrated native cancellation/error evidence remain. CHAT-J remains Partial; CHAT-K remains accepted; CHAT-P/v0.8 remain unqualified. Windows CI for the preceding docs commit was still building its installer at the last check; this code commit requires its own CI run.
+
 # 2026-12-15 CHAT-L current-source regression checkpoint
 
 - At repository commit `f21f1be5d4d95a8d08166ff8e85f41b62b9dda1d`, focused backend Voice/Vision suites passed **70 tests, 7 skipped**; the frontend Node test suite passed **202/202**. These cover current-source policy guards, cancellation/stale-request handling, capture cleanup, playback state and protected/Temporary Chat scoping.
