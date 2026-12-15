@@ -1,6 +1,6 @@
 # Advanced Chat Workspace — integration and acceptance
 
-**Current status snapshot (2026-12-15):** release baseline remains v0.7.0; target is v0.8.0. The authoritative phase matrix is in [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md), reconciled at commit `a3395cd21d3d228b168d8917af9f5044180a63a6`; Windows CI run 524 passed for the application source commit. Current count: **9 accepted (CHAT-A through CHAT-H and CHAT-K), 6 partial (CHAT-I, CHAT-J, CHAT-L through CHAT-O), and 1 pending (CHAT-P)**. Vaikunth v0.8 remains unqualified.
+**Current status snapshot (2026-12-15):** release baseline remains v0.7.0; target is v0.8.0. The authoritative phase matrix is in [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md), last reconciled at application commit `a3395cd21d3d228b168d8917af9f5044180a63a6`. Windows CI run [49516131912](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/49516131912) passed for documentation commit `bac887263ca805adae6b6fb3ffe1cbfd75e89654`. Current count: **9 accepted (CHAT-A through CHAT-H and CHAT-K), 6 partial (CHAT-I, CHAT-J, CHAT-L through CHAT-O), and 1 pending (CHAT-P)**. Vaikunth v0.8 remains unqualified.
 
 The implementation inventory and detailed test figures below are historical acceptance evidence from earlier source checkpoints. They remain useful as a record, but do not replace the current phase matrix or latest tracker entries.
 
@@ -34,6 +34,8 @@ The tracker matrix above is authoritative. The following phases are already acce
 - **CHAT-N (partial):** bounded supervised local planning/actions and approval/audit protections exist. Remaining: broader approved-tool workflows and current-source native UI/recovery/cancellation acceptance. Arbitrary code execution remains out of scope.
 - **CHAT-O (partial):** Windows CI and unsigned installer generation, selected source-app checks, and isolated install/uninstall smoke exist. Remaining: installed feature matrix, upgrade/reinstall preservation, hardware acceptance, and the signing decision.
 - **CHAT-P (pending):** integrated release qualification after all remaining phase gates pass. Keep version baseline v0.7.0 until the mandatory v0.8 gates pass.
+
+Latest focused recheck: `test_chat.py`, `test_chat_workspace.py`, `test_setup_platform.py`, and `test_attachment_crypto.py` passed **277 tests**; `web/npm test` passed **208/208**; TypeScript/Vite passed (**627.21 KB JS / 183.38 KB gzip**); desktop Rust passed **20/20**, Cargo check passed, and runtime/security passed **3/3**. Current isolated native split-inference recheck did not complete: the synthetic chats were visible, but the UI automation target was below the window bounds; the unauthenticated API correctly rejected direct access. No inference was sent. See the latest CHAT-I/J tracker entry for the exact limitation and isolated database integrity counts.
 
 Latest current-source checks for application commit `a3395cd21d3d228b168d8917af9f5044180a63a6`: `scripts/test-all.ps1` passed **422 backend and 208 frontend tests**, dependency validation, TypeScript and Vite (**627.21 KB JS / 183.38 KB gzip**, existing chunk-size warning). `scripts/test-desktop.ps1` passed **20 Rust tests**, Cargo check and **3 desktop runtime/security tests**. `git diff --check` passed. Windows CI run 524 passed for that application commit.
 
