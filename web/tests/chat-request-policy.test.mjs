@@ -17,13 +17,19 @@ test('automatic local routing is sent by split composers without weakening local
   assert.deepEqual(chatInferencePolicy({local_only:true,auto_model:true},false,true),{
     local_only:true,
     auto_select_local_model:true,
-    provider_preference:'default',
+    provider_preference:'local',
   });
   assert.deepEqual(chatInferencePolicy({local_only:false,auto_model:false},true,false),{
     local_only:true,
     auto_select_local_model:false,
-    provider_preference:'default',
+    provider_preference:'local',
   });
+});
+
+test('explicit local-only, protected, and Temporary chats select Ollama rather than a configured cloud default',()=>{
+  assert.equal(chatInferencePolicy({local_only:true,auto_model:false,provider_preference:'default'},false,false).provider_preference,'local');
+  assert.equal(chatInferencePolicy({local_only:false,auto_model:false,provider_preference:'default'},false,true).provider_preference,'local');
+  assert.equal(chatInferencePolicy({local_only:false,auto_model:false,provider_preference:'default'},true,false).provider_preference,'local');
 });
 
 test('per-chat Local choice is carried without changing the configured default',()=>{

@@ -7,5 +7,6 @@ export function requiresLocalInference(meta:Pick<Meta,'local_only'|'auto_model'>
 
 /** Keep cloud denial and opt-in routing flags identical across primary and split composers. */
 export function chatInferencePolicy(meta:Pick<Meta,'local_only'|'auto_model'|'provider_preference'>,temporary:boolean,protectedChat:boolean){
- return{local_only:requiresLocalInference(meta,temporary,protectedChat),auto_select_local_model:meta.auto_model&&!temporary,provider_preference:meta.provider_preference||'default'};
+ const localOnly=requiresLocalInference(meta,temporary,protectedChat);
+ return{local_only:localOnly,auto_select_local_model:meta.auto_model&&!temporary,provider_preference:localOnly?'local':meta.provider_preference||'default'};
 }
