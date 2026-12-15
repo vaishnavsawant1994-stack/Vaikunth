@@ -11,7 +11,7 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from backend import ai_setup, voice, gemini_live, vision, setup_platform, chat_workspace, chat_agents, master_chat, universal_actions
+from backend import ai_setup, voice, gemini_live, vision, setup_platform, chat_workspace, chat_agents, master_chat, universal_actions, reminder_scheduler
 from backend.local_model_router import select_local_model
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, ValidationError
 
@@ -899,6 +899,7 @@ app.include_router(ai_setup.router)
 app.include_router(vision.router)
 app.include_router(setup_platform.router)
 app.include_router(universal_actions.router)
+app.include_router(reminder_scheduler.router)
 app.include_router(chat_workspace.router)
 app.include_router(chat_agents.router)
 app.include_router(master_chat.router)
