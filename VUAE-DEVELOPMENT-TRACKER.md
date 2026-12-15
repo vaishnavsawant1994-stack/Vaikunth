@@ -1,5 +1,12 @@
 # Universal Action Engine development tracker
 
+## 2026-12-15 reversible task completion through Action Desk
+
+- Added the bounded command `complete task: <exact title>` / `finish task: <exact title>` to the same allowlisted Action Desk registry. Preview resolves one active/review task and captures its stable ID and revision; duplicate, missing, or changed targets are rejected. Explicit approval updates the existing canonical task to `done`, stores an idempotent receipt, and offers a safe Undo that restores the prior status only if the task has not changed since completion.
+- Encrypted v3 backup now preserves the minimal completion undo state. Restore validates the prior status and applied record hash; an undo after restore works, while edits after completion cause a conflict instead of overwriting them.
+- Full current-source local regressions: **450 backend**, **218 frontend**, TypeScript/Vite passed (**633.34 KB JS / 184.48 KB gzip**, existing >500 KB warning), Rust **21/21**, runtime/security **3/3**. Browser acceptance created a synthetic task in the Tasks UI, previewed and approved Action Desk completion, verified the durable receipt and Undo, confirmed the task returned to `active`, then deleted the synthetic task. No page errors occurred (browser emitted a React DevTools info message and an unrelated password-field warning).
+- VUAE-01 and VUAE-02 gain two accepted item-level requirements; neither package is closed. Windows installed-package acceptance remains pending. Commit `29884ab` exact-source Windows CI Run **49605683192 passed**; the task-completion change is newer and requires its own CI run after push.
+
 ## 2026-12-15 Workspace project/task links; AI and Vision lifecycle follow-up
 
 - Workspace tasks now keep an optional canonical `project_id`. The task editor selects an active project, task cards show the linked project, project-filtered record queries are supported, and backend validation/backup restore reject dangling or invalid links. Projects with linked tasks cannot be archived or deleted. Action Desk supports `create task: <title> in project: <exact project title>` with a read-only preview, exact active-project resolution, explicit approval, idempotent execution, receipt and approved undo.

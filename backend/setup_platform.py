@@ -1164,7 +1164,7 @@ def _backup_datetime(value):
 
 def validate_backup_action_receipts(items):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
-    allowed={'task.create','note.create','reminder.create'};keys=set();ids=set();result=[]
+    allowed={'task.create','task.complete','note.create','reminder.create'};keys=set();ids=set();result=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
         ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))
@@ -1172,11 +1172,17 @@ def validate_backup_action_receipts(items):
         if not isinstance(item['payload_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',item['payload_hash']):raise ValueError()
         if not isinstance(item['result_json'],str) or len(item['result_json'])>256:raise ValueError()
         result_payload=json.loads(item['result_json'])
-        if not isinstance(result_payload,dict) or set(result_payload)!={'record_id'}:raise ValueError()
+        if not isinstance(result_payload,dict):raise ValueError()
         record_id=str(uuid.UUID(result_payload['record_id']))
+        if item['action']=='task.complete':
+            if set(result_payload)!={'record_id','previous_status','applied_hash'} or result_payload['previous_status'] not in ('active','review') or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
+            normalized_result={'record_id':record_id,'previous_status':result_payload['previous_status'],'applied_hash':result_payload['applied_hash']}
+        else:
+            if set(result_payload)!={'record_id'}:raise ValueError()
+            normalized_result={'record_id':record_id}
         created=_backup_datetime(item['created']);updated=_backup_datetime(item['updated'])
         ids.add(ident);keys.add(key)
-        result.append({'id':ident,'idempotency_key':key,'action':item['action'],'payload_hash':item['payload_hash'],'result_json':json.dumps({'record_id':record_id},separators=(',',':')),'status':item['status'],'created':created,'updated':updated})
+        result.append({'id':ident,'idempotency_key':key,'action':item['action'],'payload_hash':item['payload_hash'],'result_json':json.dumps(normalized_result,separators=(',',':')),'status':item['status'],'created':created,'updated':updated})
     return result
 
 def validate_backup_reminder_state(claims,snoozes,record_map):

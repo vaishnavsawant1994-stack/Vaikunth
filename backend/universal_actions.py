@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','note.create','document.create','preference.remember','reminder.create','project.create','timer.create','calendar_event.create']
+    action:Literal['task.create','task.complete','note.create','document.create','preference.remember','reminder.create','project.create','timer.create','calendar_event.create']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -26,6 +26,9 @@ class ActionPreview(BaseModel):
     parent_title:str=Field('',max_length=170)
     project_id:str=Field('',max_length=36)
     project_title:str=Field('',max_length=160)
+    target_id:str=Field('',max_length=36)
+    target_title:str=Field('',max_length=160)
+    expected_updated:str=Field('',max_length=40)
     confirmation_required:Literal[True]=True
 
 class ExecuteActionRequest(ActionPreview):
@@ -40,6 +43,7 @@ class ExecuteActionRequest(ActionPreview):
 
 REGISTRY={
     'task.create':{'module':'workspace','kind':'task','due_required':False},
+    'task.complete':{'module':'workspace','kind':'task','due_required':False,'update':True},
     'note.create':{'module':'knowledge','kind':'note','due_required':False},
     'document.create':{'module':'knowledge','kind':'document','due_required':False},
     'preference.remember':{'module':'memory','kind':'preference','due_required':False},
@@ -52,6 +56,10 @@ REGISTRY={
 def interpret_instruction(instruction:str)->ActionPreview:
     """Parse a small explicit grammar. Unsupported commands never execute."""
     text=instruction.strip()
+    match=re.fullmatch(r'(?:complete|finish|mark\s+(?:as\s+)?done)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160})',text,re.I)
+    if match:
+        title=match.group(1).strip()
+        return ActionPreview(action='task.complete',title=title,content='Mark this task complete.',target_title=title)
     match=re.fullmatch(r'(?:create|start)\s+(?:a\s+)?project\s*[:\-]\s*(.{3,160})',text,re.I)
     if match:
         title=match.group(1).strip()
@@ -112,6 +120,16 @@ def interpret_instruction(instruction:str)->ActionPreview:
 def preview(request:ActionPreviewRequest,http_request:Request):
     voice.guard(http_request)
     plan=interpret_instruction(request.instruction)
+    if plan.action=='task.complete':
+        with sp.db() as c:
+            candidates=[]
+            for row in c.execute("SELECT id,payload,updated FROM records WHERE module='workspace'"):
+                record=sp.Record.model_validate_json(row['payload'])
+                if record.kind=='task' and record.status in ('active','review') and record.title.casefold()==plan.target_title.casefold():candidates.append((row['id'],record,row['updated']))
+            if not candidates:raise HTTPException(422,'No active task has that exact title. Review the Workspace title and try again.')
+            if len(candidates)>1:raise HTTPException(409,'More than one active task has that title. Rename one so the Action target is unambiguous.')
+            ident,record,updated=candidates[0]
+            plan.title=record.title;plan.target_id=ident;plan.target_title=record.title;plan.expected_updated=updated
     if plan.parent_title:
         kind,title=plan.parent_title.split(':',1)
         candidates=[]
@@ -149,8 +167,14 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if request.action not in ('reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'Only reminders, timers, and calendar events accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     if request.action!='task.create' and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks accept a project association.')
-    record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,parent_id=request.parent_id,project_id=request.project_id))
-    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump()},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    if request.action=='task.complete':
+        if not request.target_id or not request.target_title or not request.expected_updated:raise HTTPException(422,'Preview the exact task before approving completion.')
+        if request.parent_id or request.project_id or request.project_title or request.due:raise HTTPException(422,'Task completion accepts only the previewed task target.')
+        record=None
+    else:
+        if request.target_id or request.target_title or request.expected_updated:raise HTTPException(422,'Only task completion accepts a task target.')
+        record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,parent_id=request.parent_id,project_id=request.project_id))
+    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated},sort_keys=True,separators=(',',':')).encode()).hexdigest()
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
         prior=c.execute('SELECT id,action,payload_hash,result_json,status FROM action_receipts WHERE idempotency_key=?',(request.idempotency_key,)).fetchone()
@@ -163,7 +187,12 @@ def execute(request:ExecuteActionRequest,http_request:Request):
                 if exc.status_code==404:raise HTTPException(409,'This action already ran, but its record was later removed. Use a new action request.') from exc
                 raise
             return {'receipt_id':prior['id'],'action':prior['action'],'status':'completed','record':record_result,'replayed':True}
-        sp.validate_task_parent(c,record)
+        if request.action=='task.complete':
+            target=sp.get_record(c,request.target_id)
+            if target['module']!='workspace' or target['kind']!='task' or target['status'] not in ('active','review') or target['title']!=request.target_title or target['updated']!=request.expected_updated:
+                raise HTTPException(409,'The selected task changed after preview. Preview the task again.')
+        else:
+            sp.validate_task_parent(c,record)
         if request.parent_id:
             if not request.parent_title:raise HTTPException(422,'Review the task parent in Action Desk before execution.')
             parent=sp.get_record(c,request.parent_id)
@@ -172,12 +201,21 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             project=sp.get_record(c,request.project_id)
             if project['module']!='workspace' or project['kind']!='project' or project['status']!='active' or project['title']!=request.project_title:
                 raise HTTPException(409,'The selected project changed after preview. Preview the task again.')
-        if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=sp.MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
-        record_id=str(uuid.uuid4());receipt_id=str(uuid.uuid4());at=sp.now()
-        c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,record.module,record.model_dump_json(),at,at))
-        sp.audit(c,'action_executed',record.module,record_id)
+        receipt_id=str(uuid.uuid4());at=sp.now()
+        if request.action=='task.complete':
+            before=sp.Record.model_validate_json(c.execute('SELECT payload FROM records WHERE id=?',(request.target_id,)).fetchone()['payload'])
+            updated=before.model_copy(update={'status':'done'})
+            c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(updated.model_dump_json(),at,request.target_id))
+            sp.audit(c,'action_completed_task','workspace',request.target_id)
+            record_id=request.target_id;receipt_data={'record_id':record_id,'previous_status':before.status,'applied_hash':hashlib.sha256(updated.model_dump_json().encode()).hexdigest()}
+        else:
+            if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=sp.MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
+            record_id=str(uuid.uuid4())
+            c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,record.module,record.model_dump_json(),at,at))
+            sp.audit(c,'action_executed',record.module,record_id)
+            receipt_data={'record_id':record_id}
         result={'receipt_id':receipt_id,'action':request.action,'status':'completed','record':sp.get_record(c,record_id),'replayed':False}
-        c.execute('INSERT INTO action_receipts(id,idempotency_key,action,payload_hash,result_json,status,created,updated) VALUES (?,?,?,?,?,?,?,?)',(receipt_id,request.idempotency_key,request.action,payload_hash,json.dumps({'record_id':record_id},separators=(',',':')),'completed',at,at))
+        c.execute('INSERT INTO action_receipts(id,idempotency_key,action,payload_hash,result_json,status,created,updated) VALUES (?,?,?,?,?,?,?,?)',(receipt_id,request.idempotency_key,request.action,payload_hash,json.dumps(receipt_data,separators=(',',':')),'completed',at,at))
         return result
 
 @router.get('/receipts')
@@ -204,6 +242,17 @@ def undo(receipt_id:str,request:UndoActionRequest,http_request:Request):
         if not row:raise HTTPException(404,'Action receipt not found.')
         if row['status']=='undone':return {'receipt_id':receipt_id,'status':'undone','replayed':True}
         result=json.loads(row['result_json']);record_id=result.get('record_id','')
+        if row['action']=='task.complete':
+            task=c.execute('SELECT payload,updated FROM records WHERE id=?',(record_id,)).fetchone()
+            if not task:raise HTTPException(409,'The completed task was removed after this action.')
+            current=sp.Record.model_validate_json(task['payload'])
+            current_hash=hashlib.sha256(current.model_dump_json().encode()).hexdigest()
+            if current.kind!='task' or current.status!='done' or current_hash!=result.get('applied_hash'):
+                raise HTTPException(409,'The task changed after completion. Review it before undoing this action.')
+            restored=current.model_copy(update={'status':result.get('previous_status','active')})
+            at=sp.now();c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(restored.model_dump_json(),at,record_id));sp.audit(c,'action_undo_task_completion','workspace',record_id)
+            c.execute('UPDATE action_receipts SET status=?,updated=? WHERE id=?',('undone',at,receipt_id))
+            return {'receipt_id':receipt_id,'status':'undone','replayed':False}
         record=c.execute('SELECT module FROM records WHERE id=?',(record_id,)).fetchone()
         if record:
             payload=sp.get_record(c,record_id)

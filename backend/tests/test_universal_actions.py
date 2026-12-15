@@ -83,6 +83,56 @@ def test_action_desk_rejects_project_renamed_after_task_preview(monkeypatch,tmp_
     assert response.status_code==409
     assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
 
+def test_action_desk_completes_task_with_idempotent_receipt_and_safe_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Prepare release notes','content':'Synthetic task','status':'review'}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':'complete task: Prepare release notes'});assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='task.complete' and plan['target_id']==task['id'] and plan['target_title']==task['title']
+    assert c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]['status']=='review'
+    key=str(uuid.uuid4());denied=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':False});assert denied.status_code==403
+    result=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True});assert result.status_code==201,result.text
+    assert result.json()['record']['id']==task['id'] and result.json()['record']['status']=='done'
+    retry=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True});assert retry.status_code==201 and retry.json()['replayed'] and retry.json()['record']['id']==task['id']
+    receipt=result.json()['receipt_id'];undo=c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True});assert undo.status_code==200
+    assert c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]['status']=='review'
+    assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
+    assert c.get('/api/actions/receipts').json()['receipts'][0]['record_id']==task['id']
+
+def test_action_desk_completion_requires_unique_unchanged_task_and_undo_checks_revision(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Unique review task','content':'Original'}).json()
+    plan=c.post('/api/actions/preview',json={'instruction':'finish task: Unique review task'}).json()
+    changed={k:v for k,v in task.items() if k in sp.Record.model_fields};changed['content']='Edited after preview'
+    assert c.put('/api/setup/records/'+task['id'],json=changed).status_code==200
+    stale=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True});assert stale.status_code==409
+    active=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Duplicate completion target','content':'First'}).json()
+    c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Duplicate completion target','content':'Second'})
+    assert c.post('/api/actions/preview',json={'instruction':'complete task: Duplicate completion target'}).status_code==409
+    unique=c.post('/api/actions/preview',json={'instruction':'complete task: Unique review task'}).json()
+    done=c.post('/api/actions/execute',json={**unique,'idempotency_key':str(uuid.uuid4()),'approved':True}).json()
+    current=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    edit={k:v for k,v in current.items() if k in sp.Record.model_fields};edit['content']='Changed after completion'
+    assert c.put('/api/setup/records/'+task['id'],json=edit).status_code==200
+    assert c.post('/api/actions/receipts/'+done['receipt_id']+'/undo',json={'approved':True}).status_code==409
+    after=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert after['status']=='done' and after['content']=='Changed after completion'
+
+def test_action_completion_undo_survives_encrypted_backup_restore(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Restorable task completion','content':'Synthetic'}).json()
+    plan=c.post('/api/actions/preview',json={'instruction':'complete task: Restorable task completion'}).json()
+    completed=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True}).json()
+    password='synthetic task completion backup'
+    exported=c.post('/api/setup/backup/export',json={'password':password});assert exported.status_code==200,exported.text
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'completion-restore')
+    restored=c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':True})
+    assert restored.status_code==200,restored.text
+    task_after=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert task_after['status']=='done'
+    undo=c.post('/api/actions/receipts/'+completed['receipt_id']+'/undo',json={'approved':True})
+    assert undo.status_code==200,undo.text
+    assert c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]['status']=='active'
+
 def test_action_desk_creates_canonical_workspace_project(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     preview=c.post('/api/actions/preview',json={'instruction':'create project: Release readiness'});assert preview.status_code==200,preview.text
