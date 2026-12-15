@@ -84,6 +84,41 @@ def test_action_desk_rejects_project_renamed_after_task_preview(monkeypatch,tmp_
     assert response.status_code==409
     assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
 
+def test_action_desk_creates_a_dated_project_milestone_with_receipt_and_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Release workspace','content':'Synthetic project'}).json()
+    due=(datetime.now(timezone.utc)+timedelta(days=4)).isoformat()
+    preview=c.post('/api/actions/preview',json={'instruction':f'create milestone: Release candidate for project: Release workspace due at {due}'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json()
+    assert plan['action']=='milestone.create' and plan['project_id']==project['id'] and plan['project_title']==project['title']
+    assert plan['due'] and datetime.fromisoformat(plan['due'])>datetime.now(timezone.utc)
+    key=str(uuid.uuid4());request={**plan,'idempotency_key':key,'approved':True}
+    created=c.post('/api/actions/execute',json=request)
+    assert created.status_code==201,created.text
+    record=created.json()['record']
+    assert record['kind']=='milestone' and record['project_id']==project['id'] and record['due']==plan['due']
+    listed=c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']
+    assert [item['id'] for item in listed]==[record['id']]
+    replay=c.post('/api/actions/execute',json=request)
+    assert replay.status_code==201 and replay.json()['replayed'] and replay.json()['record']['id']==record['id']
+    assert c.delete('/api/setup/records/'+project['id']).status_code==409
+    undone=c.post('/api/actions/receipts/'+created.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undone.status_code==200
+    assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
+    assert c.delete('/api/setup/records/'+project['id']).status_code==200
+
+def test_action_desk_rejects_ambiguous_or_stale_milestone_project(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Initial milestone project','content':'Synthetic project'}).json()
+    plan=c.post('/api/actions/preview',json={'instruction':'add milestone: Verify package for project: Initial milestone project'}).json()
+    changed={key:value for key,value in project.items() if key in sp.Record.model_fields};changed['title']='Renamed milestone project'
+    assert c.put('/api/setup/records/'+project['id'],json=changed).status_code==200
+    response=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert response.status_code==409
+    assert c.post('/api/actions/preview',json={'instruction':'create milestone: Missing link for project: Unknown project'}).status_code==422
+    assert c.post('/api/actions/preview',json={'instruction':'create milestone: Bad date for project: Renamed milestone project due at 2020-01-01T10:00:00Z'}).status_code==422
+
 def test_action_desk_completes_task_with_idempotent_receipt_and_safe_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Prepare release notes','content':'Synthetic task','status':'review'}).json()
@@ -297,7 +332,7 @@ def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim
 def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     now=datetime.now(timezone.utc).isoformat();rows=[];record_map={};actions=[
         'task.create','note.create','document.create','preference.remember','reminder.create',
-        'project.create','timer.create','calendar_event.create','application.open',
+        'project.create','milestone.create','timer.create','calendar_event.create','application.open',
     ]
     for action in actions:
         ident=str(uuid.uuid4());key=str(uuid.uuid4())

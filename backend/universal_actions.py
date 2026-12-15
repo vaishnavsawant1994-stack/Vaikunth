@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','task.complete','note.create','document.create','preference.remember','reminder.create','project.create','timer.create','calendar_event.create','application.open']
+    action:Literal['task.create','task.complete','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -50,6 +50,7 @@ REGISTRY={
     'preference.remember':{'module':'memory','kind':'preference','due_required':False},
     'reminder.create':{'module':'automation','kind':'reminder','due_required':True},
     'project.create':{'module':'workspace','kind':'project','due_required':False},
+    'milestone.create':{'module':'workspace','kind':'milestone','due_required':False},
     'timer.create':{'module':'automation','kind':'timer','due_required':True},
     'calendar_event.create':{'module':'communication','kind':'calendar_event','due_required':True},
     'application.open':{'module':'system','kind':'application','due_required':False},
@@ -68,6 +69,16 @@ def interpret_instruction(instruction:str)->ActionPreview:
     if match:
         title=match.group(1).strip()
         return ActionPreview(action='project.create',title=title,content=title)
+    match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?milestone\s*[:\-]\s*(.{3,160}?)\s+for\s+project\s*[:\-]\s*(.{3,160}?)(?:\s+due\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})))?',text,re.I)
+    if match:
+        title=match.group(1).strip();project_title=match.group(2).strip();due=''
+        if match.group(3):
+            try:local_due=datetime.fromisoformat(match.group(3).replace('Z','+00:00'))
+            except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+            if local_due.tzinfo is None or local_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
+            due=local_due.astimezone(timezone.utc).isoformat()
+            if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Milestone due time must be in the future.')
+        return ActionPreview(action='milestone.create',title=title,content=title,due=due,project_title=project_title)
     match=re.fullmatch(r'(?:schedule|add)\s+(?:a\s+)?(?:calendar\s+)?event\s*[:\-]\s*(.{3,160}?)\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
     if match:
         title=match.group(1).strip()
@@ -137,7 +148,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
         if datetime.fromisoformat(due)<datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create project: ..., create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
+    raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
 
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
@@ -176,7 +187,7 @@ def preview(request:ActionPreviewRequest,http_request:Request):
             if not candidates:raise HTTPException(422,'No active project has that exact title. Review the Workspace title and try again.')
             if len(candidates)>1:raise HTTPException(409,'More than one active project has that title. Rename one so the Action target is unambiguous.')
             plan.project_id=candidates[0][0];plan.project_title=candidates[0][1].title
-            project_record=sp.Record(module='workspace',kind='task',title=plan.title,content=plan.content,project_id=plan.project_id)
+            project_record=sp.Record(module='workspace',kind='milestone' if plan.action=='milestone.create' else 'task',title=plan.title,content=plan.content,due=plan.due,project_id=plan.project_id)
             sp.validate_task_parent(c,project_record)
     return plan.model_dump()
 
@@ -188,9 +199,10 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
     if request.action!='reminder.create' and request.repeat_days:raise HTTPException(422,'Only reminders accept a repeat interval.')
-    if request.action not in ('task.create','reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
+    if request.action not in ('task.create','milestone.create','reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
-    if request.action!='task.create' and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks accept a project association.')
+    if request.action not in ('task.create','milestone.create') and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks and milestones accept a project association.')
+    if request.action=='milestone.create' and (not request.project_id or not request.project_title):raise HTTPException(422,'Preview and select an active project before creating a milestone.')
     if request.action=='task.complete':
         if not request.target_id or not request.target_title or not request.expected_updated:raise HTTPException(422,'Preview the exact task before approving completion.')
         if request.parent_id or request.project_id or request.project_title or request.due:raise HTTPException(422,'Task completion accepts only the previewed task target.')

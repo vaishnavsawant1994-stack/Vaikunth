@@ -865,6 +865,42 @@ def test_workspace_tasks_enforce_project_links_and_project_lifecycle(c):
     assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
     assert c.delete('/api/setup/records/'+project['id']).status_code==200
 
+def test_workspace_milestones_require_a_live_project_and_round_trip_in_project_queries(c):
+    invalid=c.post('/api/setup/records',json={'module':'workspace','kind':'milestone','title':'Unlinked milestone','content':'Synthetic milestone'})
+    assert invalid.status_code==422
+    project=create(c,'workspace','project',title='Milestone project',content='Synthetic project')
+    due=(datetime.now(timezone.utc)+timedelta(days=3)).isoformat()
+    milestone=create(c,'workspace','milestone',title='Release candidate',content='Synthetic milestone',project_id=project['id'],due=due)
+    assert milestone['project_id']==project['id']
+    assert [row['id'] for row in c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']]==[milestone['id']]
+    assert c.delete('/api/setup/records/'+project['id']).status_code==409
+    archived={key:value for key,value in project.items() if key in s.Record.model_fields};archived['status']='archived'
+    assert c.put('/api/setup/records/'+project['id'],json=archived).status_code==409
+    changed={key:value for key,value in milestone.items() if key in s.Record.model_fields};changed['status']='done'
+    assert c.put('/api/setup/records/'+milestone['id'],json=changed).json()['status']=='done'
+    assert c.delete('/api/setup/records/'+milestone['id']).status_code==200
+    assert c.delete('/api/setup/records/'+project['id']).status_code==200
+
+def test_setup_backup_preserves_and_validates_project_milestone_links(c,monkeypatch,tmp_path):
+    project=create(c,'workspace','project',title='Backup milestone project',content='Synthetic project')
+    milestone=create(c,'workspace','milestone',title='Backup milestone',content='Synthetic milestone',project_id=project['id'])
+    password='synthetic project milestone backup'
+    exported=c.post('/api/setup/backup/export',json={'password':password});assert exported.status_code==200
+    backup=s.decrypt(exported.json()['envelope'],password)
+    assert next(row for row in backup['records'] if row['id']==milestone['id'])['project_id']==project['id']
+    monkeypatch.setattr(s,'ROOT',tmp_path/'milestone-link-target')
+    restored=c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':True})
+    assert restored.status_code==200,restored.text
+    loaded=c.get('/api/setup/records',params={'module':'workspace','record_id':milestone['id']}).json()['records'][0]
+    assert loaded['kind']=='milestone' and loaded['project_id']==project['id']
+    malformed=s.decrypt(exported.json()['envelope'],password)
+    next(row for row in malformed['records'] if row['id']==milestone['id'])['project_id']=str(__import__('uuid').uuid4())
+    bad_envelope=s.encrypt(json.dumps(malformed,separators=(',',':')).encode(),password)
+    monkeypatch.setattr(s,'ROOT',tmp_path/'milestone-link-invalid')
+    invalid=c.post('/api/setup/backup/restore',json={'password':password,'envelope':bad_envelope,'confirm':True})
+    assert invalid.status_code==422
+    with s.db() as db:assert db.execute('SELECT COUNT(*) FROM records').fetchone()[0]==0
+
 def test_setup_backup_preserves_and_validates_project_task_links(c,monkeypatch,tmp_path):
     project=create(c,'workspace','project',title='Backup project link',content='Synthetic project')
     task=create(c,'workspace','task',title='Backup linked task',content='Synthetic task',project_id=project['id'])
@@ -889,11 +925,16 @@ def test_setup_backup_preserves_and_validates_project_task_links(c,monkeypatch,t
 @pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
 def test_records_all_modules(c,module,kind):
     extra={'content':'https://example.com'} if module=='browser' else {'due':'2025-01-01T10:00:00Z'} if module=='automation' else {}
+    owner_project=None
+    if module=='workspace' and kind=='milestone':
+        owner_project=create(c,'workspace','project',title='Parameterized milestone project',content='Synthetic project')
+        extra['project_id']=owner_project['id']
     r=create(c,module,kind,**extra)
     assert c.get('/api/setup/records',params={'module':module}).json()['records'][0]['id']==r['id']
     upd={k:v for k,v in r.items() if k in s.Record.model_fields};upd['title']='Updated'
     assert c.put('/api/setup/records/'+r['id'],json=upd).json()['title']=='Updated'
     assert c.delete('/api/setup/records/'+r['id']).json()=={'deleted':True}
+    if owner_project:assert c.delete('/api/setup/records/'+owner_project['id']).status_code==200
     assert c.get('/api/setup/records',params={'module':module}).json()['records']==[]
 
 def test_search_graph_isolation(c):

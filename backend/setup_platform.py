@@ -215,7 +215,7 @@ KINDS = {
     'connections': ('reference',),
     'agents': ('profile',),
     'automation': ('reminder','timer'),
-    'workspace': ('project','list','task','goal','note'),
+    'workspace': ('project','list','task','milestone','goal','note'),
     'communication': ('draft','contact','meeting','calendar_event'),
     'creation': ('document','brief','code'),
     'devices': ('inventory',),
@@ -475,6 +475,7 @@ def validate_record(r):
         except (ValueError,TypeError,KeyError):raise HTTPException(422,'Invalid saved conversation.')
     if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders and timers require a due date.')
     if r.module=='communication' and r.kind=='calendar_event' and not r.due: raise HTTPException(422,'Calendar events require a date and time.')
+    if r.module=='workspace' and r.kind=='milestone' and not r.project_id: raise HTTPException(422,'Milestones must be linked to a Workspace project.')
     if r.repeat_days and (r.module!='automation' or r.kind!='reminder'): raise HTTPException(422,'Only reminders may repeat.')
     if r.parent_id:
         try:
@@ -485,7 +486,7 @@ def validate_record(r):
         try:
             if str(uuid.UUID(r.project_id))!=r.project_id:raise ValueError()
         except (ValueError,TypeError,AttributeError):raise HTTPException(422,'Project ID must be a canonical UUID.')
-        if r.module!='workspace' or r.kind!='task':raise HTTPException(422,'Only Workspace tasks may be linked to a project.')
+        if r.module!='workspace' or r.kind not in ('task','milestone'):raise HTTPException(422,'Only Workspace tasks and milestones may be linked to a project.')
     return r
 
 def validate_task_parent(c,r,ident=''):
@@ -514,12 +515,13 @@ def validate_task_parent(c,r,ident=''):
             if exc.status_code==404:raise HTTPException(422,'Choose an existing Workspace project.') from exc
             raise
         if project['module']!='workspace' or project['kind']!='project' or project['status']=='archived':
-            raise HTTPException(422,'Tasks must be linked to an active Workspace project.')
+            raise HTTPException(422,'Tasks and milestones must be linked to an active Workspace project.')
 
 def validate_restored_task_relationships(c,validated_records):
     all_records={row['id']:Record.model_validate_json(row['payload']) for row in c.execute('SELECT id,payload FROM records WHERE module=\'workspace\'')}
     all_records.update({ident:record for ident,record in validated_records if record.module=='workspace'})
     for ident,record in all_records.items():
+        if record.kind=='milestone' and not record.project_id:raise ValueError()
         if record.parent_id:
             parent=all_records.get(record.parent_id)
             if record.kind!='task' or not parent or parent.kind not in ('list','task') or parent.status=='archived':raise ValueError()
@@ -531,7 +533,7 @@ def validate_restored_task_relationships(c,validated_records):
                 current_id=current.parent_id if current else ''
         if record.project_id:
             project=all_records.get(record.project_id)
-            if record.kind!='task' or not project or project.kind!='project' or project.status=='archived':raise ValueError()
+            if record.kind not in ('task','milestone') or not project or project.kind!='project' or project.status=='archived':raise ValueError()
 
 @contextmanager
 def db():
@@ -655,7 +657,7 @@ def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',re
     if module not in KINDS or len(query)>500 or not 1<=limit<=300 or (kind and kind not in KINDS[module]):raise HTTPException(422,'Invalid search.')
     if len(record_id)>64:raise HTTPException(422,'Invalid record ID.')
     if parent_id and module!='workspace':raise HTTPException(422,'Parent filtering is available only for Workspace tasks.')
-    if project_id and module!='workspace':raise HTTPException(422,'Project filtering is available only for Workspace tasks.')
+    if project_id and module!='workspace':raise HTTPException(422,'Project filtering is available only for Workspace records.')
     with db() as c:
         if record_id:
             r=get_record(c,record_id)
@@ -711,7 +713,7 @@ def update_record(ident:str,r:Record,request:Request):
         if attachment and r.kind!='document':
             raise HTTPException(409,'Managed attachment document type is controlled by the Files manager.')
         if old['kind']=='project' and (r.kind!='project' or r.status=='archived') and c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.project_id')=? LIMIT 1",(ident,)).fetchone():
-            raise HTTPException(409,'Move or remove the linked tasks before archiving or changing this project.')
+            raise HTTPException(409,'Move or remove linked Workspace records before archiving or changing this project.')
         if old['kind']!=r.kind or r.status=='archived':
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
@@ -727,7 +729,7 @@ def delete_record(ident:str,request:Request):
             if c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.parent_id')=? LIMIT 1",(ident,)).fetchone():
                 raise HTTPException(409,'Move or remove the child tasks before deleting this task or list.')
         if r['module']=='workspace' and r['kind']=='project' and c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.project_id')=? LIMIT 1",(ident,)).fetchone():
-            raise HTTPException(409,'Move or remove the linked tasks before deleting this project.')
+            raise HTTPException(409,'Move or remove linked Workspace records before deleting this project.')
         if r['module'] in ('workspace','knowledge','memory'):
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
@@ -1190,7 +1192,7 @@ def _backup_datetime(value):
 
 def validate_backup_action_receipts(items,record_map=None):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
-    allowed={'task.create','task.complete','note.create','document.create','preference.remember','reminder.create','project.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
+    allowed={'task.create','task.complete','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
         ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))
