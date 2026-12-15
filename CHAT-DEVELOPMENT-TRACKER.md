@@ -1,3 +1,9 @@
+# 2026-12-15 CHAT-J protected audio browser acceptance
+
+- Isolated browser acceptance used a synthetic one-second 440 Hz WAV in a disposable SQLite/setup profile and a passphrase-protected folder. The browser displayed the file as encrypted; its protected preview mounted an HTML audio control and decoded the content to `readyState=4` with no media error. A local API download matched the fixture SHA-256 exactly. Locking the folder cleared the Files view and a subsequent preview request was denied with HTTP **423**. No model inference, cloud request, or real microphone/speaker recording was involved.
+- Focused current-source backend regressions passed **4/4** (`protected_chat_managed_attachment`, supported protected media, and scope checks; 67 deselected) using the project virtual environment. The disposable browser session and only its recorded backend/frontend processes were closed/stopped. Its ignored synthetic state is retained under `.local/qa-chatj-protected-media-20261215` as local evidence; no owner data was used.
+- This closes the protected audio browser preview/decryption/lock gate for the current web source. It does not prove audible physical-speaker output, packaged native playback, generated-response saving in the package, or broad transcription quality. CHAT-J remains Partial; CHAT-O/P and v0.8 remain unqualified.
+
 # 2026-12-15 CHAT-I comparison cancellation lifecycle
 
 - Fixed comparison request ownership so cancellation detaches the old controller immediately, late responses/errors cannot repopulate a closed or reopened panel, and an old request finalizer cannot clear a newer comparison's busy state. Added focused lifecycle regressions.
