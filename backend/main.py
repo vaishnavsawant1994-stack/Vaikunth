@@ -95,6 +95,7 @@ class ChatRequest(BaseModel):
     workspace_folder_id: str = Field(default="", max_length=64)
     collaboration_chat_ids: list[str] = Field(default_factory=list, max_length=3)
     local_model: str = Field(default="", max_length=200)
+    provider_preference: Literal['default','local'] = 'default'
     auto_select_local_model: bool = False
     request_id: str = Field(default='',max_length=64)
     user_message_id: str = Field(default='',max_length=64)
@@ -733,6 +734,12 @@ async def chat(request: ChatRequest, http_request: Request):
             chat_workspace.remember_completed_response(request.request_id,request.workspace_chat_id,result)
         if request.request_id:ACTIVE_REQUESTS.pop(request.request_id,None)
     selected=ai_setup.selection(); model=selected.model
+    # The per-chat Local choice is an explicit source override. It never falls
+    # back to a cloud provider if Ollama is unavailable. "default" preserves
+    # the owner's configured Air/Local provider preference.
+    if request.provider_preference=='local' and selected.provider!='local':
+        selected=ai_setup.Selection(provider='local',model=MODEL)
+        model=MODEL
     scope=chat_workspace.scoped_context(request.workspace_chat_id,request.use_local_context or bool(request.collaboration_chat_ids),request.workspace_folder_id,request.messages[-1].content,request.collaboration_chat_ids) if request.workspace_chat_id or request.workspace_folder_id or request.collaboration_chat_ids else None
     if request.workspace_chat_id:
         canonical=chat_workspace.inference_context(request.workspace_chat_id,request.messages[-1].content)

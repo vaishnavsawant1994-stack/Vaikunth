@@ -11,7 +11,7 @@ const LEGACY_STORAGE_KEY='vaikunth.workspace-snapshots.v1';
 const AUTO_SNAPSHOT_PREFERENCE_KEY='vaikunth.workspace-snapshots.auto.v1';
 const stableId=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const validDetailTabs:readonly DetailTab[]=['Chat','Files','Tasks','Memory','Notes','Summary','Activity'];
-export type WorkspaceSnapshotTabRef={id:string;conversationId:string|null;recoveryId:string;folderId:string;preferredModel:string;useContext:boolean;detailTab:DetailTab;scrollTop:number;pinned:boolean;groupId:string};
+export type WorkspaceSnapshotTabRef={id:string;conversationId:string|null;recoveryId:string;folderId:string;preferredModel:string;providerPreference:'default'|'local';useContext:boolean;detailTab:DetailTab;scrollTop:number;pinned:boolean;groupId:string};
 export type WorkspaceSnapshot={id:string;name:string;createdAt:string;workspaceId:string;activeTabId:string;layout:WorkspaceLayout|null;tabIds:string[];tabs:WorkspaceSnapshotTabRef[];tabGroups:WorkspaceTabGroupRef[]};
 export type WorkspaceSnapshotStore={version:typeof WORKSPACE_SNAPSHOT_VERSION;snapshots:WorkspaceSnapshot[]};
 
@@ -19,14 +19,16 @@ export class WorkspaceSnapshotError extends Error{constructor(message:string){su
 const validId=(value:unknown):value is string=>typeof value==='string'&&stableId.test(value);
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 function validateTab(value:unknown):WorkspaceSnapshotTabRef{
- if(!record(value)||Object.keys(value).some(key=>!['id','conversationId','recoveryId','folderId','preferredModel','useContext','detailTab','scrollTop','pinned','groupId'].includes(key)))throw new WorkspaceSnapshotError('Snapshot tab reference is invalid.');
+ if(!record(value)||Object.keys(value).some(key=>!['id','conversationId','recoveryId','folderId','preferredModel','providerPreference','useContext','detailTab','scrollTop','pinned','groupId'].includes(key)))throw new WorkspaceSnapshotError('Snapshot tab reference is invalid.');
  if(!validId(value.id)||value.conversationId!==null&&!validId(value.conversationId)||!validId(value.recoveryId)||value.folderId!==''&&!validId(value.folderId)||typeof value.preferredModel!=='string'||value.preferredModel.length>160||typeof value.useContext!=='boolean'||typeof value.detailTab!=='string'||!validDetailTabs.includes(value.detailTab as DetailTab)||typeof value.scrollTop!=='number'||!Number.isFinite(value.scrollTop)||value.scrollTop<0||value.scrollTop>10_000_000||typeof value.pinned!=='boolean'||value.groupId!==''&&!validId(value.groupId))throw new WorkspaceSnapshotError('Snapshot tab reference fields are invalid.');
- return {id:value.id,conversationId:value.conversationId as string|null,recoveryId:value.recoveryId,folderId:value.folderId as string,preferredModel:value.preferredModel,useContext:value.useContext,detailTab:value.detailTab as DetailTab,scrollTop:value.scrollTop,pinned:value.pinned,groupId:value.groupId as string};
+ const providerPreference=value.providerPreference===undefined?'default':value.providerPreference;
+ if(providerPreference!=='default'&&providerPreference!=='local')throw new WorkspaceSnapshotError('Snapshot provider preference is invalid.');
+ return {id:value.id,conversationId:value.conversationId as string|null,recoveryId:value.recoveryId,folderId:value.folderId as string,preferredModel:value.preferredModel,providerPreference,useContext:value.useContext,detailTab:value.detailTab as DetailTab,scrollTop:value.scrollTop,pinned:value.pinned,groupId:value.groupId as string};
 }
 function migrateLegacySnapshot(value:unknown):unknown{
  if(!record(value)||!Array.isArray(value.tabIds))return value;
  const groups=Array.isArray(value.tabGroups)?value.tabGroups:[];
- return {...value,tabs:value.tabIds.filter(validId).map(id=>({id,conversationId:null,recoveryId:id,folderId:'',preferredModel:'',useContext:false,detailTab:'Chat',scrollTop:0,pinned:false,groupId:(groups.find(group=>record(group)&&Array.isArray(group.tabIds)&&group.tabIds.includes(id)) as Record<string,unknown>|undefined)?.id||''}))};
+ return {...value,tabs:value.tabIds.filter(validId).map(id=>({id,conversationId:null,recoveryId:id,folderId:'',preferredModel:'',providerPreference:'default',useContext:false,detailTab:'Chat',scrollTop:0,pinned:false,groupId:(groups.find(group=>record(group)&&Array.isArray(group.tabIds)&&group.tabIds.includes(id)) as Record<string,unknown>|undefined)?.id||''}))};
 }
 function validateSnapshot(value:unknown):WorkspaceSnapshot{
  if(!record(value))throw new WorkspaceSnapshotError('Snapshot must be an object.');

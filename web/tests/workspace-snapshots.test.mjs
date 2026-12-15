@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,findWorkspaceSnapshot,parseWorkspaceSnapshotStore,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,validateWorkspaceSnapshotStore,workspaceSnapshotBackupStorageKey,workspaceSnapshotStorageKey,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from '../src/workspace-snapshots.ts';
 
 const tabs=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
-const sample=(overrides={})=>({id:'snapshot-one',name:'Research setup',createdAt:'2026-12-14T00:00:00.000Z',workspaceId:'workspace-research',activeTabId:tabs[0],layout:{version:1,workspaceId:'workspace-research',root:{type:'group',id:'root',activePanelId:'primary-tab',panels:[{id:'primary-tab',kind:'chat',conversationId:'conversation-one'}]}},tabIds:[...tabs],tabs:[{id:tabs[0],conversationId:'conversation-one',recoveryId:'recovery-one',folderId:'',preferredModel:'qwen2.5:0.5b-instruct',useContext:true,detailTab:'Chat',scrollTop:18,pinned:false,groupId:'group-one'},{id:tabs[1],conversationId:null,recoveryId:'recovery-two',folderId:'',preferredModel:'',useContext:false,detailTab:'Chat',scrollTop:0,pinned:false,groupId:''}],tabGroups:[{id:'group-one',name:'Research',color:'cyan',collapsed:false,tabIds:[tabs[0]]}],...overrides});
+const sample=(overrides={})=>({id:'snapshot-one',name:'Research setup',createdAt:'2026-12-14T00:00:00.000Z',workspaceId:'workspace-research',activeTabId:tabs[0],layout:{version:1,workspaceId:'workspace-research',root:{type:'group',id:'root',activePanelId:'primary-tab',panels:[{id:'primary-tab',kind:'chat',conversationId:'conversation-one'}]}},tabIds:[...tabs],tabs:[{id:tabs[0],conversationId:'conversation-one',recoveryId:'recovery-one',folderId:'',preferredModel:'qwen2.5:0.5b-instruct',providerPreference:'local',useContext:true,detailTab:'Chat',scrollTop:18,pinned:false,groupId:'group-one'},{id:tabs[1],conversationId:null,recoveryId:'recovery-two',folderId:'',preferredModel:'',providerPreference:'default',useContext:false,detailTab:'Chat',scrollTop:0,pinned:false,groupId:''}],tabGroups:[{id:'group-one',name:'Research',color:'cyan',collapsed:false,tabIds:[tabs[0]]}],...overrides});
 
 test('manual workspace snapshots preserve bounded references but never tab content or Temporary Chat',()=>{
   const snapshot=createWorkspaceSnapshot(sample(),new Set([tabs[1]]));
@@ -20,6 +20,14 @@ test('snapshot store validates schema, bounds, groups and stable identifiers',()
   assert.throws(()=>validateWorkspaceSnapshotStore({version:2,snapshots:[{...sample(),content:'must not persist'}]}),/unsupported fields/);
   assert.throws(()=>validateWorkspaceSnapshotStore({version:2,snapshots:[sample({activeTabId:'outside'})]}),/tab references/);
   assert.throws(()=>validateWorkspaceSnapshotStore({version:2,snapshots:Array.from({length:21},(_,i)=>sample({id:'snapshot-'+i}))}),/version or size/);
+});
+
+test('per-tab provider preference survives snapshot validation and old snapshots default safely',()=>{
+  const parsed=validateWorkspaceSnapshotStore({version:2,snapshots:[sample()]}).snapshots[0];
+  assert.equal(parsed.tabs[0].providerPreference,'local');
+  const legacy=sample();delete legacy.tabs[0].providerPreference;
+  const migrated=validateWorkspaceSnapshotStore({version:2,snapshots:[legacy]}).snapshots[0];
+  assert.equal(migrated.tabs[0].providerPreference,'default');
 });
 
 test('version-one snapshots migrate to reference-only version two records',()=>{

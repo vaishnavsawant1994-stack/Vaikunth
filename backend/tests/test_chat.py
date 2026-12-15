@@ -21,6 +21,26 @@ def test_chat_history(monkeypatch):
     response = client.post('/api/chat',json={'messages':[{'role':'user','content':'I am Alex'},{'role':'assistant','content':'Hello Alex'},{'role':'user','content':'What is my name?'}]})
     assert response.status_code == 200 and response.json()['reply'] == 'Alex'
 
+def test_chat_local_source_override_never_falls_back_to_configured_cloud(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='google',model='gemini-test',cloud_allowed=True))
+    async def unavailable(*args,**kwargs):
+        calls.append(args)
+        raise httpx.ConnectError('Ollama offline')
+    async def cloud(*args,**kwargs):
+        calls.append(('cloud',))
+        return 'must not be called'
+    monkeypatch.setattr(main,'ollama_request',unavailable)
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+    response=client.post('/api/chat',json={'provider_preference':'local','messages':[{'role':'user','content':'local only'}]})
+    assert response.status_code==503
+    assert response.json()['detail']=='Cannot reach Ollama. Start the local AI service and retry.'
+    assert calls==[('POST','/api/chat')]
+
+def test_chat_provider_preference_rejects_unknown_values():
+    response=client.post('/api/chat',json={'provider_preference':'automatic-magic','messages':[{'role':'user','content':'hello'}]})
+    assert response.status_code==422
+
 def test_blank_message():
     assert client.post('/api/chat',json={'messages':[{'role':'user','content':'   '}]}).status_code == 422
 
