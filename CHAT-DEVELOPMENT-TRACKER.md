@@ -1980,3 +1980,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Downloaded the English OCR language pack into the isolated QA profile and ran the actual native Tauri OCR flow against a synthetic local PNG. Tesseract recognized `Vaikunth local OCR test` in **406 ms** at 1000×240. This verifies local OCR only; the selected local Vision model remained unavailable, so image-question analysis was not tested. No image was added to Chat or transmitted.
 - Closed the project-owned isolated desktop runtime after acceptance. The OCR fixture and profile are under `.local/qa-chatl-20261215`; owner application data was not used. Current-source Voice transcription still awaits the user's spoken phrase; cloud Voice and packaged media acceptance remain unverified. CHAT-L is Partial; CHAT-P Pending; v0.8 remains unqualified.
+
+# 2026-12-15 CHAT-L isolated Whisper Tiny inference check
+
+- Using the already-downloaded Tiny model and the isolated QA profile, generated a short synthetic WAV locally with Windows SAPI and transcribed it through Vaikunth's actual `backend.voice.local_transcribe` path. Result: `Vacuum local audio test.` in **3.16 s** for the spoken synthetic phrase `Vaikunth local audio test`; model execution was CPU/int8 and `local_files_only=True`. The ASR normalized the proper noun inaccurately, so this is evidence that local inference runs, not an exact phrase-recognition pass. No microphone audio or external provider was used. Physical-microphone acceptance still awaits the user phrase.
+- After inference, the disposable WAV was removed. CHAT-L remains Partial; CHAT-P remains Pending; v0.8 remains unqualified.
