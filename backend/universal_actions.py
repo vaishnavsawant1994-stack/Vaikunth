@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','task.complete','list.create','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
+    action:Literal['task.create','task.complete','task.reschedule','list.create','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -45,6 +45,7 @@ class ExecuteActionRequest(ActionPreview):
 REGISTRY={
     'task.create':{'module':'workspace','kind':'task','due_required':False},
     'task.complete':{'module':'workspace','kind':'task','due_required':False,'update':True},
+    'task.reschedule':{'module':'workspace','kind':'task','due_required':True,'update':True},
     'list.create':{'module':'workspace','kind':'list','due_required':False},
     'note.create':{'module':'knowledge','kind':'note','due_required':False},
     'document.create':{'module':'knowledge','kind':'document','due_required':False},
@@ -62,6 +63,15 @@ def interpret_instruction(instruction:str)->ActionPreview:
     text=instruction.strip()
     if re.fullmatch(r'(?:open|launch)\s+(?:the\s+)?notepad',text,re.I):
         return ActionPreview(action='application.open',title='Notepad',content='Open a blank local Notepad window. No file is read or changed.')
+    match=re.fullmatch(r'(?:reschedule|move|postpone)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160}?)\s+(?:to|due\s+at)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
+    if match:
+        title=match.group(1).strip()
+        try:local_due=datetime.fromisoformat(match.group(2).replace('Z','+00:00'))
+        except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+        if local_due.tzinfo is None or local_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
+        due=local_due.astimezone(timezone.utc).isoformat()
+        if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Task due time must be in the future.')
+        return ActionPreview(action='task.reschedule',title=title,content='Change the due time for this task.',due=due,target_title=title)
     match=re.fullmatch(r'(?:complete|finish|mark\s+(?:as\s+)?done)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160})',text,re.I)
     if match:
         title=match.group(1).strip()
@@ -159,7 +169,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
 def preview(request:ActionPreviewRequest,http_request:Request):
     voice.guard(http_request)
     plan=interpret_instruction(request.instruction)
-    if plan.action=='task.complete':
+    if plan.action in ('task.complete','task.reschedule'):
         with sp.db() as c:
             candidates=[]
             for row in c.execute("SELECT id,payload,updated FROM records WHERE module='workspace'"):
@@ -204,13 +214,13 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
     if request.action!='reminder.create' and request.repeat_days:raise HTTPException(422,'Only reminders accept a repeat interval.')
-    if request.action not in ('task.create','milestone.create','reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
+    if request.action not in ('task.create','task.reschedule','milestone.create','reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     if request.action not in ('task.create','milestone.create') and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks and milestones accept a project association.')
     if request.action=='milestone.create' and (not request.project_id or not request.project_title):raise HTTPException(422,'Preview and select an active project before creating a milestone.')
-    if request.action=='task.complete':
+    if request.action in ('task.complete','task.reschedule'):
         if not request.target_id or not request.target_title or not request.expected_updated:raise HTTPException(422,'Preview the exact task before approving completion.')
-        if request.parent_id or request.project_id or request.project_title or request.due:raise HTTPException(422,'Task completion accepts only the previewed task target.')
+        if request.parent_id or request.project_id or request.project_title or (request.action=='task.complete' and request.due) or (request.action=='task.reschedule' and not request.due):raise HTTPException(422,'Task update accepts only the previewed task and its supported due time.')
         record=None
     else:
         if request.target_id or request.target_title or request.expected_updated:raise HTTPException(422,'Only task completion accepts a task target.')
@@ -220,7 +230,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             record=None
         else:
             record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,repeat_days=request.repeat_days,parent_id=request.parent_id,project_id=request.project_id))
-    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action=='task.reschedule' else ''},sort_keys=True,separators=(',',':')).encode()).hexdigest()
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
         prior=c.execute('SELECT id,action,payload_hash,result_json,status FROM action_receipts WHERE idempotency_key=?',(request.idempotency_key,)).fetchone()
@@ -235,7 +245,12 @@ def execute(request:ExecuteActionRequest,http_request:Request):
                 if exc.status_code==404:raise HTTPException(409,'This action already ran, but its record was later removed. Use a new action request.') from exc
                 raise
             return {'receipt_id':prior['id'],'action':prior['action'],'status':'completed','record':record_result,'replayed':True}
-        if request.action=='task.complete':
+        if request.action=='task.reschedule':
+            try:new_due=datetime.fromisoformat(request.due.replace('Z','+00:00'))
+            except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+            if new_due.tzinfo is None or new_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
+            if new_due.astimezone(timezone.utc)<=datetime.now(timezone.utc):raise HTTPException(422,'Task due time must be in the future.')
+        if request.action in ('task.complete','task.reschedule'):
             target=sp.get_record(c,request.target_id)
             if target['module']!='workspace' or target['kind']!='task' or target['status'] not in ('active','review') or target['title']!=request.target_title or target['updated']!=request.expected_updated:
                 raise HTTPException(409,'The selected task changed after preview. Preview the task again.')
@@ -260,6 +275,13 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(updated.model_dump_json(),at,request.target_id))
             sp.audit(c,'action_completed_task','workspace',request.target_id)
             record_id=request.target_id;receipt_data={'record_id':record_id,'previous_status':before.status,'applied_hash':hashlib.sha256(updated.model_dump_json().encode()).hexdigest()}
+        elif request.action=='task.reschedule':
+            before=sp.Record.model_validate_json(c.execute('SELECT payload FROM records WHERE id=?',(request.target_id,)).fetchone()['payload'])
+            updated=before.model_copy(update={'due':request.due})
+            updated=sp.validate_record(updated)
+            c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(updated.model_dump_json(),at,request.target_id))
+            sp.audit(c,'action_rescheduled_task','workspace',request.target_id)
+            record_id=request.target_id;receipt_data={'record_id':record_id,'previous_due':before.due,'applied_due':updated.due,'applied_hash':hashlib.sha256(updated.model_dump_json().encode()).hexdigest()}
         elif request.action=='application.open':
             record_id=''
         else:
@@ -344,15 +366,18 @@ def undo(receipt_id:str,request:UndoActionRequest,http_request:Request):
         if row['status']=='undone':return {'receipt_id':receipt_id,'status':'undone','replayed':True}
         if row['action']=='application.open':raise HTTPException(409,'Opening an external application cannot be undone. Close Notepad directly.')
         result=json.loads(row['result_json']);record_id=result.get('record_id','')
-        if row['action']=='task.complete':
+        if row['action'] in ('task.complete','task.reschedule'):
             task=c.execute('SELECT payload,updated FROM records WHERE id=?',(record_id,)).fetchone()
             if not task:raise HTTPException(409,'The completed task was removed after this action.')
             current=sp.Record.model_validate_json(task['payload'])
             current_hash=hashlib.sha256(current.model_dump_json().encode()).hexdigest()
-            if current.kind!='task' or current.status!='done' or current_hash!=result.get('applied_hash'):
-                raise HTTPException(409,'The task changed after completion. Review it before undoing this action.')
-            restored=current.model_copy(update={'status':result.get('previous_status','active')})
-            at=sp.now();c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(restored.model_dump_json(),at,record_id));sp.audit(c,'action_undo_task_completion','workspace',record_id)
+            if current.kind!='task' or current_hash!=result.get('applied_hash') or (row['action']=='task.complete' and current.status!='done') or (row['action']=='task.reschedule' and current.due!=result.get('applied_due')):
+                raise HTTPException(409,'The task changed after this action. Review it before undoing.')
+            if row['action']=='task.complete':
+                restored=current.model_copy(update={'status':result.get('previous_status','active')});event='action_undo_task_completion'
+            else:
+                restored=current.model_copy(update={'due':result.get('previous_due','')});event='action_undo_task_reschedule'
+            at=sp.now();c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(restored.model_dump_json(),at,record_id));sp.audit(c,event,'workspace',record_id)
             c.execute('UPDATE action_receipts SET status=?,updated=? WHERE id=?',('undone',at,receipt_id))
             return {'receipt_id':receipt_id,'status':'undone','replayed':False}
         record=c.execute('SELECT module FROM records WHERE id=?',(record_id,)).fetchone()

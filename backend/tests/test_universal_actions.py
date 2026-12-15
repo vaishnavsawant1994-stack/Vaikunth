@@ -153,6 +153,49 @@ def test_action_desk_completes_task_with_idempotent_receipt_and_safe_undo(monkey
     assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
     assert c.get('/api/actions/receipts').json()['receipts'][0]['record_id']==task['id']
 
+def test_action_desk_reschedules_exact_task_with_revision_check_retry_and_safe_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Prepare release','content':'Synthetic task'}).json()
+    local_due=(datetime.now(timezone.utc)+timedelta(days=4)).astimezone(timezone(timedelta(hours=5,minutes=30)))
+    preview=c.post('/api/actions/preview',json={'instruction':f'reschedule task: Prepare release to {local_due.isoformat()}'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='task.reschedule' and plan['target_id']==task['id']
+    assert datetime.fromisoformat(plan['due'])==local_due.astimezone(timezone.utc)
+    invalid={**plan,'due':'2020-01-01T09:00:00+00:00','idempotency_key':str(uuid.uuid4()),'approved':True}
+    assert c.post('/api/actions/execute',json=invalid).status_code==422
+    key=str(uuid.uuid4());request={**plan,'idempotency_key':key,'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True
+    result=c.post('/api/actions/execute',json=request);assert result.status_code==201,result.text
+    updated=result.json()['record'];assert updated['id']==task['id'] and updated['due']==plan['due']
+    replay=c.post('/api/actions/execute',json=request)
+    assert replay.status_code==201 and replay.json()['replayed'] and replay.json()['record']['id']==task['id']
+    receipt=result.json()['receipt_id'];undo=c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True})
+    assert undo.status_code==200
+    restored=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert restored['due']==task['due']
+    assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
+
+def test_action_desk_reschedule_rejects_stale_task_and_changed_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Review build','content':'Synthetic task'}).json()
+    due=(datetime.now(timezone.utc)+timedelta(days=2)).isoformat()
+    plan=c.post('/api/actions/preview',json={'instruction':f'move task: Review build due at {due}'}).json()
+    changed={key:value for key,value in task.items() if key in sp.Record.model_fields};changed['content']='Edited after preview'
+    assert c.put('/api/setup/records/'+task['id'],json=changed).status_code==200
+    stale=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert stale.status_code==409
+    assert c.post('/api/actions/preview',json={'instruction':'reschedule task: Review build to 2030-01-01T09:00'}).status_code==422
+    refreshed=c.post('/api/actions/preview',json={'instruction':f'reschedule task: Review build to {due}'}).json()
+    applied=c.post('/api/actions/execute',json={**refreshed,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert applied.status_code==201,applied.text
+    updated=applied.json()['record'];changed={key:value for key,value in updated.items() if key in sp.Record.model_fields};changed['content']='Edited after schedule'
+    assert c.put('/api/setup/records/'+task['id'],json=changed).status_code==200
+    undo=c.post('/api/actions/receipts/'+applied.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undo.status_code==409
+    final=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert final['due']==updated['due'] and final['content']=='Edited after schedule'
+
 def test_action_desk_creates_task_with_timezone_normalized_due_time(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     local_due=(datetime.now(timezone.utc)+timedelta(days=2)).astimezone(timezone(timedelta(hours=5,minutes=30)))
@@ -364,8 +407,13 @@ def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'task.complete','payload_hash':'b'*64,
         'result_json':json.dumps({'record_id':task_id,'previous_status':'active','applied_hash':task_hash},separators=(',',':')),
         'status':'completed','created':now,'updated':now})
+    scheduled=task.model_copy(update={'due':(datetime.now(timezone.utc)+timedelta(days=3)).isoformat()})
+    scheduled_hash=__import__('hashlib').sha256(scheduled.model_dump_json().encode()).hexdigest();scheduled_id=str(uuid.uuid4());record_map[scheduled_id]=scheduled
+    rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'task.reschedule','payload_hash':'c'*64,
+        'result_json':json.dumps({'record_id':scheduled_id,'previous_due':'','applied_due':scheduled.due,'applied_hash':scheduled_hash},separators=(',',':')),
+        'status':'completed','created':now,'updated':now})
     restored=sp.validate_backup_action_receipts(rows,record_map)
-    assert {row['action'] for row in restored}==set(actions+['task.complete'])
+    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule'])
     app_receipt=next(row for row in restored if row['action']=='application.open')
     launch=json.loads(app_receipt['result_json'])['native_launch']
     assert launch['status']=='interrupted'
