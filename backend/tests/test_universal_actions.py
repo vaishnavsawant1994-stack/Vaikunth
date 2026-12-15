@@ -414,7 +414,7 @@ def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim
 
 def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     now=datetime.now(timezone.utc).isoformat();rows=[];record_map={};actions=[
-        'task.create','note.create','document.create','preference.remember','reminder.create',
+        'task.create','note.create','document.create','preference.remember','reminder.create','alarm.create',
         'list.create','project.create','milestone.create','timer.create','calendar_event.create','application.open',
     ]
     for action in actions:
