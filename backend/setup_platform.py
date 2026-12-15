@@ -284,6 +284,17 @@ class SnoozeReminder(BaseModel):
         try:return str(uuid.UUID(value))
         except ValueError as exc:raise ValueError('Snooze idempotency key must be a UUID.') from exc
 
+class CompleteAutomation(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    expected_due:str=Field(min_length=1,max_length=64)
+    @field_validator('expected_due')
+    @classmethod
+    def valid_expected_due(cls,value):
+        try:due=datetime.fromisoformat(value.replace('Z','+00:00'))
+        except ValueError as exc:raise ValueError('Expected due time must be a timezone-aware ISO datetime.') from exc
+        if due.tzinfo is None or due.utcoffset() is None:raise ValueError('Expected due time must be a timezone-aware ISO datetime.')
+        return due.astimezone(timezone.utc).isoformat()
+
 
 def now(): return datetime.now(timezone.utc).isoformat()
 
@@ -1076,13 +1087,15 @@ def snooze_reminder(ident:str,p:SnoozeReminder,request:Request):
         return {'id':ident,'due':next_due,'replayed':False}
 
 @router.post('/automation/{ident}/complete')
-def complete(ident:str,request:Request):
+def complete(ident:str,p:CompleteAutomation,request:Request):
     voice.guard(request)
     with db() as c:
         c.execute('BEGIN IMMEDIATE');r=get_record(c,ident)
         if r['module']!='automation' or r['status']!='active':raise HTTPException(409,'Not an active reminder or timer.')
+        scheduled_due=datetime.fromisoformat(r['due'].replace('Z','+00:00'))
+        if scheduled_due.astimezone(timezone.utc).isoformat()!=p.expected_due:raise HTTPException(409,'This reminder occurrence changed. Refresh the due list before completing it.')
+        if scheduled_due.astimezone(timezone.utc)>datetime.now(timezone.utc):raise HTTPException(409,'This reminder or timer is not due yet.')
         if r['repeat_days']:
-            scheduled_due=datetime.fromisoformat(r['due'].replace('Z','+00:00'))
             interval=timedelta(days=r['repeat_days'])
             next_due=scheduled_due+interval
             current=datetime.now(timezone.utc)

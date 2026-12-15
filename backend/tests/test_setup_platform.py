@@ -931,17 +931,23 @@ def test_due_and_repeat(c):
     scheduled_due=datetime.now(timezone.utc)-timedelta(days=10,hours=5)
     r=create(c,'automation','reminder',due=scheduled_due.isoformat(),repeat_days=2)
     assert c.get('/api/setup/automation/due').json()['records'][0]['id']==r['id']
-    new=c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json();next_due=datetime.fromisoformat(new['due'])
+    complete={'expected_due':r['due']}
+    response=c.post('/api/setup/automation/'+r['id']+'/complete',json=complete);assert response.status_code==200
+    new=response.json();next_due=datetime.fromisoformat(new['due'])
     assert next_due>datetime.now(timezone.utc) and (next_due-scheduled_due)%timedelta(days=2)==timedelta(0)
+    assert c.post('/api/setup/automation/'+r['id']+'/complete',json=complete).status_code==409
     assert not c.get('/api/setup/automation/due').json()['records']
+    future=create(c,'automation','reminder',due=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),repeat_days=2)
+    assert c.post('/api/setup/automation/'+future['id']+'/complete',json={'expected_due':future['due']}).status_code==409
+    assert c.post('/api/setup/automation/'+future['id']+'/complete',json={'expected_due':'2026-12-20T09:00:00'}).status_code==422
     # Completion timing does not shift the recurring reminder off its cadence.
     scheduled_due=datetime.now(timezone.utc)-timedelta(days=1,hours=2)
     r=create(c,'automation','reminder',due=scheduled_due.isoformat(),repeat_days=2)
-    new=c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json();next_due=datetime.fromisoformat(new['due'])
+    new=c.post('/api/setup/automation/'+r['id']+'/complete',json={'expected_due':r['due']}).json();next_due=datetime.fromisoformat(new['due'])
     assert next_due==scheduled_due+timedelta(days=2)
     r=create(c,'automation','reminder',due='2020-01-01T00:00:00Z')
-    assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json()['status']=='done'
-    assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).status_code==409
+    assert c.post('/api/setup/automation/'+r['id']+'/complete',json={'expected_due':r['due']}).json()['status']=='done'
+    assert c.post('/api/setup/automation/'+r['id']+'/complete',json={'expected_due':r['due']}).status_code==409
     assert c.post('/api/setup/records',json={'module':'automation','kind':'timer','title':'Invalid repeating timer','content':'Timer','due':'2030-01-01T00:00:00Z','repeat_days':1}).status_code==422
 
 def test_calculator(c):

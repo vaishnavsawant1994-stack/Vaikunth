@@ -69,5 +69,5 @@ def test_due_countdown_timer_is_delivered_and_can_be_dismissed(monkeypatch,tmp_p
     owner=str(uuid.uuid4());claims=client.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims']
     assert len(claims)==1 and claims[0]['reminder_id']==timer_id and claims[0]['title']=='Synthetic timer'
     ack=client.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claims[0]['event_id']});assert ack.status_code==200
-    dismissed=client.post('/api/setup/automation/'+timer_id+'/complete',json={});assert dismissed.status_code==200 and dismissed.json()['status']=='done'
+    dismissed=client.post('/api/setup/automation/'+timer_id+'/complete',json={'expected_due':due});assert dismissed.status_code==200 and dismissed.json()['status']=='done'
     assert client.post('/api/scheduler/reminders/claim',json={'owner_id':str(uuid.uuid4())}).json()['claims']==[]
