@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {canOpenSplitConversation,clearLastChatFolder,existingBookmarkTargetTab,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
+import {canOpenSplitConversation,clearLastChatFolder,existingBookmarkTargetTab,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,isMissingChatFolderSelection,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
 const meta = {folder:'',summary:'',favorite:false};
@@ -37,6 +37,12 @@ test('last folder preference safely tolerates unavailable browser storage',()=>{
   const storage={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');},removeItem(){throw Error('blocked');}};
   assert.equal(readLastChatFolder(storage),'');
   assert.doesNotThrow(()=>writeLastChatFolder(storage,'folder-1',false));
+});
+
+test('only a confirmed missing-folder response clears a saved Chat folder selection',()=>{
+  assert.equal(isMissingChatFolderSelection('folder-1',Error('Folder not found.')),true);
+  assert.equal(isMissingChatFolderSelection('',Error('Folder not found.')),false);
+  assert.equal(isMissingChatFolderSelection('folder-1',Error('Network unavailable')),false);
 });
 
 test('bookmark jumps require a stable message ID and an available workspace',()=>{

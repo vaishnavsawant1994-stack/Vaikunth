@@ -1090,6 +1090,13 @@ def test_nested_folders_and_cycles(api):
     assert organize(api,c,folder='').status_code==200
     assert api.delete(P+'/folders/'+b['id']).status_code==200
 
+def test_library_stale_folder_filter_returns_empty_and_lists_current_folders(api):
+    existing=folder(api,'Current folder')
+    result=api.get(P+'/library',params={'folder_id':'deleted-folder-id'})
+    assert result.status_code==200
+    assert result.json()['chats']==[]
+    assert existing['id'] in {item['id'] for item in result.json()['folders']}
+
 def test_folder_model_defaults_roundtrip_and_legacy_payload(api):
     created=api.post(P+'/folders',json={'name':'Local models','parent':'','preferred_model':'qwen2.5vl:3b'})
     assert created.status_code==201 and created.json()['preferred_model']=='qwen2.5vl:3b'

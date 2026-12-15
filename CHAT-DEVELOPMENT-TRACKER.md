@@ -2126,3 +2126,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Main configured Air AI chat now uses the disconnect-aware provider helper. When the originating request is cancelled or its caller disconnects, the Gemini task is cancelled and the durable request is marked `cancelled`. Deterministic regression uses a synthetic disconnected request and a fake provider task; focused `backend/tests/test_chat.py` passed **60/60**. No real provider request was made.
 - This is backend implementation/test evidence only; it does not establish browser or packaged Windows cancellation acceptance. Provider-side billing/usage after an in-flight cancellation remains unverified. CHAT-I and CHAT-P remain partial/pending as tracked; v0.8 is not qualified.
+
+# 2026-12-16 stale Chat folder restoration
+
+- A deleted folder ID retained in browser storage could make the Chat library return HTTP 404 on startup. The library now treats a missing folder filter as an empty result while still returning the current folder list; the sidebar then clears the stale preference and reloads the unfiltered library. This does not broaden the API result for the stale request.
+- Regression evidence: `backend/tests/test_chat_workspace.py` **148 passed**; frontend **228 passed**; TypeScript and Vite build passed (**641.64 KB JS / 186.91 KB gzip**, existing chunk-size warning); `git diff --check` passed. The direct source test verifies a deleted folder filter returns an empty chat list and the current folder tree.
+- Native UI replay could not verify the new server behavior because the desktop session reused a pre-existing local Vite/backend runtime; it continued returning the old 404. That runtime was left untouched. Re-run the stale-folder UI case in a clean owned runtime. No v0.8 qualification status changes.

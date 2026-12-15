@@ -1415,7 +1415,6 @@ def library(request:Request,query:str='',view:Literal['all','recent','pinned','f
     voice.guard(request)
     if len(query)>500 or any(len(x)>64 for x in (folder_id,project_id,task_id,tag,mode)): raise HTTPException(422,'Invalid filter.')
     with store() as c:
-        if folder_id: folder(c,folder_id)
         chats=[]
         for r in c.execute("SELECT id FROM records WHERE module='memory' ORDER BY updated DESC").fetchall():
             try:
