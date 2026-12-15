@@ -1,3 +1,9 @@
+# 2026-12-15 CHAT-I live auto-routing and low-memory UI acceptance
+
+- In the isolated browser app, enabling Auto-select local model and sending one synthetic prompt under insufficient memory returned the UI message `No installed chat-capable local model fits the current available-memory budget`; the composer retained the prompt and no cloud fallback occurred. The matching API response was HTTP **409**. `ollama ps` showed no loaded model. This verifies the safe refusal path only.
+- After closing the browser and trimming open Code/Chrome working sets without closing those apps, available RAM measured **2.97 GiB** with the isolated backend active. One synthetic API request then ran through the real selector and returned `provider=local`, `auto_selected=true`, model `qwen2.5:0.5b-instruct`, with no conversation context. Its answer to `3 + 4` was **10**, so routing worked but that output failed the correctness check. No cloud provider or saved chat was used. The selected model was unloaded and the isolated dev services stopped; `ollama ps` is empty.
+- This verifies both the current-source auto-routing path and the memory guard. It does not qualify model quality, broad routing behavior, native split inference or CHAT-I. CHAT-I remains Partial; CHAT-P/v0.8 remain unqualified.
+
 # 2026-12-15 CHAT-J protected audio browser acceptance
 
 - Isolated browser acceptance used a synthetic one-second 440 Hz WAV in a disposable SQLite/setup profile and a passphrase-protected folder. The browser displayed the file as encrypted; its protected preview mounted an HTML audio control and decoded the content to `readyState=4` with no media error. A local API download matched the fixture SHA-256 exactly. Locking the folder cleared the Files view and a subsequent preview request was denied with HTTP **423**. No model inference, cloud request, or real microphone/speaker recording was involved.
