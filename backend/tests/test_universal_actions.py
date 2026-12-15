@@ -53,6 +53,36 @@ def test_action_desk_can_target_an_exact_list_or_top_level_task(monkeypatch,tmp_
     stale_result=c.post('/api/actions/execute',json={**stale,'idempotency_key':str(uuid.uuid4()),'approved':True})
     assert stale_result.status_code==409
 
+def test_action_desk_links_task_to_exact_project_and_undo_preserves_relationships(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Launch workspace','content':'Synthetic project'}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':'create task: Prepare demo in project: Launch workspace'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['project_id']==project['id'] and plan['project_title']=='Launch workspace'
+    assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
+    key=str(uuid.uuid4());request={**plan,'idempotency_key':key,'approved':True}
+    result=c.post('/api/actions/execute',json=request);assert result.status_code==201,result.text
+    task=result.json()['record'];assert task['project_id']==project['id']
+    filtered=c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']
+    assert [item['id'] for item in filtered]==[task['id']]
+    retry=c.post('/api/actions/execute',json=request);assert retry.status_code==201 and retry.json()['replayed'] and retry.json()['record']['id']==task['id']
+    assert c.delete('/api/setup/records/'+project['id']).status_code==409
+    project_update={k:v for k,v in project.items() if k in sp.Record.model_fields};project_update['status']='archived'
+    assert c.put('/api/setup/records/'+project['id'],json=project_update).status_code==409
+    undone=c.post('/api/actions/receipts/'+result.json()['receipt_id']+'/undo',json={'approved':True});assert undone.status_code==200
+    assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
+    assert c.delete('/api/setup/records/'+project['id']).status_code==200
+
+def test_action_desk_rejects_project_renamed_after_task_preview(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Initial project','content':'Synthetic project'}).json()
+    plan=c.post('/api/actions/preview',json={'instruction':'create task: Prepare demo in project: Initial project'}).json()
+    changed={k:v for k,v in project.items() if k in sp.Record.model_fields};changed['title']='Renamed project'
+    assert c.put('/api/setup/records/'+project['id'],json=changed).status_code==200
+    response=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert response.status_code==409
+    assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
+
 def test_action_desk_creates_canonical_workspace_project(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     preview=c.post('/api/actions/preview',json={'instruction':'create project: Release readiness'});assert preview.status_code==200,preview.text

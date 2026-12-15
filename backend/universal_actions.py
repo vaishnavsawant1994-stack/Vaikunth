@@ -24,6 +24,8 @@ class ActionPreview(BaseModel):
     due:str=''
     parent_id:str=Field('',max_length=36)
     parent_title:str=Field('',max_length=170)
+    project_id:str=Field('',max_length=36)
+    project_title:str=Field('',max_length=160)
     confirmation_required:Literal[True]=True
 
 class ExecuteActionRequest(ActionPreview):
@@ -82,6 +84,8 @@ def interpret_instruction(instruction:str)->ActionPreview:
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),parent_title='task:'+match.group(2).strip())
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160}?)\s+in\s+(?:to-?do\s+)?list\s*[:\-]\s*(.{1,160})',text,re.I)
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),parent_title='list:'+match.group(2).strip())
+    match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160}?)\s+in\s+project\s*[:\-]\s*(.{1,160})',text,re.I)
+    if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),project_title=match.group(2).strip())
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160})',text,re.I)
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip())
     match=re.fullmatch(r'(?:create|save)\s+(?:a\s+)?note\s*[:\-]\s*(.{3,50000})',text,re.I|re.S)
@@ -122,6 +126,17 @@ def preview(request:ActionPreviewRequest,http_request:Request):
             plan.parent_id=candidates[0][0];plan.parent_title=candidates[0][1].title
             parent_record=sp.Record(module='workspace',kind='task',title=plan.title,content=plan.content,parent_id=plan.parent_id)
             sp.validate_task_parent(c,parent_record)
+    if plan.project_title:
+        with sp.db() as c:
+            candidates=[]
+            for row in c.execute("SELECT id,payload FROM records WHERE module='workspace'"):
+                record=sp.Record.model_validate_json(row['payload'])
+                if record.kind=='project' and record.status=='active' and record.title.casefold()==plan.project_title.casefold():candidates.append((row['id'],record))
+            if not candidates:raise HTTPException(422,'No active project has that exact title. Review the Workspace title and try again.')
+            if len(candidates)>1:raise HTTPException(409,'More than one active project has that title. Rename one so the Action target is unambiguous.')
+            plan.project_id=candidates[0][0];plan.project_title=candidates[0][1].title
+            project_record=sp.Record(module='workspace',kind='task',title=plan.title,content=plan.content,project_id=plan.project_id)
+            sp.validate_task_parent(c,project_record)
     return plan.model_dump()
 
 @router.post('/execute',status_code=201)
@@ -133,7 +148,8 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
     if request.action not in ('reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'Only reminders, timers, and calendar events accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
-    record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,parent_id=request.parent_id))
+    if request.action!='task.create' and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks accept a project association.')
+    record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,parent_id=request.parent_id,project_id=request.project_id))
     payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump()},sort_keys=True,separators=(',',':')).encode()).hexdigest()
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -152,6 +168,10 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             if not request.parent_title:raise HTTPException(422,'Review the task parent in Action Desk before execution.')
             parent=sp.get_record(c,request.parent_id)
             if parent['title']!=request.parent_title:raise HTTPException(409,'The selected parent changed after preview. Preview the task again.')
+        if request.project_id:
+            project=sp.get_record(c,request.project_id)
+            if project['module']!='workspace' or project['kind']!='project' or project['status']!='active' or project['title']!=request.project_title:
+                raise HTTPException(409,'The selected project changed after preview. Preview the task again.')
         if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=sp.MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
         record_id=str(uuid.uuid4());receipt_id=str(uuid.uuid4());at=sp.now()
         c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,record.module,record.model_dump_json(),at,at))
@@ -186,6 +206,9 @@ def undo(receipt_id:str,request:UndoActionRequest,http_request:Request):
         result=json.loads(row['result_json']);record_id=result.get('record_id','')
         record=c.execute('SELECT module FROM records WHERE id=?',(record_id,)).fetchone()
         if record:
+            payload=sp.get_record(c,record_id)
+            if payload['kind']=='project' and c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.project_id')=? LIMIT 1",(record_id,)).fetchone():
+                raise HTTPException(409,'Move or remove the linked tasks before undoing this project creation.')
             c.execute('DELETE FROM records WHERE id=?',(record_id,))
             sp.audit(c,'action_undone',record['module'],record_id)
         at=sp.now();c.execute('UPDATE action_receipts SET status=?,updated=? WHERE id=?',('undone',at,receipt_id))

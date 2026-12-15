@@ -231,6 +231,7 @@ class Record(BaseModel):
     due: str = Field(default='',max_length=40)
     repeat_days: int = Field(default=0,ge=0,le=365)
     parent_id: str = Field(default='',max_length=36)
+    project_id: str = Field(default='',max_length=36)
     @field_validator('title','content')
     @classmethod
     def nonblank(cls,v):
@@ -469,41 +470,57 @@ def validate_record(r):
             if str(uuid.UUID(r.parent_id))!=r.parent_id:raise ValueError()
         except (ValueError,TypeError,AttributeError):raise HTTPException(422,'Task parent ID must be a canonical UUID.')
         if r.module!='workspace' or r.kind!='task':raise HTTPException(422,'Only Workspace tasks may have a parent.')
+    if r.project_id:
+        try:
+            if str(uuid.UUID(r.project_id))!=r.project_id:raise ValueError()
+        except (ValueError,TypeError,AttributeError):raise HTTPException(422,'Project ID must be a canonical UUID.')
+        if r.module!='workspace' or r.kind!='task':raise HTTPException(422,'Only Workspace tasks may be linked to a project.')
     return r
 
 def validate_task_parent(c,r,ident=''):
-    if not r.parent_id:return
-    if r.parent_id==ident:raise HTTPException(422,'A task cannot be its own parent.')
-    try:parent=get_record(c,r.parent_id)
-    except HTTPException as exc:
-        if exc.status_code==404:raise HTTPException(422,'Choose an existing task or to-do list as the parent.') from exc
-        raise
-    if parent['module']!='workspace' or parent['kind'] not in ('list','task') or parent['status']=='archived':
-        raise HTTPException(422,'A task parent must be an active Workspace task or to-do list.')
-    if parent['kind']=='task' and parent.get('parent_id'):
-        raise HTTPException(422,'Subtasks cannot contain further subtasks.')
-    visited=set();current=parent
-    while current:
-        current_id=current['id']
-        if current_id==ident:raise HTTPException(422,'Task parent links cannot form a cycle.')
-        if current_id in visited:raise HTTPException(409,'Existing task parent links contain a cycle.')
-        visited.add(current_id)
-        next_id=current.get('parent_id','')
-        current=get_record(c,next_id) if next_id else None
+    if r.parent_id:
+        if r.parent_id==ident:raise HTTPException(422,'A task cannot be its own parent.')
+        try:parent=get_record(c,r.parent_id)
+        except HTTPException as exc:
+            if exc.status_code==404:raise HTTPException(422,'Choose an existing task or to-do list as the parent.') from exc
+            raise
+        if parent['module']!='workspace' or parent['kind'] not in ('list','task') or parent['status']=='archived':
+            raise HTTPException(422,'A task parent must be an active Workspace task or to-do list.')
+        if parent['kind']=='task' and parent.get('parent_id'):
+            raise HTTPException(422,'Subtasks cannot contain further subtasks.')
+        visited=set();current=parent
+        while current:
+            current_id=current['id']
+            if current_id==ident:raise HTTPException(422,'Task parent links cannot form a cycle.')
+            if current_id in visited:raise HTTPException(409,'Existing task parent links contain a cycle.')
+            visited.add(current_id)
+            next_id=current.get('parent_id','')
+            current=get_record(c,next_id) if next_id else None
+    if r.project_id:
+        if r.project_id==ident:raise HTTPException(422,'A project cannot be its own task association.')
+        try:project=get_record(c,r.project_id)
+        except HTTPException as exc:
+            if exc.status_code==404:raise HTTPException(422,'Choose an existing Workspace project.') from exc
+            raise
+        if project['module']!='workspace' or project['kind']!='project' or project['status']=='archived':
+            raise HTTPException(422,'Tasks must be linked to an active Workspace project.')
 
 def validate_restored_task_relationships(c,validated_records):
     all_records={row['id']:Record.model_validate_json(row['payload']) for row in c.execute('SELECT id,payload FROM records WHERE module=\'workspace\'')}
     all_records.update({ident:record for ident,record in validated_records if record.module=='workspace'})
     for ident,record in all_records.items():
-        if not record.parent_id:continue
-        parent=all_records.get(record.parent_id)
-        if record.kind!='task' or not parent or parent.kind not in ('list','task') or parent.status=='archived':raise ValueError()
-        if parent.kind=='task' and parent.parent_id:raise ValueError()
-        visited=set();current_id=record.parent_id
-        while current_id:
-            if current_id==ident or current_id in visited:raise ValueError()
-            visited.add(current_id);current=all_records.get(current_id)
-            current_id=current.parent_id if current else ''
+        if record.parent_id:
+            parent=all_records.get(record.parent_id)
+            if record.kind!='task' or not parent or parent.kind not in ('list','task') or parent.status=='archived':raise ValueError()
+            if parent.kind=='task' and parent.parent_id:raise ValueError()
+            visited=set();current_id=record.parent_id
+            while current_id:
+                if current_id==ident or current_id in visited:raise ValueError()
+                visited.add(current_id);current=all_records.get(current_id)
+                current_id=current.parent_id if current else ''
+        if record.project_id:
+            project=all_records.get(record.project_id)
+            if record.kind!='task' or not project or project.kind!='project' or project.status=='archived':raise ValueError()
 
 @contextmanager
 def db():
@@ -622,11 +639,12 @@ def put_preferences(p:Preferences,request:Request):
     return p
 
 @router.get('/records')
-def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',record_id:str='',parent_id:str=''):
+def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',record_id:str='',parent_id:str='',project_id:str=''):
     voice.guard(request)
     if module not in KINDS or len(query)>500 or not 1<=limit<=300 or (kind and kind not in KINDS[module]):raise HTTPException(422,'Invalid search.')
     if len(record_id)>64:raise HTTPException(422,'Invalid record ID.')
     if parent_id and module!='workspace':raise HTTPException(422,'Parent filtering is available only for Workspace tasks.')
+    if project_id and module!='workspace':raise HTTPException(422,'Project filtering is available only for Workspace tasks.')
     with db() as c:
         if record_id:
             r=get_record(c,record_id)
@@ -641,6 +659,11 @@ def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',re
                 if str(uuid.UUID(parent_id))!=parent_id:raise ValueError()
             except (ValueError,TypeError,AttributeError):raise HTTPException(422,'Invalid parent task ID.')
             rows=[r for r in rows if r.get('parent_id','')==parent_id]
+        if project_id:
+            try:
+                if str(uuid.UUID(project_id))!=project_id:raise ValueError()
+            except (ValueError,TypeError,AttributeError):raise HTTPException(422,'Invalid project ID.')
+            rows=[r for r in rows if r.get('project_id','')==project_id]
         return {'records':rows[:limit]}
 
 @router.get('/navigation/search')
@@ -676,6 +699,8 @@ def update_record(ident:str,r:Record,request:Request):
         attachment=c.execute('SELECT 1 FROM attachments WHERE record_id=?',(ident,)).fetchone()
         if attachment and r.kind!='document':
             raise HTTPException(409,'Managed attachment document type is controlled by the Files manager.')
+        if old['kind']=='project' and (r.kind!='project' or r.status=='archived') and c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.project_id')=? LIMIT 1",(ident,)).fetchone():
+            raise HTTPException(409,'Move or remove the linked tasks before archiving or changing this project.')
         if old['kind']!=r.kind or r.status=='archived':
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
@@ -690,6 +715,8 @@ def delete_record(ident:str,request:Request):
         if r['module']=='workspace' and r['kind'] in ('list','task'):
             if c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.parent_id')=? LIMIT 1",(ident,)).fetchone():
                 raise HTTPException(409,'Move or remove the child tasks before deleting this task or list.')
+        if r['module']=='workspace' and r['kind']=='project' and c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.project_id')=? LIMIT 1",(ident,)).fetchone():
+            raise HTTPException(409,'Move or remove the linked tasks before deleting this project.')
         if r['module'] in ('workspace','knowledge','memory'):
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
@@ -1055,7 +1082,15 @@ def complete(ident:str,request:Request):
         c.execute('BEGIN IMMEDIATE');r=get_record(c,ident)
         if r['module']!='automation' or r['status']!='active':raise HTTPException(409,'Not an active reminder or timer.')
         if r['repeat_days']:
-            r['due']=(max(datetime.now(timezone.utc),datetime.fromisoformat(r['due']))+timedelta(days=r['repeat_days'])).isoformat()
+            scheduled_due=datetime.fromisoformat(r['due'].replace('Z','+00:00'))
+            interval=timedelta(days=r['repeat_days'])
+            next_due=scheduled_due+interval
+            current=datetime.now(timezone.utc)
+            if next_due<=current:
+                # Keep the original recurrence cadence and skip missed periods so
+                # a long-closed app does not immediately redeliver the same event.
+                next_due+=((current-next_due)//interval+1)*interval
+            r['due']=next_due.isoformat()
         else:r['status']='done'
         p=Record.model_validate({k:v for k,v in r.items() if k in Record.model_fields})
         c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(p.model_dump_json(),now(),ident));audit(c,'reminder_completed','automation',ident)

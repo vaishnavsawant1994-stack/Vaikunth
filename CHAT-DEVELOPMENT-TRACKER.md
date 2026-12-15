@@ -1,3 +1,9 @@
+# 2026-12-15 Gemini provider default and Vision stop cleanup
+
+- Setup Air AI now initializes to Gemini while continuing to keep provider selection explicit, preserve an existing valid choice, and require the configured consent path before sending. Vision stop now drops the transient selected image, analysis result, question and one-shot cloud consent; request/capture cleanup behavior remains in the existing lifecycle. Frontend regression tests cover Gemini default selection and Vision session cleanup.
+- Full current-source verification: **447 backend tests**, **218 frontend tests**, TypeScript and Vite passed (**633.18 KB JS / 184.42 KB gzip**, existing chunk-size warning), Rust **21/21**, runtime/security **3/3**. Browser acceptance in this slice covered the Workspace and Action Desk project/task flow only. No Gemini prompt, physical device, native UI or installer was tested for these two follow-ups.
+- CHAT-I and CHAT-L remain **partial**; this source-level cleanup does not close their remaining real inference, media-device, native and packaged acceptance gates. CHAT-P remains unqualified.
+
 # 2026-12-15 CHAT-I source preference and native verification update
 
 - Commit `e51378f79df35f839419c75876604c04eeda2a75` adds a per-conversation choice between the configured default provider and Local AI. The preference is stored with canonical conversation metadata and reference-only workspace snapshots; split and primary inference use the same policy. A Local AI choice has no cloud fallback. GitHub Windows CI run 531 passed for this commit.

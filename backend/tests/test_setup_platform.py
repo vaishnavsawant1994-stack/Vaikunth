@@ -832,6 +832,45 @@ def test_workspace_to_do_lists_and_subtasks_enforce_canonical_relationships(c):
     assert c.delete('/api/setup/records/'+listed['id']).status_code==200
     assert c.delete('/api/setup/records/'+todo_list['id']).status_code==200
 
+def test_workspace_tasks_enforce_project_links_and_project_lifecycle(c):
+    project=create(c,'workspace','project',title='Project association target',content='Synthetic project')
+    task=create(c,'workspace','task',title='Project-associated task',content='Synthetic task',project_id=project['id'])
+    assert task['project_id']==project['id']
+    assert [r['id'] for r in c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']]==[task['id']]
+    assert c.get('/api/setup/records',params={'module':'memory','project_id':project['id']}).status_code==422
+    assert c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'Invalid project list','content':'x','project_id':project['id']}).status_code==422
+    assert c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Missing project task','content':'x','project_id':str(__import__('uuid').uuid4())}).status_code==422
+    assert c.delete('/api/setup/records/'+project['id']).status_code==409
+    archived={k:v for k,v in project.items() if k in s.Record.model_fields};archived['status']='archived'
+    assert c.put('/api/setup/records/'+project['id'],json=archived).status_code==409
+    changed_kind={k:v for k,v in project.items() if k in s.Record.model_fields};changed_kind['kind']='note'
+    assert c.put('/api/setup/records/'+project['id'],json=changed_kind).status_code==409
+    updated={k:v for k,v in task.items() if k in s.Record.model_fields};updated['project_id']=''
+    assert c.put('/api/setup/records/'+task['id'],json=updated).status_code==200
+    assert c.get('/api/setup/records',params={'module':'workspace','project_id':project['id']}).json()['records']==[]
+    assert c.delete('/api/setup/records/'+project['id']).status_code==200
+
+def test_setup_backup_preserves_and_validates_project_task_links(c,monkeypatch,tmp_path):
+    project=create(c,'workspace','project',title='Backup project link',content='Synthetic project')
+    task=create(c,'workspace','task',title='Backup linked task',content='Synthetic task',project_id=project['id'])
+    password='synthetic project relationship backup'
+    exported=c.post('/api/setup/backup/export',json={'password':password});assert exported.status_code==200
+    backup=s.decrypt(exported.json()['envelope'],password)
+    assert next(r for r in backup['records'] if r['id']==task['id'])['project_id']==project['id']
+    monkeypatch.setattr(s,'ROOT',tmp_path/'project-link-target')
+    payload={'password':password,'envelope':exported.json()['envelope'],'confirm':True}
+    restored=c.post('/api/setup/backup/restore',json=payload);assert restored.status_code==200,restored.text
+    loaded=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert loaded['project_id']==project['id']
+    repeated=c.post('/api/setup/backup/restore',json=payload);assert repeated.status_code==200 and repeated.json()['restored']==0
+    malformed=s.decrypt(exported.json()['envelope'],password)
+    next(r for r in malformed['records'] if r['id']==task['id'])['project_id']=str(__import__('uuid').uuid4())
+    bad_envelope=s.encrypt(json.dumps(malformed,separators=(',',':')).encode(),password)
+    monkeypatch.setattr(s,'ROOT',tmp_path/'project-link-invalid')
+    invalid=c.post('/api/setup/backup/restore',json={'password':password,'envelope':bad_envelope,'confirm':True})
+    assert invalid.status_code==422
+    with s.db() as db:assert db.execute('SELECT COUNT(*) FROM records').fetchone()[0]==0
+
 @pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
 def test_records_all_modules(c,module,kind):
     extra={'content':'https://example.com'} if module=='browser' else {'due':'2025-01-01T10:00:00Z'} if module=='automation' else {}
@@ -889,10 +928,17 @@ def test_preferences_persist(c):
     assert c.put('/api/setup/preferences',json={**p,'theme':'invalid'}).status_code==422
 
 def test_due_and_repeat(c):
-    r=create(c,'automation','reminder',due='2020-01-01T00:00:00Z',repeat_days=2)
+    scheduled_due=datetime.now(timezone.utc)-timedelta(days=10,hours=5)
+    r=create(c,'automation','reminder',due=scheduled_due.isoformat(),repeat_days=2)
     assert c.get('/api/setup/automation/due').json()['records'][0]['id']==r['id']
-    new=c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json();assert datetime.fromisoformat(new['due'])>datetime.now(timezone.utc)+timedelta(days=1)
+    new=c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json();next_due=datetime.fromisoformat(new['due'])
+    assert next_due>datetime.now(timezone.utc) and (next_due-scheduled_due)%timedelta(days=2)==timedelta(0)
     assert not c.get('/api/setup/automation/due').json()['records']
+    # Completion timing does not shift the recurring reminder off its cadence.
+    scheduled_due=datetime.now(timezone.utc)-timedelta(days=1,hours=2)
+    r=create(c,'automation','reminder',due=scheduled_due.isoformat(),repeat_days=2)
+    new=c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json();next_due=datetime.fromisoformat(new['due'])
+    assert next_due==scheduled_due+timedelta(days=2)
     r=create(c,'automation','reminder',due='2020-01-01T00:00:00Z')
     assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json()['status']=='done'
     assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).status_code==409

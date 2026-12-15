@@ -1,5 +1,13 @@
 # Universal Action Engine development tracker
 
+## 2026-12-15 Workspace project/task links; AI and Vision lifecycle follow-up
+
+- Workspace tasks now keep an optional canonical `project_id`. The task editor selects an active project, task cards show the linked project, project-filtered record queries are supported, and backend validation/backup restore reject dangling or invalid links. Projects with linked tasks cannot be archived or deleted. Action Desk supports `create task: <title> in project: <exact project title>` with a read-only preview, exact active-project resolution, explicit approval, idempotent execution, receipt and approved undo.
+- Actual isolated browser acceptance created a synthetic project and manually created a linked task; the task card displayed the project. Action Desk preview resolved the same exact project, created a task, surfaced the canonical execution receipt, and approved Undo removed that record. Both synthetic Workspace records were deleted after acceptance; the QA profile was disposable. This does not accept native/package UI behavior.
+- Backend regression: full `scripts/test-all.ps1` passed **447 tests**. This includes validation, lifecycle guards, project filtering and v3 encrypted-backup relationship/rollback coverage in the current focused tests. Frontend regression passed **218/218**; TypeScript and Vite passed (**633.18 KB JS / 184.42 KB gzip**, existing >500 KB chunk warning). `scripts/test-desktop.ps1` passed Rust **21/21**, Cargo check and runtime/security **3/3**. `git diff --check` passed.
+- Related follow-ups in the same worktree: Setup Air AI now starts with Gemini selected while preserving explicit provider choice and consent; Vision stop clears transient source/result/question/one-shot consent state. Unit tests passed within the frontend suite. No Gemini request, physical media device, native UI or installed package was exercised for these changes.
+- Accepted item-level evidence is recorded under VUAE-02-05 and VUAE-05-02 in `VUAE-ACCEPTANCE-REGISTER.md`. VUAE-02 and VUAE-05 remain partial; project management, broader task workflows, native/install-package testing and the remaining VUAE packages are still open.
+
 ## 2026-12-15 Action Desk Knowledge document generation
 
 - Added bounded `create document: <title> with content: <text>` interpretation to the typed Action Desk allowlist. Preview remains read-only; execution needs explicit approval, writes a canonical `knowledge/document`, returns a durable receipt, retries idempotently, and supports separately approved undo.
