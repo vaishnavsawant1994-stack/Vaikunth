@@ -1,3 +1,11 @@
+# 2026-12-15 CHAT-I native comparison UI and auto-routing acceptance
+
+- Fixed the native comparison panel overflowing the short desktop viewport by bounding it to the window, allowing internal scrolling, and restructuring its header responsively. The actual Tauri development window now visibly exposes the Run comparison and Accept selected response controls.
+- Native UI comparison used the synthetic prompt `Synthetic native CHAT-I check: reply exactly 'Local routing works.'`, with chat context excluded and cloud disabled. `qwen2.5:0.5b-instruct` returned `Local routing works.` in **8,677.1 ms**. `smollm2:135m` echoed the instruction in **3,997.9 ms**. Results remained unsaved.
+- With **2.97 GiB** available RAM and Auto-select local model enabled, a separate synthetic native chat request routed to `qwen2.5:0.5b-instruct`; UI status confirmed `Automatically selected local model`. The answer was unrelated route-check instructions, so routing passed but this sample failed response quality. Local-only mode was on and no cloud candidate was selected.
+- The isolated QA database passed `PRAGMA integrity_check` and contained **0 chat messages, 0 drafts, and 0 inference-request rows** at inspection. Frontend tests passed **208/208**; TypeScript and Vite production build passed (**627.21 KB JS / 183.38 KB gzip**, existing chunk-size warning); `git diff --check` passed.
+- This closes a native comparison-panel visibility defect and records native sequential comparison plus one eligible automatic local route. It does not qualify model/provider quality, native split-pane comparison, full native cancellation/error lifecycle, or integrated CHAT-I. CHAT-I remains Partial; CHAT-J/L/M/N/O remain Partial, CHAT-K remains accepted, CHAT-P/v0.8 remain unqualified. No cloud request or private chat context was used.
+
 # 2026-12-15 Windows CI run 510
 
 - GitHub Actions run **510** passed on commit `ae0b4dc71032d261edcf2b85468daf9af1d34023`, including the integrated floating-pane source, Python/backend tests, frontend tests and build, Rust format/tests/build, desktop runtime checks, Windows installer, SHA-256 checksums and artifact upload. This validates the committed source and docs only; it does not qualify CHAT-P or v0.8.

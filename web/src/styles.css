@@ -91,3 +91,11 @@
 .chat-workspace-layout.workspace-floating-only[hidden]{display:none!important}
 .chat-workspace-layout.workspace-floating-only:not([hidden]){display:contents!important}
 .workspace-floating-only>.main,.workspace-floating-only>.workspace-module-panel,.workspace-floating-only>.workspace-split-item>.split-divider,.workspace-floating-only>.workspace-split-item>.split-chat-pane:not(.floating){display:none!important}
+
+/* Keep model comparison usable when the desktop window has a short viewport. */
+.model-compare{position:fixed;z-index:1000;left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;margin:0;overscroll-behavior:contain;box-shadow:0 22px 80px #000b}
+.model-compare-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 12px}
+.model-compare-head strong{grid-column:1;grid-row:1;white-space:normal}
+.model-compare-head span,.model-compare-head small{grid-column:1;min-width:0}
+.model-compare-head button{grid-column:2;grid-row:1;justify-self:end}
+@media(max-width:600px){.model-compare{width:calc(100vw - 20px);max-height:calc(100dvh - 20px);padding:10px}.model-compare-options{gap:6px}}
