@@ -17,6 +17,14 @@
 - Current source front-end regressions: **215/215**; TypeScript/Vite passed (**622.52 KB JS / 181.59 KB gzip**, existing chunk warning). Backend/Rust suites are unchanged from the **433 / 20 / 3** complete local run on commit `813446c`; browser testing used the same API source. This palette/Voice follow-up is beyond commit `813446c` and needs its own exact-source Windows CI run after push.
 - VUAE-12 has first-party integration foundations and remains pending acceptance for Master Chat, split/floating/detached/mini windows, workspace modules and actual microphone-driven action workflows. No phase completion claim is made.
 
+## 2026-12-15 opt-in native tray reminder runtime
+
+- Added a per-user, opt-in desktop preference (default off) to keep Vaikunth and its local reminder poller active when the main window is closed. The main window is hidden instead of exiting; reopening through the tray action restores it. The existing Exit Vaikunth tray command remains the explicit process exit. This is not Windows-login autostart and cannot deliver while the computer is off.
+- Preference storage uses the isolated `VAIKUNTH_WINDOW_STATE_DIR` override when supplied and the app config directory otherwise. An isolated Rust test verifies default-off behavior, rejects relative overrides and checks true/false persistence.
+- Native WebView development acceptance: enabled the preference, sent a normal native close request, verified the owned Vaikunth process remained responsive with no visible main window, reopened the window, restarted the application and verified the preference remained enabled. The isolated preference was reset to off. This validates tray-resident window lifecycle, not a due-reminder Windows toast or an installed-package run.
+- Exact-source local suites: **433 backend**, **215 frontend**, TypeScript/Vite build passed (**623.55 KB JS / 181.90 KB gzip**, existing chunk warning), Rust **21/21**, runtime/security **3/3**. Native development build launched successfully. Current source change is uncommitted and needs its own Windows CI run after push.
+- VUAE-10 remains partial: tray-resident runtime is now implemented and exercised, but due-reminder toast delivery in the installed package, missed-event/restart delivery, closed-app exit semantics and packaged acceptance remain open. No background scheduling or VUAE completion claim is made.
+
 Updated 2026-12-15. This tracker covers the approved VUAE scope; a package is not accepted solely because its API or interface exists.
 
 | Package | Scope | Status | Current evidence / remaining gate |

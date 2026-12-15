@@ -23,6 +23,7 @@ struct Runtime(Mutex<RuntimeProcess>);
 struct MiniWindowCloseAuthorization(AtomicBool);
 struct DetachedChatSessionLock(Mutex<()>);
 struct DesktopShutdownRequested(AtomicBool);
+struct KeepRemindersInTray(AtomicBool);
 struct RuntimeProcess {
     child: Option<Child>,
     base_url: String,
@@ -153,19 +154,65 @@ struct RuntimeConfig {
     api_base_url: String,
     token: String,
     detached_chat_id: Option<String>,
+    keep_reminders_in_tray: bool,
 }
 
 #[tauri::command]
 fn desktop_runtime_config(
     window: WebviewWindow,
     runtime: State<'_, Runtime>,
+    keep_reminders: State<'_, KeepRemindersInTray>,
 ) -> Result<RuntimeConfig, String> {
     let runtime = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
     Ok(RuntimeConfig {
         api_base_url: runtime.base_url.clone(),
         token: runtime.token.clone(),
         detached_chat_id: detached_chat_id_from_label(window.label()),
+        keep_reminders_in_tray: keep_reminders.0.load(Ordering::Acquire),
     })
+}
+
+fn keep_reminders_in_tray_file(
+    app_config_dir: Option<std::path::PathBuf>,
+    override_dir: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    override_dir
+        .filter(|path| path.is_absolute())
+        .or(app_config_dir)
+        .map(|directory| directory.join("keep-reminders-in-tray.json"))
+}
+
+fn read_keep_reminders_in_tray(path: Option<&std::path::Path>) -> bool {
+    path.and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|value| serde_json::from_str::<bool>(&value).ok())
+        .unwrap_or(false)
+}
+
+fn write_keep_reminders_in_tray(path: &std::path::Path, enabled: bool) -> Result<(), String> {
+    let parent = path.parent().ok_or("Desktop preference path is invalid")?;
+    std::fs::create_dir_all(parent).map_err(|_| "Desktop preference directory is unavailable")?;
+    let value =
+        serde_json::to_vec(&enabled).map_err(|_| "Desktop preference could not be encoded")?;
+    std::fs::write(path, value).map_err(|_| "Desktop preference could not be saved".to_string())
+}
+
+fn desktop_background_preference_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let config_dir = app.path().app_config_dir().ok();
+    let override_dir = std::env::var_os("VAIKUNTH_WINDOW_STATE_DIR").map(std::path::PathBuf::from);
+    keep_reminders_in_tray_file(config_dir, override_dir)
+}
+
+#[tauri::command]
+fn desktop_set_keep_reminders_in_tray(
+    app: tauri::AppHandle,
+    state: State<'_, KeepRemindersInTray>,
+    enabled: bool,
+) -> Result<(), String> {
+    let path = desktop_background_preference_file(&app)
+        .ok_or("Desktop preference directory is unavailable")?;
+    write_keep_reminders_in_tray(&path, enabled)?;
+    state.0.store(enabled, Ordering::Release);
+    Ok(())
 }
 
 fn detached_chat_id_from_label(label: &str) -> Option<String> {
@@ -1025,6 +1072,7 @@ pub fn run() {
         .manage(MiniWindowCloseAuthorization(AtomicBool::new(false)))
         .manage(DetachedChatSessionLock(Mutex::new(())))
         .manage(DesktopShutdownRequested(AtomicBool::new(false)))
+        .manage(KeepRemindersInTray(AtomicBool::new(false)))
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -1056,9 +1104,16 @@ pub fn run() {
             desktop_open_main_window,
             desktop_close_mini_window,
             desktop_set_mini_always_on_top,
-            desktop_mini_always_on_top
+            desktop_mini_always_on_top,
+            desktop_set_keep_reminders_in_tray
         ])
         .setup(move |app| {
+            let background_enabled = read_keep_reminders_in_tray(
+                desktop_background_preference_file(app.handle()).as_deref(),
+            );
+            if let Some(state) = app.try_state::<KeepRemindersInTray>() {
+                state.0.store(background_enabled, Ordering::Release);
+            }
             let runtime = start_backend(app.handle()).map_err(std::io::Error::other)?;
             if let Ok(mut state) = app.state::<Runtime>().0.lock() {
                 *state = runtime;
@@ -1177,11 +1232,22 @@ pub fn run() {
         }
         RunEvent::WindowEvent {
             label,
-            event: WindowEvent::CloseRequested { .. },
+            event: WindowEvent::CloseRequested { api, .. },
             ..
         } => {
             if label == "main" {
-                if let Some(state) = app.try_state::<DesktopShutdownRequested>() {
+                let shutting_down = app
+                    .try_state::<DesktopShutdownRequested>()
+                    .is_some_and(|state| state.0.load(Ordering::Acquire));
+                let keep_running = app
+                    .try_state::<KeepRemindersInTray>()
+                    .is_some_and(|state| state.0.load(Ordering::Acquire));
+                if keep_running && !shutting_down {
+                    api.prevent_close();
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                } else if let Some(state) = app.try_state::<DesktopShutdownRequested>() {
                     state.0.store(true, Ordering::Release);
                 }
             } else if let Some(id) = detached_chat_id_from_label(&label) {
@@ -1200,6 +1266,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_preference_defaults_off_and_uses_only_absolute_override_paths() {
+        let root =
+            std::env::temp_dir().join(format!("vaikunth-tray-pref-{}", uuid::Uuid::new_v4()));
+        let relative = std::path::PathBuf::from("relative-qa-dir");
+        assert_eq!(keep_reminders_in_tray_file(None, Some(relative)), None);
+        let file = keep_reminders_in_tray_file(None, Some(root.clone())).unwrap();
+        assert!(!read_keep_reminders_in_tray(Some(&file)));
+        write_keep_reminders_in_tray(&file, true).unwrap();
+        assert!(read_keep_reminders_in_tray(Some(&file)));
+        write_keep_reminders_in_tray(&file, false).unwrap();
+        assert!(!read_keep_reminders_in_tray(Some(&file)));
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn detached_windows_allow_only_existing_eligible_unscoped_saved_chats() {

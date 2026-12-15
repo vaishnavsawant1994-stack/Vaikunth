@@ -69,7 +69,7 @@ import type {VirtualWorkspaceRegistry} from './virtual-workspaces';
 import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from './workspace-snapshots';
 import type {WorkspaceSnapshot,WorkspaceSnapshotTabRef} from './workspace-snapshots';
 
-type DesktopRuntimeConfig = {apiBaseUrl:string;token:string;detachedChatId:string|null};
+type DesktopRuntimeConfig = {apiBaseUrl:string;token:string;detachedChatId:string|null;keepRemindersInTray:boolean};
 
 function MeasuredVirtualRow({id,onMeasure,children}:{id:string;onMeasure:(id:string,height:number)=>void;children:ReactNode}){
   const ref=useRef<HTMLDivElement>(null);
@@ -83,6 +83,7 @@ function virtualListOrigin(box:HTMLElement,list:HTMLElement){
 
 let desktopShell=false;
 let detachedChatId:string|null=null;
+let desktopKeepRemindersInTray=false;
 let desktopRestoreNotice:string|null=null;
 function reportDesktopRestoreNotice(message:string){desktopRestoreNotice=message;window.dispatchEvent(new CustomEvent('vaikunth-detached-chat-restore-notice'));}
 async function installDesktopBridge(){
@@ -91,6 +92,7 @@ async function installDesktopBridge(){
   desktopShell=true;
   const config=await invoke<DesktopRuntimeConfig>('desktop_runtime_config');
   detachedChatId=config.detachedChatId;
+  desktopKeepRemindersInTray=config.keepRemindersInTray;
   window.__vaikunthOpenDesktopWebSocket=(path)=>createDesktopWebSocket(config.apiBaseUrl,config.token,path);
   const original=window.fetch.bind(window);
   window.fetch=((input:RequestInfo|URL,init?:RequestInit)=>{
@@ -121,6 +123,12 @@ async function sendDesktopTestNotification(){
   if(!granted)granted=(await requestPermission())==='granted';
   if(!granted)throw Error('Windows notification permission was not granted.');
   await sendNotification({title:'Vaikunth Desktop',body:'Desktop notification test. No conversation content is included.'});
+}
+async function saveKeepRemindersInTray(enabled:boolean){
+  if(!desktopShell)throw Error('This capability is available in Vaikunth Desktop.');
+  const {invoke}=await import('@tauri-apps/api/core');
+  await invoke('desktop_set_keep_reminders_in_tray',{enabled});
+  desktopKeepRemindersInTray=enabled;
 }
 async function deliverReminderNotification(){
   if(desktopShell){
@@ -356,6 +364,7 @@ function App() {
   const [sourcePickerOpen,setSourcePickerOpen]=useState(false);
   const sourceDialog=useDialogFocusTrap(sourcePickerOpen,()=>setSourcePickerOpen(false));
   const [savedNotice,setSavedNotice]=useState('');
+  const [keepRemindersInTray,setKeepRemindersInTray]=useState(desktopKeepRemindersInTray);
   const [contextCount,setContextCount]=useState(0);
   const [dueCount,setDueCount]=useState(0);
   const [setupSearch,setSetupSearch]=useState('');
@@ -1122,7 +1131,7 @@ function App() {
           <div className="settings-row"><span>Status</span><strong className="settings-status" role="status"><span className={'indicator '+(health?.ready?'online':'')}/>{checking?'Checking…':health?.ready?'Connected':health?'Offline':'Unknown'}</strong></div>
           {health&&!health.ready&&<p className="settings-detail">{health.detail}</p>}
           <button type="button" className="settings-refresh" disabled={checking} onClick={()=>void check()}>{checking?'Checking…':'Check connection'}</button>
-          {desktopShell&&<><h3>Desktop</h3><div className="settings-row"><span>Native runtime</span><strong>Connected</strong></div><div className="settings-row"><span>Window shortcut</span><strong>Ctrl+Alt+Shift+V</strong></div><button type="button" className="settings-refresh" onClick={()=>void sendDesktopTestNotification().then(()=>setSavedNotice('Windows notification sent.')).catch(e=>setSavedNotice(e instanceof Error?e.message:'Notification failed.'))}>Test Windows notification</button></>}
+          {desktopShell&&<><h3>Desktop</h3><div className="settings-row"><span>Native runtime</span><strong>Connected</strong></div><div className="settings-row"><span>Window shortcut</span><strong>Ctrl+Alt+Shift+V</strong></div><label className="platform-context"><input type="checkbox" checked={keepRemindersInTray} onChange={event=>{const enabled=event.currentTarget.checked;void saveKeepRemindersInTray(enabled).then(()=>{setKeepRemindersInTray(enabled);setSavedNotice(enabled?'Vaikunth will stay in the tray when its main window closes.':'Tray background reminders are off.');}).catch(error=>setSavedNotice(error instanceof Error?error.message:'Could not save the desktop preference.'));}}/><span>Keep reminders active in the tray after closing the main window</span></label><p className="settings-detail">This keeps Vaikunth running in the tray only while the app is open. Choose Exit Vaikunth from the tray to stop it. It does not start when Windows signs in and cannot deliver reminders while the PC is off.</p><button type="button" className="settings-refresh" onClick={()=>void sendDesktopTestNotification().then(()=>setSavedNotice('Windows notification sent.')).catch(e=>setSavedNotice(e instanceof Error?e.message:'Notification failed.'))}>Test Windows notification</button></>}
           <h3>About</h3><div className="settings-row"><span>Application</span><strong>Vaikunth</strong></div><div className="settings-row"><span>Version</span><strong>0.7.0</strong></div>
           </>:settingsPage==='setup'?<>
           <button ref={setupBack} type="button" className="setup-back" onClick={backToSettings}>← Back to Settings</button>
