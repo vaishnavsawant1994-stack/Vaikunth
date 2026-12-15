@@ -64,6 +64,21 @@ def test_action_desk_creates_canonical_workspace_project(monkeypatch,tmp_path):
     assert undo.status_code==200,undo.text
     assert c.get('/api/setup/records?module=workspace&query=Release%20readiness').json()['records']==[]
 
+def test_action_desk_creates_canonical_knowledge_document_with_explicit_approval_and_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    preview=c.post('/api/actions/preview',json={'instruction':'create document: Design review brief with content: Decisions\n- Keep the local-first architecture\nNext: validate on Windows'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='document.create' and plan['title']=='Design review brief'
+    assert plan['content']=='Decisions\n- Keep the local-first architecture\nNext: validate on Windows'
+    before=c.get('/api/setup/records',params={'module':'knowledge','kind':'document'}).json()['records'];assert not before
+    denied=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':False});assert denied.status_code==403
+    key=str(uuid.uuid4());result=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True});assert result.status_code==201,result.text
+    document=result.json()['record'];assert (document['module'],document['kind'],document['title'],document['content'])==('knowledge','document','Design review brief',plan['content'])
+    retry=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True});assert retry.status_code==201 and retry.json()['replayed'] and retry.json()['record']['id']==document['id']
+    assert c.get('/api/setup/records',params={'module':'knowledge','kind':'document'}).json()['records'][0]['id']==document['id']
+    undo=c.post('/api/actions/receipts/'+result.json()['receipt_id']+'/undo',json={'approved':True});assert undo.status_code==200
+    assert c.get('/api/setup/records',params={'module':'knowledge','kind':'document'}).json()['records']==[]
+
 def test_action_desk_creates_bounded_countdown_timer(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     preview=c.post('/api/actions/preview',json={'instruction':'set timer for 15 minutes to Stretch break'});assert preview.status_code==200,preview.text
