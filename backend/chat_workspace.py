@@ -729,10 +729,12 @@ def apply_task_suggestion(suggestion_id:str,task_index:int,p:ApplyTaskSuggestion
     with store(True) as c:
         row=c.execute('SELECT * FROM chat_ai_suggestions WHERE id=?',(suggestion_id,)).fetchone()
         if not row:raise HTTPException(404,'AI suggestion not found.')
+        item=conversation(c,row['chat_id'],include_messages=False)
+        if item['meta']['folder'] and folder_is_key_protected(c,item['meta']['folder']):
+            raise HTTPException(409,'AI suggestions from protected chats cannot create ordinary Task records yet; protected cross-module record storage is not available.')
         previous=c.execute('SELECT record_id FROM chat_ai_task_actions WHERE suggestion_id=? AND task_index=?',(suggestion_id,task_index)).fetchone()
         if previous:
             return {'created':False,'task':sp.get_record(c,previous['record_id'])}
-        item=conversation(c,row['chat_id'],include_messages=False)
         if row['status']!='pending':raise HTTPException(409,'Review this suggestion before creating a task.')
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before applying suggestions.')
         if item['revision']!=p.revision or row['revision']!=p.revision:raise HTTPException(409,'Conversation changed after this analysis. Generate a fresh suggestion before applying it.')
@@ -760,10 +762,12 @@ def apply_memory_or_knowledge_suggestion(suggestion_id:str,action_kind:Literal['
     with store(True) as c:
         row=c.execute('SELECT * FROM chat_ai_suggestions WHERE id=?',(suggestion_id,)).fetchone()
         if not row:raise HTTPException(404,'AI suggestion not found.')
+        item=conversation(c,row['chat_id'],include_messages=False)
+        if item['meta']['folder'] and folder_is_key_protected(c,item['meta']['folder']):
+            raise HTTPException(409,'AI suggestions from protected chats cannot create ordinary Memory or Knowledge records yet; protected cross-module record storage is not available.')
         previous=c.execute('SELECT record_id FROM chat_ai_record_actions WHERE suggestion_id=? AND action_kind=? AND item_index=?',(suggestion_id,action_kind,item_index)).fetchone()
         if previous:
             return {'created':False,'record':sp.get_record(c,previous['record_id'])}
-        item=conversation(c,row['chat_id'],include_messages=False)
         if row['status']!='pending':raise HTTPException(409,'Review this suggestion before creating a record.')
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before applying suggestions.')
         if item['revision']!=p.revision or row['revision']!=p.revision:raise HTTPException(409,'Conversation changed after this analysis. Generate a fresh suggestion before applying it.')

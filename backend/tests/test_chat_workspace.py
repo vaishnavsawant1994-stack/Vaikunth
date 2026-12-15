@@ -1593,6 +1593,37 @@ def test_ai_task_suggestion_requires_current_reviewable_revision(api):
     assert api.post('/api/chat-workspace/analysis/'+fresh['id']+'/tasks/0',json={'revision':renamed.json()['revision']}).status_code==409
     assert api.post('/api/chat-workspace/analysis/'+fresh['id']+'/tasks/12',json={'revision':renamed.json()['revision']}).status_code==422
 
+def test_protected_ai_suggestions_cannot_write_plaintext_cross_module_records(api):
+    created=api.post(P+'/folders',json={'name':'Synthetic protected suggestion scope'})
+    assert created.status_code==201,created.text
+    folder_id=created.json()['id']
+    configured=api.put(P+f'/folders/{folder_id}/key-protection',json={'method':'passphrase','passphrase':'synthetic suggestion protection phrase'})
+    assert configured.status_code==200,configured.text
+    chat=create(api,'Synthetic protected suggestion chat',{'folder':folder_id})
+    analysis=chat_workspace.ChatAnalysis.model_validate({
+        'title':'Reviewed synthetic analysis','summary':'Protected summary stays in its chat.',
+        'task_suggestions':['SYNTHETIC_PROTECTED_TASK_CANARY'],
+        'memory_suggestions':['SYNTHETIC_PROTECTED_MEMORY_CANARY'],
+        'knowledge_suggestions':['SYNTHETIC_PROTECTED_KNOWLEDGE_CANARY'],
+    })
+    suggestion=chat_workspace.save_ai_suggestion(chat['id'],chat['revision'],'local:test',0,1,analysis)
+    with sp.db() as c:
+        before=c.execute('SELECT COUNT(*) FROM records').fetchone()[0]
+    root='/api/chat-workspace/analysis/'+suggestion['id']
+    task=api.post(root+'/tasks/0',json={'revision':chat['revision']})
+    memory=api.post(root+'/records/memory/0',json={'revision':chat['revision']})
+    knowledge=api.post(root+'/records/knowledge/0',json={'revision':chat['revision']})
+    assert task.status_code==409 and 'protected cross-module record storage' in task.json()['detail']
+    assert memory.status_code==409 and 'protected cross-module record storage' in memory.json()['detail']
+    assert knowledge.status_code==409 and 'protected cross-module record storage' in knowledge.json()['detail']
+    with sp.db() as c:
+        assert c.execute('SELECT COUNT(*) FROM records').fetchone()[0]==before
+        assert c.execute('SELECT COUNT(*) FROM chat_ai_task_actions WHERE suggestion_id=?',(suggestion['id'],)).fetchone()[0]==0
+        assert c.execute('SELECT COUNT(*) FROM chat_ai_record_actions WHERE suggestion_id=?',(suggestion['id'],)).fetchone()[0]==0
+        payload=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()['payload']
+        assert payload.startswith('private1.')
+        assert all(canary not in payload for canary in ('SYNTHETIC_PROTECTED_TASK_CANARY','SYNTHETIC_PROTECTED_MEMORY_CANARY','SYNTHETIC_PROTECTED_KNOWLEDGE_CANARY'))
+
 def test_search_includes_only_metadata_for_files_linked_to_conversation(api):
     linked=create(api,'Linked file search')
     unrelated=create(api,'Unrelated file search')
