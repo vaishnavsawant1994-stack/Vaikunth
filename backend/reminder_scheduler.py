@@ -46,7 +46,7 @@ def _due_events(c):
             continue
         due_text = due.astimezone(timezone.utc).isoformat()
         event_id = hashlib.sha256(f"{row['id']}\0{due_text}".encode()).hexdigest()
-        result.append((due, row['id'], event_id, due_text, record.title))
+        result.append((due, row['id'], event_id, due_text, record.title, record.kind))
     return sorted(result)
 
 
@@ -59,7 +59,7 @@ def claim(request: ClaimRequest, http_request: Request):
     claims = []
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        for due, reminder_id, event_id, due_text, title in _due_events(c):
+        for due, reminder_id, event_id, due_text, title, kind in _due_events(c):
             c.execute('INSERT OR IGNORE INTO reminder_delivery_claims(event_id,reminder_id,due,created) VALUES (?,?,?,?)', (event_id, reminder_id, due_text, now.isoformat()))
             row = c.execute('SELECT claimed_by,lease_until,delivered_at FROM reminder_delivery_claims WHERE event_id=?', (event_id,)).fetchone()
             if row['delivered_at']:
@@ -67,7 +67,7 @@ def claim(request: ClaimRequest, http_request: Request):
             if row['lease_until'] and row['lease_until'] > now.isoformat() and row['claimed_by'] != request.owner_id:
                 continue
             c.execute('UPDATE reminder_delivery_claims SET claimed_by=?,lease_until=? WHERE event_id=?', (request.owner_id, lease_until, event_id))
-            claims.append({'event_id': event_id, 'reminder_id': reminder_id, 'title': title, 'due': due_text})
+            claims.append({'event_id': event_id, 'reminder_id': reminder_id, 'title': title, 'kind': kind, 'due': due_text})
             if len(claims) >= request.limit:
                 break
     return {'claims': claims, 'lease_seconds': 90}

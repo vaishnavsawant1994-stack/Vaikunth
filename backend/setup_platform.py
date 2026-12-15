@@ -214,7 +214,7 @@ KINDS = {
     'browser': ('bookmark',),
     'connections': ('reference',),
     'agents': ('profile',),
-    'automation': ('reminder','timer'),
+    'automation': ('reminder','timer','alarm'),
     'workspace': ('project','list','task','milestone','goal','note'),
     'communication': ('draft','contact','meeting','calendar_event'),
     'creation': ('document','brief','code'),
@@ -1192,7 +1192,7 @@ def _backup_datetime(value):
 
 def validate_backup_action_receipts(items,record_map=None):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
-    allowed={'task.create','task.complete','task.reschedule','list.create','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
+    allowed={'task.create','task.complete','task.reschedule','list.create','note.create','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
         ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))

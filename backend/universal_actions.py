@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','task.complete','task.reschedule','list.create','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
+    action:Literal['task.create','task.complete','task.reschedule','list.create','note.create','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -51,6 +51,7 @@ REGISTRY={
     'document.create':{'module':'knowledge','kind':'document','due_required':False},
     'preference.remember':{'module':'memory','kind':'preference','due_required':False},
     'reminder.create':{'module':'automation','kind':'reminder','due_required':True},
+    'alarm.create':{'module':'automation','kind':'alarm','due_required':True},
     'project.create':{'module':'workspace','kind':'project','due_required':False},
     'milestone.create':{'module':'workspace','kind':'milestone','due_required':False},
     'timer.create':{'module':'automation','kind':'timer','due_required':True},
@@ -118,6 +119,15 @@ def interpret_instruction(instruction:str)->ActionPreview:
         delta=timedelta(minutes=amount) if unit.startswith('minute') else timedelta(hours=amount)
         title=label[:160] if label else f'Timer {amount} {unit}'
         return ActionPreview(action='timer.create',title=title,content=f'Countdown timer for {amount} {unit}'+(f': {label}' if label else ''),due=(datetime.now(timezone.utc)+delta).isoformat())
+    match=re.fullmatch(r'(?:set|create)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))(?:\s+(?:called|for)\s+(.{3,160}))?',text,re.I)
+    if match:
+        try:local_due=datetime.fromisoformat(match.group(1).replace('Z','+00:00'))
+        except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+        if local_due.tzinfo is None or local_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
+        due=local_due.astimezone(timezone.utc).isoformat()
+        if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Alarm time must be in the future.')
+        title=(match.group(2) or 'Alarm').strip()
+        return ActionPreview(action='alarm.create',title=title,content='Local alarm',due=due)
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?subtask\s*[:\-]\s*(.{3,160}?)\s+(?:under|to)\s+task\s*[:\-]\s*(.{1,160})',text,re.I)
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),parent_title='task:'+match.group(2).strip())
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160}?)\s+in\s+(?:to-?do\s+)?list\s*[:\-]\s*(.{1,160})',text,re.I)
@@ -163,7 +173,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
         if datetime.fromisoformat(due)<datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create list: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
+    raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create list: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., set alarm for 2026-12-20T09:00+05:30 called Wake up, remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
 
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
@@ -214,7 +224,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
     if request.action!='reminder.create' and request.repeat_days:raise HTTPException(422,'Only reminders accept a repeat interval.')
-    if request.action not in ('task.create','task.reschedule','milestone.create','reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
+    if request.action not in ('task.create','task.reschedule','milestone.create','reminder.create','alarm.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     if request.action not in ('task.create','milestone.create') and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks and milestones accept a project association.')
     if request.action=='milestone.create' and (not request.project_id or not request.project_title):raise HTTPException(422,'Preview and select an active project before creating a milestone.')

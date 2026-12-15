@@ -324,6 +324,27 @@ def test_action_desk_creates_bounded_countdown_timer(monkeypatch,tmp_path):
     for instruction in ('set timer for 0 minutes','set timer for 1441 minutes','set timer for 25 hours'):
         assert c.post('/api/actions/preview',json={'instruction':instruction}).status_code==422
 
+def test_action_desk_creates_approved_canonical_alarm(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    local_due=(datetime.now(timezone.utc)+timedelta(days=2)).astimezone(timezone(timedelta(hours=5,minutes=30)))
+    instruction=f'set alarm for {local_due.isoformat()} called Wake up'
+    preview=c.post('/api/actions/preview',json={'instruction':instruction})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='alarm.create' and plan['title']=='Wake up'
+    assert datetime.fromisoformat(plan['due'])==local_due.astimezone(timezone.utc)
+    assert c.get('/api/setup/records',params={'module':'automation','kind':'alarm'}).json()['records']==[]
+    key=str(uuid.uuid4())
+    assert c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':False}).status_code==403
+    created=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True})
+    assert created.status_code==201,created.text
+    alarm=created.json()['record'];assert (alarm['module'],alarm['kind'],alarm['title'],alarm['due'])==('automation','alarm','Wake up',plan['due'])
+    replay=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True})
+    assert replay.status_code==201 and replay.json()['replayed'] and replay.json()['record']['id']==alarm['id']
+    assert c.post('/api/actions/execute',json={**plan,'repeat_days':1,'idempotency_key':str(uuid.uuid4()),'approved':True}).status_code==422
+    assert c.post('/api/actions/receipts/'+created.json()['receipt_id']+'/undo',json={'approved':True}).status_code==200
+    assert c.get('/api/setup/records',params={'module':'automation','kind':'alarm'}).json()['records']==[]
+    assert c.post('/api/actions/preview',json={'instruction':'set alarm for 2020-01-01T09:00Z called Wake up'}).status_code==422
+
 def test_action_desk_schedules_canonical_calendar_event_with_approval_and_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     due=(datetime.now(timezone.utc)+timedelta(days=2)).replace(microsecond=0).isoformat()
