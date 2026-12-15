@@ -1,5 +1,12 @@
 # Universal Action Engine development tracker
 
+## 2026-12-15 Action Desk Knowledge document generation
+
+- Added bounded `create document: <title> with content: <text>` interpretation to the typed Action Desk allowlist. Preview remains read-only; execution needs explicit approval, writes a canonical `knowledge/document`, returns a durable receipt, retries idempotently, and supports separately approved undo.
+- Mounted Setup Platform and Calendar surfaces now listen for canonical record-change notifications from Action Desk. Actual isolated browser acceptance created a synthetic document while Knowledge was mounted, saw it appear without navigation, exported it as plain UTF-8 text with exact content, then approved Undo and saw the card disappear immediately. The QA record was removed; the export contained only synthetic text.
+- Focused Action Desk backend tests: **9 passed**. Full local regressions: **442 backend**, **215 frontend**, TypeScript/Vite passed (**632.02 KB JS / 184.13 KB gzip**, existing >500 KB chunk warning), Rust **21/21**, desktop runtime/security **3/3**. `git diff --check` passed. This slice did not exercise the Tauri native window or installed package.
+- Source pushed as `b9ffa67a32bdaeb5b0e4f321cbc535b405a3adb2`; Windows CI Run **543** is in progress. VUAE-06 remains partial: attachment lifecycle, generated binary files, protected/archive/recovery flows and installed-package acceptance remain open.
+
 ## 2026-12-15 persistent reminder delivery slice
 
 - Added a SQLite-backed delivery identity and lease queue for overdue local reminders. An open browser or desktop window claims an event before sending a generic notification; only one window can hold its lease, successful delivery is acknowledged idempotently, and unavailable permission releases the event for retry. Due records remain canonical Setup Platform records; the scheduler stores no duplicate reminder text.
