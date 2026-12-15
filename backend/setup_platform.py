@@ -468,6 +468,7 @@ def db():
         c.execute('CREATE INDEX IF NOT EXISTS module_index ON records(module,updated)')
         c.execute('CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, action TEXT NOT NULL, module TEXT NOT NULL, record_id TEXT NOT NULL, at TEXT NOT NULL)')
+        c.execute('CREATE TABLE IF NOT EXISTS action_receipts(id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, action TEXT NOT NULL, payload_hash TEXT NOT NULL, result_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'completed\',\'undone\')), created TEXT NOT NULL, updated TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, filename TEXT NOT NULL, media_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1)))')
         if 'encrypted' not in {r[1] for r in c.execute('PRAGMA table_info(attachments)')}:
             c.execute('ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1))')
