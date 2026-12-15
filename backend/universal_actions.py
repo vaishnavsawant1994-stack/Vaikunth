@@ -22,6 +22,7 @@ class ActionPreview(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
+    repeat_days:int=Field(default=0,ge=0,le=365)
     parent_id:str=Field('',max_length=36)
     parent_title:str=Field('',max_length=170)
     project_id:str=Field('',max_length=36)
@@ -116,6 +117,16 @@ def interpret_instruction(instruction:str)->ActionPreview:
         due=(datetime.now(timezone.utc)+timedelta(minutes=amount) if unit.startswith('minute') else datetime.now(timezone.utc)+timedelta(hours=amount)).isoformat()
         title=match.group(1).strip()
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
+    match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500})\s+every\s+(\d{1,3})\s+days?\s+starting\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
+    if match:
+        amount=int(match.group(2));title=match.group(1).strip()
+        if amount<1 or amount>365:raise HTTPException(422,'A recurring reminder interval must be between 1 and 365 days.')
+        try:local_due=datetime.fromisoformat(match.group(3).replace('Z','+00:00'))
+        except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+        if local_due.tzinfo is None or local_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
+        due=local_due.astimezone(timezone.utc).isoformat()
+        if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
+        return ActionPreview(action='reminder.create',title=title,content=title,due=due,repeat_days=amount)
     match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500})\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
     if match:
         title=match.group(1).strip()
@@ -123,7 +134,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
         if datetime.fromisoformat(due)<datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    raise HTTPException(422,'Unsupported instruction. Use create task: ..., create project: ..., create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, or set timer for 5 minutes to ... .')
+    raise HTTPException(422,'Unsupported instruction. Use create task: ..., create project: ..., create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
 
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
@@ -173,6 +184,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     spec=REGISTRY.get(request.action)
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
+    if request.action!='reminder.create' and request.repeat_days:raise HTTPException(422,'Only reminders accept a repeat interval.')
     if request.action not in ('task.create','reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     if request.action!='task.create' and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks accept a project association.')
@@ -182,7 +194,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
         record=None
     else:
         if request.target_id or request.target_title or request.expected_updated:raise HTTPException(422,'Only task completion accepts a task target.')
-        record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,parent_id=request.parent_id,project_id=request.project_id))
+        record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,repeat_days=request.repeat_days,parent_id=request.parent_id,project_id=request.project_id))
     payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated},sort_keys=True,separators=(',',':')).encode()).hexdigest()
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')

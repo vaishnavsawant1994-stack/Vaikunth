@@ -1,5 +1,12 @@
 # Universal Action Engine development tracker
 
+## 2026-12-15 recurring reminders through Action Desk
+
+- Action Desk accepts `remind me to <text> every N days starting at <timezone-aware ISO datetime>`, validates an interval from 1 through 365 days and a future date, normalizes the due time to UTC, and writes `repeat_days` onto the existing canonical Automation reminder. The preview UI displays the interval before approval; the saved reminder card also displays its repeat interval in source.
+- `test_action_desk_creates_recurring_reminder_on_canonical_record` verifies timezone normalization, canonical persistence, and interval bounds. Full current-source regressions: **454 backend passed**, **219 frontend passed**, TypeScript/Vite passed (**634.24 KB JS / 184.79 KB gzip**, existing >500 KB chunk warning), Rust **21/21**, and desktop runtime/security **3/3**. `git diff --check` passed.
+- The preview was observed in an earlier isolated browser run. The final saved-card rendering could not be checked in this session because the browser access host was unavailable and the Playwright wrapper could not run without Bash/WSL. No native or installed-package reminder UI/delivery was tested. Register acceptance is limited to the command preview and canonical persistence; package/UI delivery requirements remain open.
+- Item-level evidence: VUAE-01-11 and VUAE-03-08 accepted. VUAE-03 and VUAE-10 remain partial; recurring delivery interaction, installed Windows toast, closed-app scheduling, and restart/missed-event acceptance remain open. Exact-source CI for parent commit `54728f9` is still running; this change has not yet been committed or pushed.
+
 ## 2026-12-15 Action Desk task dates and cross-phase reliability fixes
 
 - Action Desk now parses `create task: <title> due at <timezone-aware ISO datetime>`, validates the future date, normalizes it to UTC, shows it for approval, and saves it on the existing canonical Workspace task. Naive, malformed and past dates are rejected. Manual Tasks UI reads the same saved due value.

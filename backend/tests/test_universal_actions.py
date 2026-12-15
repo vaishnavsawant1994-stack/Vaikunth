@@ -112,6 +112,20 @@ def test_action_desk_creates_task_with_timezone_normalized_due_time(monkeypatch,
     past=(datetime.now(timezone.utc)-timedelta(days=1)).isoformat()
     assert c.post('/api/actions/preview',json={'instruction':f'create task: Past target due at {past}'}).status_code==422
 
+def test_action_desk_creates_recurring_reminder_on_canonical_record(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    local_due=(datetime.now(timezone.utc)+timedelta(days=2)).astimezone(timezone(timedelta(hours=5,minutes=30)))
+    instruction=f'remind me to review project progress every 7 days starting at {local_due.isoformat()}'
+    preview=c.post('/api/actions/preview',json={'instruction':instruction})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='reminder.create' and plan['repeat_days']==7
+    assert datetime.fromisoformat(plan['due'])==local_due.astimezone(timezone.utc)
+    result=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert result.status_code==201,result.text
+    reminder=result.json()['record'];assert reminder['repeat_days']==7 and reminder['due']==plan['due']
+    assert c.post('/api/actions/preview',json={'instruction':'remind me to review project progress every 0 days starting at '+local_due.isoformat()}).status_code==422
+    assert c.post('/api/actions/preview',json={'instruction':'remind me to review project progress every 366 days starting at '+local_due.isoformat()}).status_code==422
+
 def test_action_desk_completion_requires_unique_unchanged_task_and_undo_checks_revision(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Unique review task','content':'Original'}).json()
