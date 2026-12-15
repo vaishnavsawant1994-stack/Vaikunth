@@ -20,6 +20,39 @@ def test_preview_interprets_supported_commands_without_writing_records(monkeypat
     assert c.get('/api/setup/status').json()['counts']==before
     assert c.post('/api/actions/preview',json={'instruction':'run PowerShell and download a file'}).status_code==422
 
+def test_action_desk_can_target_an_exact_list_or_top_level_task(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    listing=c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'Release list','content':'Synthetic parent list'}).json()
+    task_preview=c.post('/api/actions/preview',json={'instruction':'create task: Verify installer in list: Release list'})
+    assert task_preview.status_code==200,task_preview.text
+    plan=task_preview.json()
+    assert plan['parent_id']==listing['id'] and plan['parent_title']=='Release list'
+    action={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True}
+    result=c.post('/api/actions/execute',json=action)
+    assert result.status_code==201,result.text
+    assert result.json()['record']['parent_id']==listing['id']
+
+    parent=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Prepare release','content':'Synthetic parent task'}).json()
+    subtask_preview=c.post('/api/actions/preview',json={'instruction':'create subtask: Check checksums under task: Prepare release'})
+    assert subtask_preview.status_code==200,subtask_preview.text
+    assert subtask_preview.json()['parent_id']==parent['id']
+    subtask=c.post('/api/actions/execute',json={**subtask_preview.json(),'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert subtask.status_code==201,subtask.text
+    assert subtask.json()['record']['parent_id']==parent['id']
+
+    c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'Duplicate list','content':'First'}).raise_for_status()
+    c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'Duplicate list','content':'Second'}).raise_for_status()
+    ambiguous=c.post('/api/actions/preview',json={'instruction':'create task: Resolve duplicate names in list: Duplicate list'})
+    assert ambiguous.status_code==409
+    unknown=c.post('/api/actions/preview',json={'instruction':'create task: Resolve a missing target in list: Missing list'})
+    assert unknown.status_code==422
+
+    stale=c.post('/api/actions/preview',json={'instruction':'create task: Recheck release in list: Release list'}).json()
+    renamed=c.put('/api/setup/records/'+listing['id'],json={'module':'workspace','kind':'list','title':'Renamed release list','content':'Synthetic parent list'})
+    assert renamed.status_code==200,renamed.text
+    stale_result=c.post('/api/actions/execute',json={**stale,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert stale_result.status_code==409
+
 def test_execute_creates_one_canonical_task_and_replay_is_idempotent(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path);key=str(uuid.uuid4())
     action={'action':'task.create','title':'Finish the Vaikunth checklist','content':'Finish the Vaikunth checklist','due':'','confirmation_required':True,'idempotency_key':key,'approved':True}
