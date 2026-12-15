@@ -215,7 +215,7 @@ KINDS = {
     'connections': ('reference',),
     'agents': ('profile',),
     'automation': ('reminder',),
-    'workspace': ('project','task','goal','note'),
+    'workspace': ('project','list','task','goal','note'),
     'communication': ('draft','contact','meeting'),
     'creation': ('document','brief','code'),
     'devices': ('inventory',),
@@ -230,6 +230,7 @@ class Record(BaseModel):
     status: Literal['active','review','done','archived'] = 'active'
     due: str = Field(default='',max_length=40)
     repeat_days: int = Field(default=0,ge=0,le=365)
+    parent_id: str = Field(default='',max_length=36)
     @field_validator('title','content')
     @classmethod
     def nonblank(cls,v):
@@ -462,7 +463,46 @@ def validate_record(r):
         except (ValueError,TypeError,KeyError):raise HTTPException(422,'Invalid saved conversation.')
     if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders require a due date.')
     if r.repeat_days and r.module!='automation': raise HTTPException(422,'Only reminders may repeat.')
+    if r.parent_id:
+        try:
+            if str(uuid.UUID(r.parent_id))!=r.parent_id:raise ValueError()
+        except (ValueError,TypeError,AttributeError):raise HTTPException(422,'Task parent ID must be a canonical UUID.')
+        if r.module!='workspace' or r.kind!='task':raise HTTPException(422,'Only Workspace tasks may have a parent.')
     return r
+
+def validate_task_parent(c,r,ident=''):
+    if not r.parent_id:return
+    if r.parent_id==ident:raise HTTPException(422,'A task cannot be its own parent.')
+    try:parent=get_record(c,r.parent_id)
+    except HTTPException as exc:
+        if exc.status_code==404:raise HTTPException(422,'Choose an existing task or to-do list as the parent.') from exc
+        raise
+    if parent['module']!='workspace' or parent['kind'] not in ('list','task') or parent['status']=='archived':
+        raise HTTPException(422,'A task parent must be an active Workspace task or to-do list.')
+    if parent['kind']=='task' and parent.get('parent_id'):
+        raise HTTPException(422,'Subtasks cannot contain further subtasks.')
+    visited=set();current=parent
+    while current:
+        current_id=current['id']
+        if current_id==ident:raise HTTPException(422,'Task parent links cannot form a cycle.')
+        if current_id in visited:raise HTTPException(409,'Existing task parent links contain a cycle.')
+        visited.add(current_id)
+        next_id=current.get('parent_id','')
+        current=get_record(c,next_id) if next_id else None
+
+def validate_restored_task_relationships(c,validated_records):
+    all_records={row['id']:Record.model_validate_json(row['payload']) for row in c.execute('SELECT id,payload FROM records WHERE module=\'workspace\'')}
+    all_records.update({ident:record for ident,record in validated_records if record.module=='workspace'})
+    for ident,record in all_records.items():
+        if not record.parent_id:continue
+        parent=all_records.get(record.parent_id)
+        if record.kind!='task' or not parent or parent.kind not in ('list','task') or parent.status=='archived':raise ValueError()
+        if parent.kind=='task' and parent.parent_id:raise ValueError()
+        visited=set();current_id=record.parent_id
+        while current_id:
+            if current_id==ident or current_id in visited:raise ValueError()
+            visited.add(current_id);current=all_records.get(current_id)
+            current_id=current.parent_id if current else ''
 
 @contextmanager
 def db():
@@ -581,10 +621,11 @@ def put_preferences(p:Preferences,request:Request):
     return p
 
 @router.get('/records')
-def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',record_id:str=''):
+def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',record_id:str='',parent_id:str=''):
     voice.guard(request)
     if module not in KINDS or len(query)>500 or not 1<=limit<=300 or (kind and kind not in KINDS[module]):raise HTTPException(422,'Invalid search.')
     if len(record_id)>64:raise HTTPException(422,'Invalid record ID.')
+    if parent_id and module!='workspace':raise HTTPException(422,'Parent filtering is available only for Workspace tasks.')
     with db() as c:
         if record_id:
             r=get_record(c,record_id)
@@ -593,7 +634,13 @@ def records(request:Request,module:str,query:str='',limit:int=100,kind:str='',re
                 from backend.chat_workspace import conversation,ensure_tables
                 ensure_tables(c);r=conversation(c,record_id)
             return {'records':[r]}
-        return {'records':search_records(c,[module],query,limit,kind=kind)}
+        rows=search_records(c,[module],query,MAX_RECORDS,kind=kind)
+        if parent_id:
+            try:
+                if str(uuid.UUID(parent_id))!=parent_id:raise ValueError()
+            except (ValueError,TypeError,AttributeError):raise HTTPException(422,'Invalid parent task ID.')
+            rows=[r for r in rows if r.get('parent_id','')==parent_id]
+        return {'records':rows[:limit]}
 
 @router.get('/navigation/search')
 def navigation_search(request:Request,query:str='',limit:int=50):
@@ -608,6 +655,7 @@ def create_record(r:Record,request:Request):
     voice.guard(request);validate_record(r);ident=str(uuid.uuid4());at=now()
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
+        validate_task_parent(c,r)
         if c.execute('SELECT COUNT(*) FROM records').fetchone()[0]>=MAX_RECORDS:raise HTTPException(409,'Record limit reached.')
         c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),at,at));audit(c,'created',r.module,ident)
         if r.module=='memory' and r.kind=='conversation':
@@ -621,6 +669,7 @@ def update_record(ident:str,r:Record,request:Request):
     voice.guard(request);validate_record(r)
     with db() as c:
         c.execute('BEGIN IMMEDIATE');old=get_record(c,ident)
+        validate_task_parent(c,r,ident)
         if old['module']!=r.module:raise HTTPException(422,'Module cannot be changed.')
         if old['kind']=='conversation' or r.kind=='conversation':raise HTTPException(409,'Use Chat workspace to modify conversations.')
         attachment=c.execute('SELECT 1 FROM attachments WHERE record_id=?',(ident,)).fetchone()
@@ -637,6 +686,9 @@ def delete_record(ident:str,request:Request):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');r=get_record(c,ident)
         if r['kind']=='conversation':raise HTTPException(409,'Use Chat workspace Recently Deleted to remove conversations.')
+        if r['module']=='workspace' and r['kind'] in ('list','task'):
+            if c.execute("SELECT 1 FROM records WHERE module='workspace' AND json_extract(payload,'$.parent_id')=? LIMIT 1",(ident,)).fetchone():
+                raise HTTPException(409,'Move or remove the child tasks before deleting this task or list.')
         if r['module'] in ('workspace','knowledge','memory'):
             from backend.chat_workspace import unlink_workspace_record
             unlink_workspace_record(c,ident)
@@ -1203,6 +1255,8 @@ def restore_backup(p:Restore,request:Request):
             conflicts=[ident for ident,r in validated if ident in existing and any(existing[ident][k]!=v for k,v in r.model_dump().items())]
             additions=[(ident,r) for ident,r in validated if ident not in existing]
             if conflicts:raise HTTPException(409,'Backup conflicts with existing records; no records changed.')
+            try:validate_restored_task_relationships(c,validated)
+            except (ValueError,ValidationError,TypeError):raise HTTPException(422,'Backup contains invalid task or to-do-list relationships.')
             if len(existing)+len(additions)>MAX_RECORDS:raise HTTPException(409,'Restore exceeds record limit.')
             current_attachments={row['id']:row for row in c.execute('SELECT * FROM attachments')}
             for item in incoming:

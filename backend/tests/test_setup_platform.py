@@ -756,6 +756,8 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
     executed=c.post('/api/actions/execute',json=action_request)
     assert executed.status_code==201,executed.text
     task_id=executed.json()['record']['id'];receipt_id=executed.json()['receipt_id']
+    todo_list=create(c,'workspace','list',title='Backup to-do list',content='Synthetic list')
+    linked_task=create(c,'workspace','task',title='Backup subtask',content='Child task',parent_id=todo_list['id'])
 
     due=(datetime.now(timezone.utc)-timedelta(seconds=5)).isoformat()
     reminder=create(c,'automation','reminder',title='Backup reminder',content='Synthetic reminder',due=due)
@@ -801,12 +803,34 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
         claim_row=db.execute('SELECT * FROM reminder_delivery_claims WHERE event_id=?',(claim['event_id'],)).fetchone()
         assert claim_row['delivered_at'] and claim_row['claimed_by']=='' and claim_row['lease_until']==''
         assert db.execute('SELECT id FROM action_receipts WHERE idempotency_key=?',(action_key,)).fetchone()['id']==receipt_id
+    restored_child=c.get('/api/setup/records',params={'module':'workspace','record_id':linked_task['id']}).json()['records'][0]
+    assert restored_child['parent_id']==todo_list['id']
     replay=c.post('/api/actions/execute',json=action_request)
     assert replay.status_code==201 and replay.json()['replayed'] is True and replay.json()['record']['id']==task_id
     snooze_replay=c.post('/api/setup/automation/'+reminder['id']+'/snooze',json=snooze_request)
     assert snooze_replay.status_code==200 and snooze_replay.json()['replayed'] is True and snooze_replay.json()['due']==snoozed.json()['due']
     repeated=c.post('/api/setup/backup/restore',json=payload)
     assert repeated.status_code==200 and repeated.json()['restored_action_receipts']==0 and repeated.json()['restored_reminder_deliveries']==0 and repeated.json()['restored_reminder_snoozes']==0
+
+def test_workspace_to_do_lists_and_subtasks_enforce_canonical_relationships(c):
+    todo_list=create(c,'workspace','list',title='Acceptance list',content='List description')
+    top_level=create(c,'workspace','task',title='Acceptance parent task',content='Parent task')
+    child=create(c,'workspace','task',title='Acceptance subtask',content='Subtask',parent_id=top_level['id'])
+    listed=create(c,'workspace','task',title='Acceptance list item',content='List item',parent_id=todo_list['id'])
+    assert [row['id'] for row in c.get('/api/setup/records',params={'module':'workspace','parent_id':top_level['id']}).json()['records']]==[child['id']]
+    assert [row['id'] for row in c.get('/api/setup/records',params={'module':'workspace','parent_id':todo_list['id']}).json()['records']]==[listed['id']]
+    assert c.delete('/api/setup/records/'+top_level['id']).status_code==409
+    update={k:v for k,v in top_level.items() if k in s.Record.model_fields};update.update(parent_id=child['id'])
+    assert c.put('/api/setup/records/'+top_level['id'],json=update).status_code==422
+    bad=create(c,'workspace','task',title='Candidate child',content='candidate')
+    update={k:v for k,v in bad.items() if k in s.Record.model_fields};update.update(parent_id=child['id'])
+    assert c.put('/api/setup/records/'+bad['id'],json=update).status_code==422
+    assert c.get('/api/setup/records',params={'module':'memory','parent_id':top_level['id']}).status_code==422
+    assert c.delete('/api/setup/records/'+child['id']).status_code==200
+    assert c.delete('/api/setup/records/'+top_level['id']).status_code==200
+    assert c.delete('/api/setup/records/'+todo_list['id']).status_code==409
+    assert c.delete('/api/setup/records/'+listed['id']).status_code==200
+    assert c.delete('/api/setup/records/'+todo_list['id']).status_code==200
 
 @pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
 def test_records_all_modules(c,module,kind):

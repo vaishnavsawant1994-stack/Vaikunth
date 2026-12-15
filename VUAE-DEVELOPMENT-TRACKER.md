@@ -32,12 +32,19 @@
 - Added an isolated export/restore regression covering receipt privacy, delivered reminder state, snooze replay, malformed duplicate receipt rejection, conflicting-idempotency rollback, and repeated restore. `backend/tests/test_setup_platform.py` passes **73 tests**. Full suite on the final slice is still to be run.
 - Item-level acceptance: VUAE-10-03 and VUAE-11-01 are accepted for encrypted backup/restore and API-level idempotency behavior. This does not qualify the entire automation or permissions/recovery packages.
 
+## 2026-12-15 canonical to-do lists and subtasks
+
+- Added `workspace/list` and an optional stable `parent_id` on Workspace tasks. A task can belong to a list or be one subtask level under a top-level task. Relationships stay in canonical Workspace records and encrypted backup/restore; no second task store was added.
+- Backend validates parent existence and type, rejects self-links, cycles and deeper nesting, supports parent-filtered task queries, and blocks deleting lists/tasks while children remain. Restore validates imported task links against the merged canonical records before writing anything.
+- Added manual parent selection to the Workspace UI, nested child task display, and a checkbox that updates the canonical task status to `done` or `active`. Isolated native development UI acceptance created a list and linked task, completed the task, confirmed persisted `done` state and checked UI state, then removed both synthetic records.
+- Validation: focused relationship/backup tests passed; the integrated full run passed **435 backend tests**, **215 frontend tests**, TypeScript and Vite (**624.96 KB JS / 182.25 KB gzip**, existing >500 KB chunk warning). Rust/runtime evidence remains 21/21 and 3/3 from the unchanged desktop source at `26afa0f`; exact-source Windows CI for the current Workspace source is pending after push. VUAE-02 remains partial because Action Desk parent/list targeting, richer checklist controls and complete cross-surface workflow acceptance remain.
+
 Updated 2026-12-15. This tracker covers the approved VUAE scope; a package is not accepted solely because its API or interface exists.
 
 | Package | Scope | Status | Current evidence / remaining gate |
 |---|---|---|---|
 | VUAE-01 | Instruction understanding and executable registry | Partial | Typed allowlist currently supports task, note and reminder creation with preview, explicit approval, canonical record writes, idempotency receipts, replay conflict detection and approved undo. Four backend tests pass. Browser and actual Tauri development-window preview/approve/receipt/undo flows passed with synthetic tasks. Broader validated instruction coverage and installed-package acceptance remain. |
-| VUAE-02 | Tasks, lists and notes | Partial | Existing Workspace/Knowledge record interfaces support manual record creation/edit/search, and the Action Desk can create canonical tasks and notes through the same SQLite store. Dedicated to-do lists, subtasks/checklists, richer task actions and complete manual-vs-AI end-to-end duplicate-record acceptance remain. |
+| VUAE-02 | Tasks, lists and notes | Partial | Workspace/Knowledge interfaces support manual record creation/edit/search; tasks can belong to canonical to-do lists or one top-level task, children can be marked done, and Action Desk task/note creation uses the same SQLite records. Action Desk list/parent targeting, richer checklist controls, and complete manual-vs-AI cross-surface duplicate-record acceptance remain. |
 | VUAE-03 | Alarms, timers and reminders | Partial | Canonical reminders now have persistent event identities, exclusive cross-window leases, ack/release, generic Web/native notification adapters while the app is open, and an idempotent 10-minute snooze action. Timer/alarm types, actual OS notification acceptance and background delivery while closed remain. |
 | VUAE-04 | Calendar, meetings and planning | Pending | No complete calendar service/interface acceptance yet. |
 | VUAE-05 | Project management | Pending | Reuse canonical project records; complete workflow/UI integration. |
