@@ -21,6 +21,25 @@ def test_preview_interprets_supported_commands_without_writing_records(monkeypat
     assert c.get('/api/setup/status').json()['counts']==before
     assert c.post('/api/actions/preview',json={'instruction':'run PowerShell and download a file'}).status_code==422
 
+def test_action_desk_creates_canonical_list_with_approval_retry_and_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    before=c.get('/api/setup/status').json()['counts']
+    preview=c.post('/api/actions/preview',json={'instruction':'create to-do list: Release checks'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='list.create' and plan['title']=='Release checks'
+    assert c.get('/api/setup/status').json()['counts']==before
+    key=str(uuid.uuid4());request={**plan,'idempotency_key':key,'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True
+    created=c.post('/api/actions/execute',json=request)
+    assert created.status_code==201,created.text
+    record=created.json()['record'];assert record['module']=='workspace' and record['kind']=='list'
+    retry=c.post('/api/actions/execute',json=request)
+    assert retry.status_code==201 and retry.json()['replayed'] and retry.json()['record']['id']==record['id']
+    undo=c.post('/api/actions/receipts/'+created.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undo.status_code==200
+    assert c.get('/api/setup/records',params={'module':'workspace'}).json()['records']==[]
+
 def test_action_desk_can_target_an_exact_list_or_top_level_task(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     listing=c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'Release list','content':'Synthetic parent list'}).json()
@@ -332,7 +351,7 @@ def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim
 def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     now=datetime.now(timezone.utc).isoformat();rows=[];record_map={};actions=[
         'task.create','note.create','document.create','preference.remember','reminder.create',
-        'project.create','milestone.create','timer.create','calendar_event.create','application.open',
+        'list.create','project.create','milestone.create','timer.create','calendar_event.create','application.open',
     ]
     for action in actions:
         ident=str(uuid.uuid4());key=str(uuid.uuid4())

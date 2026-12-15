@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-16 Action Desk to-do list creation
+
+- Added the bounded `create list: <title>` / `create to-do list: <title>` action to the typed registry. It previews without writes, requires explicit approval, writes the canonical `workspace/list`, returns a durable receipt, is idempotent, and supports approved Undo. Backup receipt validation now recognizes the new action type.
+- Added focused regression coverage for preview purity, approval, canonical record shape, retry without duplication and Undo. Actual isolated browser acceptance created a list, then created a task targeting that exact list through a second approved preview; both receipts exposed canonical record IDs. The synthetic task was undone and the disposable QA state/processes were stopped.
+- `scripts/test-all.ps1` passed after this change: **465 backend**, **227 frontend**, TypeScript checking and Vite build (**640.96 KB JS / 186.61 KB gzip**; existing chunk-size warning). `git diff --check` passed. VUAE-02-08 is accepted for the browser workflow. VUAE-02 remains partial; native/installed-package acceptance and broader productivity requirements remain open. Exact-source Windows CI is required after commit/push.
+
 ## 2026-12-16 integrated acceptance checkpoint
 
 - Latest integrated backend/workspace source passed `scripts/test-all.ps1`: **464 backend tests**, **227 frontend tests**, TypeScript checking, Vite build (**640.92 KB JS / 186.60 KB gzip**, existing chunk warning); `scripts/test-desktop.ps1` on the immediately preceding native-source checkpoint passed **23 Rust tests**, Cargo check, and **3 runtime/security tests**. Exact-source Windows CI runs **555** for `b7a4b4e` and **556** for `e073f3a` passed. Run **49634529288** for `b2689d0` was in progress at the last check; the project-deadline UI diff described below is newer and still requires exact-source CI after push.

@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','task.complete','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
+    action:Literal['task.create','task.complete','list.create','note.create','document.create','preference.remember','reminder.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -45,6 +45,7 @@ class ExecuteActionRequest(ActionPreview):
 REGISTRY={
     'task.create':{'module':'workspace','kind':'task','due_required':False},
     'task.complete':{'module':'workspace','kind':'task','due_required':False,'update':True},
+    'list.create':{'module':'workspace','kind':'list','due_required':False},
     'note.create':{'module':'knowledge','kind':'note','due_required':False},
     'document.create':{'module':'knowledge','kind':'document','due_required':False},
     'preference.remember':{'module':'memory','kind':'preference','due_required':False},
@@ -69,6 +70,10 @@ def interpret_instruction(instruction:str)->ActionPreview:
     if match:
         title=match.group(1).strip()
         return ActionPreview(action='project.create',title=title,content=title)
+    match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?(?:to\-?do\s+)?list\s*[:\-]\s*(.{3,160})',text,re.I)
+    if match:
+        title=match.group(1).strip()
+        return ActionPreview(action='list.create',title=title,content=title)
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?milestone\s*[:\-]\s*(.{3,160}?)\s+for\s+project\s*[:\-]\s*(.{3,160}?)(?:\s+due\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})))?',text,re.I)
     if match:
         title=match.group(1).strip();project_title=match.group(2).strip();due=''
@@ -148,7 +153,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
         if datetime.fromisoformat(due)<datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
+    raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create list: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
 
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
