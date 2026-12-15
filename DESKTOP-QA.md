@@ -1,6 +1,6 @@
 # Native Windows desktop QA
 
-**Status note (2026-12-14):** this file contains historical native QA evidence and older open-gate notes. For current phase status, see [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md); its latest matrix records CHAT-I/J/L/M/N/O as partial and CHAT-P as pending. Latest Windows CI runs 411 (source) and 412 (tracker) passed, but that does not close packaged feature acceptance or v0.8 qualification.
+**Current status note (2026-12-15):** this file retains historical native QA evidence. Current project/phase status is in [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md). Windows CI run [49532022261](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/49532022261) passed for source `ad5073598db507cdfb4ce1f859067533d97ea125`; successful build/artifact generation does not close installed-package feature acceptance, signing, or v0.8 qualification.
 
 ## Current implementation
 

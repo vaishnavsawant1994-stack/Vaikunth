@@ -1,6 +1,6 @@
 # Advanced Chat Workspace — integration and acceptance
 
-**Current status snapshot (2026-12-15):** release baseline remains v0.7.0; target is v0.8.0. The authoritative phase matrix is in [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md), last reconciled at application commit `a3395cd21d3d228b168d8917af9f5044180a63a6`. Windows CI run [49516131912](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/49516131912) passed for documentation commit `bac887263ca805adae6b6fb3ffe1cbfd75e89654`. Current count: **9 accepted (CHAT-A through CHAT-H and CHAT-K), 6 partial (CHAT-I, CHAT-J, CHAT-L through CHAT-O), and 1 pending (CHAT-P)**. Vaikunth v0.8 remains unqualified.
+**Current status snapshot (2026-12-15):** release baseline remains v0.7.0; target is v0.8.0. The current phase matrix and audit are in [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md) and [PROJECT-STATUS.md](PROJECT-STATUS.md), reconciled at source commit `ad5073598db507cdfb4ce1f859067533d97ea125`. Windows CI run [49532022261](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/49532022261) passed for that exact commit. Current count: **9 accepted, 6 partial, 1 pending**; CHAT-I now uses a simplified Default/Auto/named-local picker and no comparison panel. Vaikunth v0.8 remains unqualified.
 
 The implementation inventory and detailed test figures below are historical acceptance evidence from earlier source checkpoints. They remain useful as a record, but do not replace the current phase matrix or latest tracker entries.
 

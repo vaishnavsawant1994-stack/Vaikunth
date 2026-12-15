@@ -1,5 +1,7 @@
 # Vaikunth v0.6.0 — Everyday navigation acceptance
 
+**Historical milestone snapshot:** this file records acceptance at its named milestone and may not reflect later source changes. For current project and Chat qualification, see [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md).
+
 ## Scope
 Add all fifteen requested everyday destinations (Search, Home, Conversations, Today, Memory / Second Brain, Knowledge, Workspaces, Projects, Tasks & Reminders, Agents, Automation, Skills & Tools, Create, My Files, Connected Devices), plus My Profile, while retaining New chat, current chat, save conversation, recent saved conversations and Settings. On small screens the hamburger drawer overlays the main view and closes on selection; desktop navigation shifts the content. The scrollable menu is separated from the pinned footer. Existing setup modules remain in Settings. Current chat and draft remain in React state while changing everyday pages. New chat retains its explicit reset behavior; loading a saved conversation prompts before replacing existing messages/draft. Sidebar navigation is blocked during in-flight chat or active recording/speech. No background capture or execution is introduced.
 

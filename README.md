@@ -1,5 +1,7 @@
 # Vaikunth v0.7.0 - Personal Intelligence Platform
-Vaikunth is a local-first personal AI platform with a React/FastAPI web app and a Tauri 2 native Windows desktop foundation. The desktop foundation now has a per-launch authenticated backend sidecar and a per-user NSIS installer build; first native-window, installer-install, device, signing, and production acceptance are still being qualified.
+Vaikunth is a local-first personal AI platform with a React/FastAPI web app and a Tauri 2 native Windows desktop foundation. The desktop foundation has a per-launch authenticated backend sidecar and an unsigned per-user NSIS installer.
+
+**Current project status (2026-12-15):** source commit `ad5073598db507cdfb4ce1f859067533d97ea125` is on `main`; Windows CI run [49532022261](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/49532022261) passed. Advanced Chat has 9 accepted phases, 6 partial phases, and CHAT-P pending; v0.8 is not qualified. See [PROJECT-STATUS.md](PROJECT-STATUS.md) for the cross-project audit and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md) for the phase matrix. The version-by-version notes below preserve earlier milestone scope and test snapshots; they are not all current acceptance claims.
 
 ## Chat sidebar (0.1.1)
 Use the hamburger button in the header to open or close the left chat sidebar. On wider screens it shifts the chat area; on smaller screens it overlays the chat and can be dismissed by tapping outside or pressing Escape. The sidebar contains New chat and the current conversation title. It starts closed, does not change chat state when toggled, and does not introduce saved conversation history. New chat clears the current session as before.

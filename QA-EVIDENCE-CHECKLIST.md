@@ -1,5 +1,7 @@
 # Vaikunth QA evidence checklist
 
+**Historical snapshot:** this checklist was generated at an earlier checkpoint (`b1888fe`) and its session counts are not current. For current source, tests, CI, and milestone status, see [PROJECT-STATUS.md](PROJECT-STATUS.md). Preserve the entries below as historical evidence.
+
 Generated from `*-QA.md`, `AGENTS.md`, and checks run in this workspace.  
 **Rule:** never mark live cloud, neural speech/vision, wake accuracy, packaged installer, or full native desktop acceptance **PASS** without observed evidence.
 

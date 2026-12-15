@@ -1,5 +1,7 @@
 # Vaikunth v0.5.0 — Shared setup platform
 
+**Historical milestone snapshot:** this file records acceptance at its named milestone and may not reflect later source changes. For current project and Chat qualification, see [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md).
+
 This is a **foundation release**, not acceptance of the entire 25-module roadmap. It extends v0.4.0 (commit `41ac60494ce86112ef71631681f7870a149cbc9c`) without replacing the existing AI, Voice and Vision features. All 22 additional setup entries are routed to real configuration, data, or diagnostic functionality. Records describing external tools, agents, connections and devices are intentionally inert; a record is not an installed integration.
 
 ## Scope and gaps by module

@@ -1,5 +1,7 @@
 # Voice acceptance register — v0.3.0 foundation
 
+**Historical milestone snapshot:** this file records acceptance at its named milestone and may not reflect later source changes. For current project and Chat qualification, see [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md).
+
 | Check | Result |
 |---|---|
 | Existing chat API regression | 8 passed, simulated Ollama |

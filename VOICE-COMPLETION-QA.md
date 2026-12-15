@@ -1,5 +1,7 @@
 # Vaikunth 0.3.2 — Voice integration qualification
 
+**Historical milestone snapshot:** this file records acceptance at its named milestone and may not reflect later source changes. For current project and Chat qualification, see [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md).
+
 ## Result
 Source milestone, not complete production acceptance. Based on the existing v0.3.1 integration archive found in the working files; it combines Setup AI and Voice. No other repository was modified. Earlier archives remain unchanged.
 

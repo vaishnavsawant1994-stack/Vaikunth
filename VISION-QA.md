@@ -1,5 +1,7 @@
 # Vaikunth v0.4.0 — Vision integration and acceptance report
 
+**Historical milestone snapshot:** this file records acceptance at its named milestone and may not reflect later source changes. For current project and Chat qualification, see [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md).
+
 ## Scope and baseline
 Continues the verified public repository `vaishnavsawant1994-stack/Vaikunth`, main commit `358258dc260b0f38fed03ed1f7905a154dd45661` (v0.3.2). Preserves chat, sidebar, Setup AI and Voice. No native desktop installer or deployment. This is a local development milestone, not a fully qualified release.
 
