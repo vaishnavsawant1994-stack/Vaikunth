@@ -1,3 +1,9 @@
+# 2026-12-15 CHAT-L current-source regression checkpoint
+
+- At repository commit `f21f1be5d4d95a8d08166ff8e85f41b62b9dda1d`, focused backend Voice/Vision suites passed **70 tests, 7 skipped**; the frontend Node test suite passed **202/202**. These cover current-source policy guards, cancellation/stale-request handling, capture cleanup, playback state and protected/Temporary Chat scoping.
+- No application code changed in this checkpoint. The machine had **1.4 GiB** free RAM and `ollama ps` showed no loaded models. No Vaikunth process was stopped. Most observed memory use was in open VS Code/Codex/ChatGPT processes, which were left running to protect potentially unsaved work.
+- This is regression evidence only. Current-source physical microphone/dictation and speaker playback, Live Voice provider session, and selected-window/screen interaction were not run. CHAT-L remains Partial; CHAT-K remains accepted for current web/Tauri source; CHAT-O and CHAT-P remain Partial/Pending and v0.8 remains unqualified.
+
 # 2026-12-15 CHAT-J attachment regressions and packaged install smoke
 
 - On source commit `924fa60d667d1925b12dc5900fa393e6e4a90832`, focused backend suites `test_setup_platform.py`, `test_attachment_crypto.py`, and `test_chat_workspace.py` passed **220 tests**. The attachment-focused frontend set (`managed-file-removal`, `managed-file-access`, `managed-file-upload`, `private-file-preview`, `generated-file-state`) passed **10/10**. No application source changed in this acceptance pass.
