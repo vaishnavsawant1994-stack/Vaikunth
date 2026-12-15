@@ -52,7 +52,7 @@ import {eligibleOpenSplitChatIds} from './workspace-split-selection';
 import type {WorkspaceCommand} from './workspace-command-state';
 import {calculateVirtualWindow,offsetForStableId,scrollTopForStableAnchor,scrollTopForStableId,sliceVirtualWindow} from './virtual-window';
 import {canApplyAutoTitleToTab} from './chat-title-state';
-import {canSaveGeneratedResponse,generatedResponseFilename} from './generated-file-state';
+import {canSaveGeneratedResponse,generatedAttachmentScope,generatedResponseFilename} from './generated-file-state';
 import {isChatNavigationBlocked} from './chat-navigation-state';
 import {chatInferencePolicy,requiresLocalInference} from './chat-request-policy';
 import {stopMediaSessions} from './media-session';
@@ -1103,9 +1103,9 @@ function App() {
     const form=new FormData();form.append('file',file);
     const parse=async(response:Response)=>{const payload=await response.json().catch(()=>({}));if(!response.ok)throw Error(typeof payload.detail==='string'?payload.detail:'Could not save the generated file.');return payload;};
     try{
-      let protectedFolder=false;
-      if(saved.meta.folder){const status=await chatApi<{key_protection_configured:boolean;unlocked:boolean}>('/folders/'+encodeURIComponent(saved.meta.folder)+'/key-protection');protectedFolder=status.key_protection_configured;if(protectedFolder&&!status.unlocked)throw Error('Unlock this protected folder before saving a response as a private attachment.');}
-      if(protectedFolder){
+      let attachmentScope:'managed'|'private'='managed';
+      if(saved.meta.folder){const status=await chatApi('/folders/'+encodeURIComponent(saved.meta.folder)+'/key-protection');attachmentScope=generatedAttachmentScope(status);}
+      if(attachmentScope==='private'){
         await parse(await fetch('/api/setup/chat-private/chats/'+encodeURIComponent(saved.id)+'/files',{method:'POST',body:form,cache:'no-store'}));
         updateWorkspaceTab(originTabId,{savedNotice:'Assistant response saved as an encrypted private attachment.'});
         if(activeTabIdRef.current===originTabId&&activeChat?.id===saved.id)setSavedNotice('Assistant response saved as an encrypted private attachment.');
