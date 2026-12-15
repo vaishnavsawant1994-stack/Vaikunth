@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','note.create','reminder.create','project.create','timer.create']
+    action:Literal['task.create','note.create','reminder.create','project.create','timer.create','calendar_event.create']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -42,6 +42,7 @@ REGISTRY={
     'reminder.create':{'module':'automation','kind':'reminder','due_required':True},
     'project.create':{'module':'workspace','kind':'project','due_required':False},
     'timer.create':{'module':'automation','kind':'timer','due_required':True},
+    'calendar_event.create':{'module':'communication','kind':'calendar_event','due_required':True},
 }
 
 def interpret_instruction(instruction:str)->ActionPreview:
@@ -51,6 +52,13 @@ def interpret_instruction(instruction:str)->ActionPreview:
     if match:
         title=match.group(1).strip()
         return ActionPreview(action='project.create',title=title,content=title)
+    match=re.fullmatch(r'(?:schedule|add)\s+(?:a\s+)?(?:calendar\s+)?event\s*[:\-]\s*(.{3,160}?)\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
+    if match:
+        title=match.group(1).strip()
+        try:due=datetime.fromisoformat(match.group(2).replace('Z','+00:00')).astimezone(timezone.utc).isoformat()
+        except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+        if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Calendar event time must be in the future.')
+        return ActionPreview(action='calendar_event.create',title=title,content=title,due=due)
     match=re.fullmatch(r'(?:set|start)\s+(?:a\s+)?timer\s+for\s+(\d{1,4})\s+(minutes?|hours?)(?:\s+to\s+(.{3,160}))?',text,re.I)
     if match:
         amount=int(match.group(1));unit=match.group(2).lower();label=(match.group(3) or '').strip()
@@ -111,8 +119,8 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if request.approved is not True:raise HTTPException(403,'Review the action and approve it before execution.')
     spec=REGISTRY.get(request.action)
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
-    if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder or timer needs a due time.')
-    if request.action not in ('reminder.create','timer.create') and request.due:raise HTTPException(422,'Only reminders and timers accept a due time.')
+    if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
+    if request.action not in ('reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'Only reminders, timers, and calendar events accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,parent_id=request.parent_id))
     payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump()},sort_keys=True,separators=(',',':')).encode()).hexdigest()

@@ -216,7 +216,7 @@ KINDS = {
     'agents': ('profile',),
     'automation': ('reminder','timer'),
     'workspace': ('project','list','task','goal','note'),
-    'communication': ('draft','contact','meeting'),
+    'communication': ('draft','contact','meeting','calendar_event'),
     'creation': ('document','brief','code'),
     'devices': ('inventory',),
 }
@@ -462,6 +462,7 @@ def validate_record(r):
             if messages!=[] and (not isinstance(messages,list) or not 1<=len(messages)<=40 or any(not isinstance(m,dict) or set(m)!={'role','content'} or m['role'] not in ('user','assistant') or not isinstance(m['content'],str) or not 1<=len(m['content'])<=12000 or not m['content'].strip() for m in messages)):raise ValueError()
         except (ValueError,TypeError,KeyError):raise HTTPException(422,'Invalid saved conversation.')
     if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders and timers require a due date.')
+    if r.module=='communication' and r.kind=='calendar_event' and not r.due: raise HTTPException(422,'Calendar events require a date and time.')
     if r.repeat_days and (r.module!='automation' or r.kind!='reminder'): raise HTTPException(422,'Only reminders may repeat.')
     if r.parent_id:
         try:

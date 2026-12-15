@@ -82,6 +82,22 @@ def test_action_desk_creates_bounded_countdown_timer(monkeypatch,tmp_path):
     for instruction in ('set timer for 0 minutes','set timer for 1441 minutes','set timer for 25 hours'):
         assert c.post('/api/actions/preview',json={'instruction':instruction}).status_code==422
 
+def test_action_desk_schedules_canonical_calendar_event_with_approval_and_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    due=(datetime.now(timezone.utc)+timedelta(days=2)).replace(microsecond=0).isoformat()
+    instruction=f'schedule event: Vaikunth planning at {due}'
+    preview=c.post('/api/actions/preview',json={'instruction':instruction});assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='calendar_event.create' and plan['title']=='Vaikunth planning'
+    assert plan['due']==datetime.fromisoformat(due).astimezone(timezone.utc).isoformat()
+    denied=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':False});assert denied.status_code==403
+    key=str(uuid.uuid4());result=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True});assert result.status_code==201,result.text
+    event=result.json()['record'];assert (event['module'],event['kind'],event['title'])==('communication','calendar_event','Vaikunth planning')
+    assert c.get('/api/setup/records',params={'module':'communication','kind':'calendar_event'}).json()['records'][0]['id']==event['id']
+    retry=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True});assert retry.json()['replayed'] and retry.json()['record']['id']==event['id']
+    assert c.post('/api/actions/receipts/'+result.json()['receipt_id']+'/undo',json={'approved':True}).status_code==200
+    assert c.get('/api/setup/records',params={'module':'communication','kind':'calendar_event'}).json()['records']==[]
+    bad=c.post('/api/actions/preview',json={'instruction':'schedule event: Past event at 2020-01-01T12:00:00Z'});assert bad.status_code==422
+
 def test_execute_creates_one_canonical_task_and_replay_is_idempotent(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path);key=str(uuid.uuid4())
     action={'action':'task.create','title':'Finish the Vaikunth checklist','content':'Finish the Vaikunth checklist','due':'','confirmation_required':True,'idempotency_key':key,'approved':True}
