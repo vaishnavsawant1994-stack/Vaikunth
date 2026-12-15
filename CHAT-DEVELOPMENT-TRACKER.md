@@ -1,3 +1,7 @@
+# 2026-12-15 Windows CI run 510
+
+- GitHub Actions run **510** passed on commit `ae0b4dc71032d261edcf2b85468daf9af1d34023`, including the integrated floating-pane source, Python/backend tests, frontend tests and build, Rust format/tests/build, desktop runtime checks, Windows installer, SHA-256 checksums and artifact upload. This validates the committed source and docs only; it does not qualify CHAT-P or v0.8.
+
 # 2026-12-15 VUWE floating split pane dashboard browser acceptance
 
 - On current source commit `09b5caa`, an isolated browser session used two synthetic saved conversations. The second conversation opened as a split pane, was floated, and remained visibly fixed over the Home dashboard after navigation; its bounds were 560x520 at (360,80). Selecting Dock returned the workspace to Chat and removed the floating state. Browser console: **0 errors, 0 warnings**.
