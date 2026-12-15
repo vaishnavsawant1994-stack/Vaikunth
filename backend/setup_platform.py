@@ -1068,6 +1068,66 @@ def decrypt(envelope,password):
         return json.loads(data)
     except (ValueError,TypeError,binascii.Error,InvalidTag,UnicodeDecodeError):raise HTTPException(422,'Invalid backup or incorrect password.')
 
+def _backup_datetime(value):
+    if not isinstance(value,str) or not value or len(value)>64:raise ValueError()
+    parsed=datetime.fromisoformat(value.replace('Z','+00:00'))
+    if parsed.tzinfo is None:raise ValueError()
+    return parsed.astimezone(timezone.utc).isoformat()
+
+def validate_backup_action_receipts(items):
+    if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
+    allowed={'task.create','note.create','reminder.create'};keys=set();ids=set();result=[]
+    for item in items:
+        if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
+        ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))
+        if ident in ids or key in keys or item['action'] not in allowed or item['status'] not in ('completed','undone'):raise ValueError()
+        if not isinstance(item['payload_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',item['payload_hash']):raise ValueError()
+        if not isinstance(item['result_json'],str) or len(item['result_json'])>256:raise ValueError()
+        result_payload=json.loads(item['result_json'])
+        if not isinstance(result_payload,dict) or set(result_payload)!={'record_id'}:raise ValueError()
+        record_id=str(uuid.UUID(result_payload['record_id']))
+        created=_backup_datetime(item['created']);updated=_backup_datetime(item['updated'])
+        ids.add(ident);keys.add(key)
+        result.append({'id':ident,'idempotency_key':key,'action':item['action'],'payload_hash':item['payload_hash'],'result_json':json.dumps({'record_id':record_id},separators=(',',':')),'status':item['status'],'created':created,'updated':updated})
+    return result
+
+def validate_backup_reminder_state(claims,snoozes,record_map):
+    if not isinstance(claims,list) or len(claims)>MAX_RECORDS*20 or not isinstance(snoozes,list) or len(snoozes)>MAX_RECORDS*20:raise ValueError()
+    event_ids=set();validated_claims=[]
+    for item in claims:
+        if not isinstance(item,dict) or set(item)!={'event_id','reminder_id','due','delivered_at','created'}:raise ValueError()
+        event_id=item['event_id'];reminder_id=str(uuid.UUID(item['reminder_id']));due=_backup_datetime(item['due']);delivered=_backup_datetime(item['delivered_at']);created=_backup_datetime(item['created'])
+        if not isinstance(event_id,str) or not re.fullmatch(r'[0-9a-f]{64}',event_id) or event_id in event_ids:raise ValueError()
+        record=record_map.get(reminder_id)
+        if not record or record.module!='automation' or record.kind!='reminder':raise ValueError()
+        expected=hashlib.sha256(f'{reminder_id}\0{due}'.encode()).hexdigest()
+        if event_id!=expected:raise ValueError()
+        event_ids.add(event_id);validated_claims.append({'event_id':event_id,'reminder_id':reminder_id,'due':due,'delivered_at':delivered,'created':created})
+    snooze_ids=set();validated_snoozes=[]
+    for item in snoozes:
+        if not isinstance(item,dict) or set(item)!={'idempotency_key','reminder_id','payload_hash','result_due','created'}:raise ValueError()
+        key=str(uuid.UUID(item['idempotency_key']));reminder_id=str(uuid.UUID(item['reminder_id']))
+        record=record_map.get(reminder_id)
+        if key in snooze_ids or not record or record.module!='automation' or record.kind!='reminder':raise ValueError()
+        if not isinstance(item['payload_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',item['payload_hash']):raise ValueError()
+        snooze_ids.add(key);validated_snoozes.append({'idempotency_key':key,'reminder_id':reminder_id,'payload_hash':item['payload_hash'],'result_due':_backup_datetime(item['result_due']),'created':_backup_datetime(item['created'])})
+    return validated_claims,validated_snoozes
+
+def _backup_state_conflicts(c,receipts,claims,snoozes):
+    receipt_keys={r['idempotency_key']:r for r in c.execute('SELECT * FROM action_receipts')};receipt_ids={r['id']:r for r in receipt_keys.values()}
+    for item in receipts:
+        old=receipt_keys.get(item['idempotency_key']) or receipt_ids.get(item['id'])
+        if old and any(old[k]!=item[k] for k in ('id','idempotency_key','action','payload_hash','result_json','status','created','updated')):return True
+    existing_claims={r['event_id']:r for r in c.execute('SELECT * FROM reminder_delivery_claims')}
+    for item in claims:
+        old=existing_claims.get(item['event_id'])
+        if old and any(old[k]!=item[k] for k in ('reminder_id','due')):return True
+    existing_snoozes={r['idempotency_key']:r for r in c.execute('SELECT * FROM reminder_snoozes')}
+    for item in snoozes:
+        old=existing_snoozes.get(item['idempotency_key'])
+        if old and any(old[k]!=item[k] for k in ('reminder_id','payload_hash','result_due','created')):return True
+    return False
+
 @router.post('/backup/export')
 def export_backup(p:Password,request:Request):
     voice.guard(request)
@@ -1099,7 +1159,10 @@ def export_backup(p:Password,request:Request):
                 raise HTTPException(409,'A protected attachment ciphertext failed structural validation; repair it before backup.')
             private_attachments.append(item)
         for record in records:record.pop('private_metadata_envelope',None)
-        payload={'version':3,'records':records,'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments,'private_attachments':private_attachments}
+        action_receipts=[dict(row) for row in c.execute('SELECT * FROM action_receipts ORDER BY created,id')]
+        reminder_deliveries=[{'event_id':row['event_id'],'reminder_id':row['reminder_id'],'due':row['due'],'delivered_at':row['delivered_at'],'created':row['created']} for row in c.execute("SELECT * FROM reminder_delivery_claims WHERE delivered_at!='' ORDER BY event_id")]
+        reminder_snoozes=[dict(row) for row in c.execute('SELECT * FROM reminder_snoozes ORDER BY created,idempotency_key')]
+        payload={'version':3,'records':records,'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments,'private_attachments':private_attachments,'action_receipts':action_receipts,'reminder_deliveries':reminder_deliveries,'reminder_snoozes':reminder_snoozes}
         raw=json.dumps(payload,ensure_ascii=False).encode()
         if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
         envelope=encrypt(raw,p.password);audit(c,'exported','backup')
@@ -1119,6 +1182,9 @@ def restore_backup(p:Restore,request:Request):
         snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
         if data['version']<3 and 'private_attachments' in data:raise ValueError()
         private_incoming=validate_private_backup_attachments(data.get('private_attachments',[]),snapshot,record_map)
+        if data['version']<3 and any(key in data for key in ('action_receipts','reminder_deliveries','reminder_snoozes')):raise ValueError()
+        backup_receipts=validate_backup_action_receipts(data.get('action_receipts',[]))
+        backup_deliveries,backup_snoozes=validate_backup_reminder_state(data.get('reminder_deliveries',[]),data.get('reminder_snoozes',[]),record_map)
         for item in data.get('attachments',[]):
             ident=str(uuid.UUID(item['id']));record_id=str(uuid.UUID(item['record_id']))
             if ident in attachment_ids or record_id not in record_map or record_map[record_id].module!='knowledge' or record_map[record_id].kind!='document':raise ValueError()
@@ -1152,12 +1218,20 @@ def restore_backup(p:Restore,request:Request):
                     if any(old[k]!=item[v] for k,v in (('chat_id','chat_id'),('folder_id','folder_id'),('size','size'),('metadata','metadata'),('created','created'))) or old_blob!=item['blob']:
                         raise HTTPException(409,'Backup protected attachment conflicts with existing data; no records changed.')
             new_private=[item for item in private_incoming if item['id'] not in current_private]
+            if _backup_state_conflicts(c,backup_receipts,backup_deliveries,backup_snoozes):raise HTTPException(409,'Backup action or reminder history conflicts with existing data; no records changed.')
+            current_receipt_keys={row['idempotency_key'] for row in c.execute('SELECT idempotency_key FROM action_receipts')}
+            current_receipt_ids={row['id'] for row in c.execute('SELECT id FROM action_receipts')}
+            new_receipts=[item for item in backup_receipts if item['idempotency_key'] not in current_receipt_keys and item['id'] not in current_receipt_ids]
+            existing_delivery_ids={row['event_id'] for row in c.execute('SELECT event_id FROM reminder_delivery_claims')}
+            new_deliveries=[item for item in backup_deliveries if item['event_id'] not in existing_delivery_ids]
+            existing_snooze_keys={row['idempotency_key'] for row in c.execute('SELECT idempotency_key FROM reminder_snoozes')}
+            new_snoozes=[item for item in backup_snoozes if item['idempotency_key'] not in existing_snooze_keys]
             used_attachments=c.execute('SELECT COALESCE((SELECT SUM(size) FROM attachments),0)+COALESCE((SELECT SUM(size) FROM private_attachments),0)').fetchone()[0]
             if used_attachments+sum(x['size'] for x in new_attachments)+sum(x['size'] for x in new_private)>MAX_ATTACHMENT_STORAGE:raise HTTPException(409,'Backup exceeds the managed attachment storage quota.')
             from backend.chat_workspace import restore_snapshot
             if data['version'] in (2,3) and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
             chat_counts=restore_snapshot(c,snapshot,validated,False) if snapshot is not None else {}
-            if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'new_attachments':len(new_attachments),'attachment_bytes':sum(x['size'] for x in new_attachments),'new_private_attachments':len(new_private),'private_attachment_bytes':sum(x['size'] for x in new_private),'preferences_will_change':pref!=preferences(c),**chat_counts}
+            if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'new_attachments':len(new_attachments),'attachment_bytes':sum(x['size'] for x in new_attachments),'new_private_attachments':len(new_private),'private_attachment_bytes':sum(x['size'] for x in new_private),'new_action_receipts':len(new_receipts),'new_reminder_deliveries':len(new_deliveries),'new_reminder_snoozes':len(new_snoozes),'preferences_will_change':pref!=preferences(c),**chat_counts}
             pref.context_enabled=False
             for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
             from backend.chat_workspace import ensure_tables,migrate_legacy_records
@@ -1175,8 +1249,12 @@ def restore_backup(p:Restore,request:Request):
                 fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);written.append(target)
                 with os.fdopen(fd,'wb') as out:out.write(item['blob'])
                 c.execute('INSERT INTO private_attachments(id,chat_id,folder_id,storage_name,size,metadata,created) VALUES (?,?,?,?,?,?,?)',(item['id'],item['chat_id'],item['folder_id'],storage,item['size'],item['metadata'],item['created']))
+            for item in new_receipts:c.execute('INSERT INTO action_receipts(id,idempotency_key,action,payload_hash,result_json,status,created,updated) VALUES (?,?,?,?,?,?,?,?)',(item['id'],item['idempotency_key'],item['action'],item['payload_hash'],item['result_json'],item['status'],item['created'],item['updated']))
+            for item in backup_deliveries:
+                c.execute("INSERT INTO reminder_delivery_claims(event_id,reminder_id,due,claimed_by,lease_until,delivered_at,created) VALUES (?,?,?,'','',?,?) ON CONFLICT(event_id) DO UPDATE SET claimed_by='',lease_until='',delivered_at=CASE WHEN reminder_delivery_claims.delivered_at='' THEN excluded.delivered_at ELSE reminder_delivery_claims.delivered_at END",(item['event_id'],item['reminder_id'],item['due'],item['delivered_at'],item['created']))
+            for item in new_snoozes:c.execute('INSERT INTO reminder_snoozes(idempotency_key,reminder_id,payload_hash,result_due,created) VALUES (?,?,?,?,?)',(item['idempotency_key'],item['reminder_id'],item['payload_hash'],item['result_due'],item['created']))
             write_preferences(c,pref);audit(c,'restored','backup')
-            result={'restored':len(additions),'restored_attachments':len(new_attachments),'restored_private_attachments':len(new_private),'preferences_restored':True,**chat_counts}
+            result={'restored':len(additions),'restored_attachments':len(new_attachments),'restored_private_attachments':len(new_private),'restored_action_receipts':len(new_receipts),'restored_reminder_deliveries':len(new_deliveries),'restored_reminder_snoozes':len(new_snoozes),'preferences_restored':True,**chat_counts}
         return result
     except BaseException:
         for target in written:

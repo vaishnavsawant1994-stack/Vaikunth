@@ -25,12 +25,19 @@
 - Exact-source local suites: **433 backend**, **215 frontend**, TypeScript/Vite build passed (**623.55 KB JS / 181.90 KB gzip**, existing chunk warning), Rust **21/21**, runtime/security **3/3**. Native development build launched successfully. Current source change is uncommitted and needs its own Windows CI run after push.
 - VUAE-10 remains partial: tray-resident runtime is now implemented and exercised, but due-reminder toast delivery in the installed package, missed-event/restart delivery, closed-app exit semantics and packaged acceptance remain open. No background scheduling or VUAE completion claim is made.
 
+## 2026-12-15 encrypted action/reminder state backup
+
+- Extended encrypted v3 setup backup to carry Action Engine idempotency receipts without copying task/note content, acknowledged reminder-delivery identities, and reminder snooze idempotency receipts. Temporary notification leases are intentionally omitted and cleared on import so a stale window cannot lock a restored event.
+- Restore validates action IDs, keys, hashes, result shape, reminder references and the event hash. Conflicting receipt or reminder identities reject the restore before record writes. Import is repeatable; already restored rows are not duplicated, and a delivered event remains acknowledged.
+- Added an isolated export/restore regression covering receipt privacy, delivered reminder state, snooze replay, malformed duplicate receipt rejection, conflicting-idempotency rollback, and repeated restore. `backend/tests/test_setup_platform.py` passes **73 tests**. Full suite on the final slice is still to be run.
+- Item-level acceptance: VUAE-10-03 and VUAE-11-01 are accepted for encrypted backup/restore and API-level idempotency behavior. This does not qualify the entire automation or permissions/recovery packages.
+
 Updated 2026-12-15. This tracker covers the approved VUAE scope; a package is not accepted solely because its API or interface exists.
 
 | Package | Scope | Status | Current evidence / remaining gate |
 |---|---|---|---|
 | VUAE-01 | Instruction understanding and executable registry | Partial | Typed allowlist currently supports task, note and reminder creation with preview, explicit approval, canonical record writes, idempotency receipts, replay conflict detection and approved undo. Four backend tests pass. Browser and actual Tauri development-window preview/approve/receipt/undo flows passed with synthetic tasks. Broader validated instruction coverage and installed-package acceptance remain. |
-| VUAE-02 | Tasks, lists and notes | Pending | Reuse canonical Workspace/Knowledge records; complete interfaces and shared-domain acceptance. |
+| VUAE-02 | Tasks, lists and notes | Partial | Existing Workspace/Knowledge record interfaces support manual record creation/edit/search, and the Action Desk can create canonical tasks and notes through the same SQLite store. Dedicated to-do lists, subtasks/checklists, richer task actions and complete manual-vs-AI end-to-end duplicate-record acceptance remain. |
 | VUAE-03 | Alarms, timers and reminders | Partial | Canonical reminders now have persistent event identities, exclusive cross-window leases, ack/release, generic Web/native notification adapters while the app is open, and an idempotent 10-minute snooze action. Timer/alarm types, actual OS notification acceptance and background delivery while closed remain. |
 | VUAE-04 | Calendar, meetings and planning | Pending | No complete calendar service/interface acceptance yet. |
 | VUAE-05 | Project management | Pending | Reuse canonical project records; complete workflow/UI integration. |
@@ -39,7 +46,7 @@ Updated 2026-12-15. This tracker covers the approved VUAE scope; a package is no
 | VUAE-08 | Bounded computer and application actions | Pending | No arbitrary shell execution; approved bounded integrations remain. |
 | VUAE-09 | Optional connected services | Pending | No new connections or third-party side effects accepted in this slice. |
 | VUAE-10 | Persistent automation and scheduling | Partial | SQLite event claims persist and overdue records remain eligible for delivery when Vaikunth opens. Snoozing updates the canonical due date. A worker while all windows are closed, recurring scheduling UI, and missed-event restart acceptance remain. |
-| VUAE-11 | Permissions, history, undo and recovery | Partial | Action receipts, idempotent retry, audit and approved undo exist for the three supported create actions. Backup/restore and broader recovery remain. |
+| VUAE-11 | Permissions, history, undo and recovery | Partial | Action receipts, idempotent retry, audit and approved undo exist for the three supported create actions; receipt backup/restore retention is now covered by an isolated encrypted-v3 regression. Broader permission/recovery coverage remains. |
 | VUAE-12 | Complete assistant integration | Pending | Chat/Voice/Workspace-wide integration and Web/native acceptance remain. |
 
 ## Current slice evidence

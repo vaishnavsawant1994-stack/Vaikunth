@@ -748,6 +748,66 @@ def test_private_backup_rejects_duplicate_or_mismatched_chat_folder_associations
     cross_duplicate_envelope=s.encrypt(json.dumps(cross_duplicate,separators=(',',':')).encode(),password)
     assert c.post('/api/setup/backup/restore',json={'password':password,'envelope':cross_duplicate_envelope,'confirm':False}).status_code==422
 
+def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypatch,tmp_path):
+    task_preview=c.post('/api/actions/preview',json={'instruction':'create task: Backup lifecycle task'})
+    assert task_preview.status_code==200,task_preview.text
+    action_key=str(__import__('uuid').uuid4())
+    action_request={**task_preview.json(),'idempotency_key':action_key,'approved':True}
+    executed=c.post('/api/actions/execute',json=action_request)
+    assert executed.status_code==201,executed.text
+    task_id=executed.json()['record']['id'];receipt_id=executed.json()['receipt_id']
+
+    due=(datetime.now(timezone.utc)-timedelta(seconds=5)).isoformat()
+    reminder=create(c,'automation','reminder',title='Backup reminder',content='Synthetic reminder',due=due)
+    owner=str(__import__('uuid').uuid4())
+    claim=c.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims'][0]
+    ack=c.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claim['event_id']})
+    assert ack.status_code==200 and ack.json()['delivered'] is True
+    snooze_key=str(__import__('uuid').uuid4())
+    snooze_request={'minutes':10,'idempotency_key':snooze_key}
+    snoozed=c.post('/api/setup/automation/'+reminder['id']+'/snooze',json=snooze_request)
+    assert snoozed.status_code==200,snoozed.text
+
+    password='synthetic action backup lifecycle password'
+    exported=c.post('/api/setup/backup/export',json={'password':password})
+    assert exported.status_code==200,exported.text
+    backup=s.decrypt(exported.json()['envelope'],password)
+    assert backup['version']==3 and len(backup['action_receipts'])==1
+    assert len(backup['reminder_deliveries'])==1 and len(backup['reminder_snoozes'])==1
+    receipt_json=json.dumps(backup['action_receipts'])
+    assert 'Backup lifecycle task' not in receipt_json and task_id in receipt_json
+
+    monkeypatch.setattr(s,'ROOT',tmp_path/'action-backup-target')
+    malformed=json.loads(json.dumps(backup));malformed['action_receipts'].append(dict(malformed['action_receipts'][0]))
+    malformed_envelope=s.encrypt(json.dumps(malformed,separators=(',',':')).encode(),password)
+    invalid=c.post('/api/setup/backup/restore',json={'password':password,'envelope':malformed_envelope,'confirm':True})
+    assert invalid.status_code==422
+    with s.db() as db:
+        db.execute("INSERT INTO action_receipts(id,idempotency_key,action,payload_hash,result_json,status,created,updated) VALUES (?,?,?,?,?,?,?,?)",(str(__import__('uuid').uuid4()),action_key,'task.create','0'*64,json.dumps({'record_id':task_id}),'completed',s.now(),s.now()))
+    payload={'password':password,'envelope':exported.json()['envelope'],'confirm':True}
+    conflict=c.post('/api/setup/backup/restore',json=payload)
+    assert conflict.status_code==409
+    with s.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM records').fetchone()[0]==0
+        db.execute('DELETE FROM action_receipts WHERE idempotency_key=?',(action_key,))
+
+    preview=c.post('/api/setup/backup/restore',json={**payload,'confirm':False})
+    assert preview.status_code==200,preview.text
+    assert preview.json()['new_action_receipts']==1 and preview.json()['new_reminder_deliveries']==1 and preview.json()['new_reminder_snoozes']==1
+    restored=c.post('/api/setup/backup/restore',json=payload)
+    assert restored.status_code==200,restored.text
+    assert restored.json()['restored_action_receipts']==1 and restored.json()['restored_reminder_deliveries']==1 and restored.json()['restored_reminder_snoozes']==1
+    with s.db() as db:
+        claim_row=db.execute('SELECT * FROM reminder_delivery_claims WHERE event_id=?',(claim['event_id'],)).fetchone()
+        assert claim_row['delivered_at'] and claim_row['claimed_by']=='' and claim_row['lease_until']==''
+        assert db.execute('SELECT id FROM action_receipts WHERE idempotency_key=?',(action_key,)).fetchone()['id']==receipt_id
+    replay=c.post('/api/actions/execute',json=action_request)
+    assert replay.status_code==201 and replay.json()['replayed'] is True and replay.json()['record']['id']==task_id
+    snooze_replay=c.post('/api/setup/automation/'+reminder['id']+'/snooze',json=snooze_request)
+    assert snooze_replay.status_code==200 and snooze_replay.json()['replayed'] is True and snooze_replay.json()['due']==snoozed.json()['due']
+    repeated=c.post('/api/setup/backup/restore',json=payload)
+    assert repeated.status_code==200 and repeated.json()['restored_action_receipts']==0 and repeated.json()['restored_reminder_deliveries']==0 and repeated.json()['restored_reminder_snoozes']==0
+
 @pytest.mark.parametrize('module,kind',[(m,k[0]) for m,k in s.KINDS.items()])
 def test_records_all_modules(c,module,kind):
     extra={'content':'https://example.com'} if module=='browser' else {'due':'2025-01-01T10:00:00Z'} if module=='automation' else {}
