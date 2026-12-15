@@ -51,8 +51,6 @@
 /* Keep the primary message viewport usable when split view narrows its controls. */
 @media(min-width:761px){.chat-workspace-layout:has(.split-chat-pane)>.main>.chat-session-bar{max-height:116px;flex:0 0 auto;overflow:auto;align-content:flex-start;gap:5px;padding:5px 9px}.chat-workspace-layout:has(.split-chat-pane)>.main .chat-session-bar .chat-check small{display:none}.chat-workspace-layout:has(.split-chat-pane)>.main .chat-session-bar .chat-context-preview{max-height:72px}.chat-workspace-layout:has(.split-chat-pane)>.main .composer-wrap{padding:5px 8px 8px}.chat-workspace-layout:has(.split-chat-pane)>.main .composer{padding:8px 10px}}
 
-.model-compare{display:grid;gap:10px;margin:10px 0;padding:12px;border:1px solid #304b63;border-radius:12px;background:#101b29}.model-compare-head{display:flex;align-items:flex-start;gap:10px}.model-compare-head strong{white-space:nowrap;color:#dff3ff}.model-compare-head span,.model-compare-note{font-size:11px;line-height:1.45;color:var(--muted);margin:0;flex:1}.model-compare-head button{border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}.model-compare-options{display:flex;flex-wrap:wrap;gap:8px}.model-compare-options label,.model-compare-results label{display:flex;align-items:center;gap:6px;font-size:12px}.model-compare>button{justify-self:start;padding:7px 10px;border:1px solid #34556f;border-radius:7px;background:#1b344c;color:inherit}.model-compare-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:8px}.model-compare-results article{min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0d1521}.model-compare-results article.selected{border-color:#69bde8;box-shadow:0 0 0 1px #69bde855}.model-compare-results article header{display:flex;justify-content:space-between;align-items:center;gap:8px}.model-compare-results article header>span,.model-compare-results small{color:var(--muted);font-size:10px}.model-compare-results article p{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.5}.model-compare-results small{display:block;overflow-wrap:anywhere}:root[data-theme=light] .model-compare{background:#f5f9fc;border-color:#cbd5e1}:root[data-theme=light] .model-compare-results article{background:#fff;border-color:#cbd5e1}
-@media(max-width:600px){.model-compare-head{flex-wrap:wrap}.model-compare-head span{flex-basis:calc(100% - 35px)}.model-compare-results{grid-template-columns:1fr}}
 
 /* Keep bounded history navigation available when a chat opens at its latest page. */
 .history-controls{position:sticky;top:0;z-index:2;background:#0b1019;flex-wrap:wrap;}
@@ -60,7 +58,6 @@
 .chat-context-sources{display:flex;flex-wrap:wrap;gap:6px;width:100%;padding:2px 0 6px}.chat-context-sources button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-context-sources button:focus-visible{outline:2px solid var(--accent,#38bdf8);outline-offset:2px}
 .chat-item .chat-open-beside{flex:0 0 auto;min-height:28px;padding:3px 6px;border:1px solid #34465c;border-radius:6px;background:transparent;color:var(--muted);font-size:10px}.chat-item .chat-open-beside:hover:not(:disabled){background:#1b344c;color:#e3f2ff}.chat-item .chat-open-beside:disabled{opacity:.45}
 
-.cloud-comparison-options{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0c1622}.cloud-comparison-options h4{margin:0;color:#dff3ff}.cloud-comparison-options .voice-actions{align-items:flex-end}.cloud-comparison-options label:not(.chat-check){display:grid;gap:4px;font-size:12px}.cloud-comparison-options select{max-width:min(100%,420px)}.cloud-comparison-options a{color:#7fd5ff}
 
 /* Protected attachment previews reuse the managed-file modal with decoded bytes held only in memory. */
 .managed-file-preview{position:fixed;inset:5vh 5vw;z-index:1000;display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;padding:14px;border:1px solid #34556f;border-radius:12px;background:#0b1019;box-shadow:0 20px 80px #000c}.managed-file-preview>div{display:flex;justify-content:space-between;align-items:center;gap:12px}.managed-file-preview img,.managed-file-preview video,.managed-file-preview iframe{width:100%;height:100%;min-height:0;object-fit:contain;border:0;background:#080d14}.managed-file-preview audio{width:min(100%,720px);align-self:center;justify-self:center}
@@ -92,10 +89,4 @@
 .chat-workspace-layout.workspace-floating-only:not([hidden]){display:contents!important}
 .workspace-floating-only>.main,.workspace-floating-only>.workspace-module-panel,.workspace-floating-only>.workspace-split-item>.split-divider,.workspace-floating-only>.workspace-split-item>.split-chat-pane:not(.floating){display:none!important}
 
-/* Keep model comparison usable when the desktop window has a short viewport. */
-.model-compare{position:fixed;z-index:1000;left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;margin:0;overscroll-behavior:contain;box-shadow:0 22px 80px #000b}
-.model-compare-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 12px}
-.model-compare-head strong{grid-column:1;grid-row:1;white-space:normal}
-.model-compare-head span,.model-compare-head small{grid-column:1;min-width:0}
-.model-compare-head button{grid-column:2;grid-row:1;justify-self:end}
-@media(max-width:600px){.model-compare{width:calc(100vw - 20px);max-height:calc(100dvh - 20px);padding:10px}.model-compare-options{gap:6px}}
+.model-picker-help{font-size:11px;color:var(--muted)}

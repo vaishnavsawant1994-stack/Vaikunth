@@ -749,7 +749,7 @@ async def chat(request: ChatRequest, http_request: Request):
         selection=select_local_model(tags,prompt=request.messages[-1].content,
             free_ram_bytes=ai_setup.available_ram_bytes() or 0,preferred_model=request.local_model)
         if selection is None:
-            raise HTTPException(409,'No installed chat-capable local model fits the current available-memory budget. Choose a model manually or free system memory.')
+            raise HTTPException(409,'No installed local model is currently available for Auto. Choose an installed model or free system memory.')
         model=selection.model
         selected=ai_setup.Selection(provider='local',model=model)
     elif request.local_model:
