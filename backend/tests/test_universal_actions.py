@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 import uuid
 
 from fastapi.testclient import TestClient
@@ -125,6 +126,12 @@ def test_action_completion_undo_survives_encrypted_backup_restore(monkeypatch,tm
     password='synthetic task completion backup'
     exported=c.post('/api/setup/backup/export',json={'password':password});assert exported.status_code==200,exported.text
     monkeypatch.setattr(sp,'ROOT',tmp_path/'completion-restore')
+    backup=sp.decrypt(exported.json()['envelope'],password)
+    receipt_payload=json.loads(backup['action_receipts'][0]['result_json']);receipt_payload['applied_hash']='0'*64
+    backup['action_receipts'][0]['result_json']=json.dumps(receipt_payload,separators=(',',':'))
+    malformed=sp.encrypt(json.dumps(backup,separators=(',',':')).encode(),password)
+    invalid=c.post('/api/setup/backup/restore',json={'password':password,'envelope':malformed,'confirm':True})
+    assert invalid.status_code==422
     restored=c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':True})
     assert restored.status_code==200,restored.text
     task_after=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]

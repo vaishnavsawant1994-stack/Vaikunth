@@ -1162,7 +1162,7 @@ def _backup_datetime(value):
     if parsed.tzinfo is None:raise ValueError()
     return parsed.astimezone(timezone.utc).isoformat()
 
-def validate_backup_action_receipts(items):
+def validate_backup_action_receipts(items,record_map=None):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
     allowed={'task.create','task.complete','note.create','reminder.create'};keys=set();ids=set();result=[]
     for item in items:
@@ -1176,6 +1176,9 @@ def validate_backup_action_receipts(items):
         record_id=str(uuid.UUID(result_payload['record_id']))
         if item['action']=='task.complete':
             if set(result_payload)!={'record_id','previous_status','applied_hash'} or result_payload['previous_status'] not in ('active','review') or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
+            if item['status']=='completed':
+                task=(record_map or {}).get(record_id)
+                if not task or task.module!='workspace' or task.kind!='task' or task.status!='done' or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
             normalized_result={'record_id':record_id,'previous_status':result_payload['previous_status'],'applied_hash':result_payload['applied_hash']}
         else:
             if set(result_payload)!={'record_id'}:raise ValueError()
@@ -1277,7 +1280,7 @@ def restore_backup(p:Restore,request:Request):
         if data['version']<3 and 'private_attachments' in data:raise ValueError()
         private_incoming=validate_private_backup_attachments(data.get('private_attachments',[]),snapshot,record_map)
         if data['version']<3 and any(key in data for key in ('action_receipts','reminder_deliveries','reminder_snoozes')):raise ValueError()
-        backup_receipts=validate_backup_action_receipts(data.get('action_receipts',[]))
+        backup_receipts=validate_backup_action_receipts(data.get('action_receipts',[]),record_map)
         backup_deliveries,backup_snoozes=validate_backup_reminder_state(data.get('reminder_deliveries',[]),data.get('reminder_snoozes',[]),record_map)
         for item in data.get('attachments',[]):
             ident=str(uuid.UUID(item['id']));record_id=str(uuid.UUID(item['record_id']))
