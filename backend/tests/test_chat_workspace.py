@@ -1432,6 +1432,8 @@ def test_private_ai_analysis_and_summary_history_are_sealed_and_backup_safe(api,
         raw_summary=c.execute('SELECT source_message_ids,summary,source_fingerprint FROM chat_summary_versions WHERE id=?',(version_id,)).fetchone()
         assert raw_suggestion.startswith('private1.') and 'SYNTHETIC_SUMMARY_SECRET' not in raw_suggestion
         assert raw_summary['summary'].startswith('private1.') and raw_summary['source_message_ids']=='[]' and raw_summary['source_fingerprint']==''
+    locked=api.post(P+f"/folders/{protected['id']}/lock")
+    assert locked.status_code==200,locked.text
     password='synthetic derived-data backup password'
     backup=api.post('/api/setup/backup/export',json={'password':password})
     assert backup.status_code==200,backup.text
