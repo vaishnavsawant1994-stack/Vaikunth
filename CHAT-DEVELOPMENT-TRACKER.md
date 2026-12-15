@@ -1,3 +1,8 @@
+# 2026-12-16 CHAT-L Voice playback failure cleanup
+
+- Voice blob playback now releases the active audio element and object URL and clears speaking state when output-device setup or browser playback fails. Cleanup is generation-scoped, so a late failure cannot stop newer playback. Focused regression: **3/3**; current frontend suite: **222/222**; TypeScript/Vite build passed (**635.30 KB JS**, existing >500 KB chunk warning).
+- This is source-level regression evidence only; no phase acceptance is claimed. Physical microphone/speaker capture and playback, integrated browser/native media interaction, Live Voice with real providers/accounts, and packaged Windows Voice/installer lifecycle remain unverified.
+
 # 2026-12-16 integrated CHAT-I/J regression checkpoint
 
 - Current local source passed the complete regression: **457 backend tests**, **219 frontend tests**, TypeScript and Vite build, Rust **21/21**, Cargo check, and desktop runtime/security **3/3**. The build retains the existing >500 KB JavaScript chunk warning. The Windows CI run for preceding commit `7ee8132` passed; these additional source changes are not yet committed or CI-verified.
@@ -10,6 +15,11 @@
 - CHAT-I remains **Partial**: this closes a server-side local-routing boundary only. Packaged Windows source selection, native split inference, and remaining cancellation/error/recovery acceptance are still open.
 
 # 2026-12-16 CHAT-J protected attachment upload scope recheck
+
+# 2026-12-16 integrated CHAT-I/J/L regression checkpoint
+
+- Integrated source now includes disconnect-aware Gemini request cancellation, an ordinary Local AI loopback-only guard, final-transaction protected-attachment scope revalidation with staged-file cleanup, and generation-scoped voice playback failure cleanup. `scripts/test-all.ps1` passed **460 backend tests** and **223 frontend tests**, TypeScript checking, and Vite production build (**638.21 KB JS / 186.02 KB gzip**, existing >500 KB chunk warning). `scripts/test-desktop.ps1` passed **23 Rust tests**, Cargo check, and **3 runtime/security tests**. No external Gemini request or physical media test was performed.
+- The local backend/frontend/Rust/runtime checks passed on the combined working tree. Windows CI run **49619701973** passed for the preceding commit `617f6b1`; these latest source changes require a new exact-source CI run after commit. CHAT-I, CHAT-J, CHAT-L remain **Partial**: packaged Windows source/cancellation and inference gates, protected/generated attachment and installed-package lifecycle gates, and physical mic/speaker plus real provider/live media gates remain open. CHAT-P/v0.8 remains unqualified.
 
 - Protected Chat attachment upload now revalidates the canonical chat’s protected-folder ancestor and unlocked key inside the final write transaction. If the folder is locked or its key scope changes during file encryption, the upload fails and staged ciphertext is cleaned up. Deterministic lock-during-upload regression confirms HTTP 423, zero attachment rows, and no staged blob.
 - Verification: focused tests **2/2**; full `backend/tests/test_setup_platform.py` **78/78**; `git diff --check` passed. This is API/regression evidence only; packaged-native protected/generated-file workflows, protected media playback, installer upgrade/reinstall preservation, and broader transcription-quality evidence remain outstanding. CHAT-J is not accepted by this change.
@@ -2106,3 +2116,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Persisted provider preference in canonical chat metadata and reference-only workspace snapshots. Existing v2 snapshots without the field safely default to `default`; no snapshot content or Temporary Chat data was added. The request policy is shared by primary and split Chat paths. A real Playwright browser run selected Local AI and sent a synthetic `LOCAL_SOURCE_OK` prompt; the installed model returned the marker and local provenance. Screenshot: `output/playwright/chat-i-source-selection-2026-12-15.png`; browser console had zero errors and warnings (one informational React DevTools message).
 - Verification on source working tree: `scripts/test-all.ps1` passed **424 backend tests**, **215 frontend tests**, TypeScript and Vite (615.02 KB JS, 179.75 KB gzip; existing large-chunk warning). `scripts/test-desktop.ps1` passed **Rust 20/20**, Cargo check, and runtime/security **3/3**. `npm run desktop:build` produced the v0.7.0 x64 NSIS installer (**118.29 MiB**). Interactive native acceptance remains open: the installed Computer Use node module cannot resolve `@oai/sky` in this execution environment. Focused `backend/tests/test_chat.py` passed **56** tests.
 - This implementation slice is accepted locally. CHAT-I remains **Partial** pending actual packaged Windows interaction for per-chat source switching and the separately listed native cancellation/error cases. No external Gemini request was sent; no new exact-source CI run has been observed yet. CHAT-P/v0.8 remains unqualified.
+
+# 2026-12-16 CHAT-I Gemini request cancellation
+
+- Main configured Air AI chat now uses the disconnect-aware provider helper. When the originating request is cancelled or its caller disconnects, the Gemini task is cancelled and the durable request is marked `cancelled`. Deterministic regression uses a synthetic disconnected request and a fake provider task; focused `backend/tests/test_chat.py` passed **60/60**. No real provider request was made.
+- This is backend implementation/test evidence only; it does not establish browser or packaged Windows cancellation acceptance. Provider-side billing/usage after an in-flight cancellation remains unverified. CHAT-I and CHAT-P remain partial/pending as tracked; v0.8 is not qualified.

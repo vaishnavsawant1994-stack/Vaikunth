@@ -777,7 +777,10 @@ async def chat(request: ChatRequest, http_request: Request):
         prior=begin_request(selected.provider,model)
         if prior is not None:return {**prior,'request_id':request.request_id}
         try:
-            reply=await ai_setup.cloud_chat(selected,[m.model_dump() for m in request.messages],SYSTEM)
+            # Keep Air AI cancellation tied to the originating Chat request.
+            # The helper cancels the provider task when this WebView aborts or
+            # closes its request, matching the local inference path.
+            reply=await cloud_chat_for_client(http_request,selected,[m.model_dump() for m in request.messages],SYSTEM)
             result={"reply":reply,"model":model,"provider":selected.provider,"request_id":request.request_id}
             end_request('completed',result);return result
         except asyncio.CancelledError:

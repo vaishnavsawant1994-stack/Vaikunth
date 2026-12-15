@@ -265,6 +265,57 @@ def test_execute_needs_explicit_approval_and_reminder_due_time(monkeypatch,tmp_p
     due=(datetime.now(timezone.utc)+timedelta(minutes=5)).replace(microsecond=0).isoformat()
     assert c.post('/api/actions/execute',json={'action':'reminder.create',**common,'due':due,'approved':True}).status_code==201
 
+def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    preview=c.post('/api/actions/preview',json={'instruction':'open Notepad'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='application.open' and plan['title']=='Notepad'
+    for unsafe in ('open notepad.exe','open Notepad C:\\secret.txt','open Notepad --help','launch calculator'):
+        assert c.post('/api/actions/preview',json={'instruction':unsafe}).status_code==422
+    key=str(uuid.uuid4())
+    assert c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':False}).status_code==403
+    tampered={**plan,'title':'C:\\Users\\owner\\evil.exe'}
+    assert c.post('/api/actions/execute',json={**tampered,'idempotency_key':str(uuid.uuid4()),'approved':True}).status_code==422
+    accepted=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True})
+    assert accepted.status_code==201,accepted.text
+    result=accepted.json();assert result['record']['kind']=='application' and result['native_launch']=={'app_id':'notepad','status':'pending'}
+    replay=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True})
+    assert replay.status_code==201 and replay.json()['replayed'] is True and replay.json()['receipt_id']==result['receipt_id']
+    claim_path=f"/api/actions/receipts/{result['receipt_id']}/native-launch/claim"
+    first_claim=c.post(claim_path,json={});assert first_claim.status_code==200 and first_claim.json()=={'should_launch':True,'app_id':'notepad','status':'launching'}
+    retry_claim=c.post(claim_path,json={});assert retry_claim.status_code==200 and retry_claim.json()['should_launch'] is False and retry_claim.json()['status']=='launching'
+    complete_path=f"/api/actions/receipts/{result['receipt_id']}/native-launch/complete"
+    complete=c.post(complete_path,json={'status':'launched','process_id':1234});assert complete.status_code==200 and complete.json()['status']=='launched'
+    assert c.post(complete_path,json={'status':'launched','process_id':1234}).json()['replayed'] is True
+    assert c.post(claim_path,json={}).json()['should_launch'] is False
+    with sp.db() as db:
+        row=db.execute('SELECT action,result_json FROM action_receipts WHERE id=?',(result['receipt_id'],)).fetchone()
+        assert row['action']=='application.open' and json.loads(row['result_json'])['native_launch']['process_id']==1234
+        assert db.execute("SELECT COUNT(*) FROM action_receipts WHERE action='application.open'").fetchone()[0]==1
+    assert c.post(f"/api/actions/receipts/{result['receipt_id']}/undo",json={'approved':True}).status_code==409
+
+def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
+    now=datetime.now(timezone.utc).isoformat();rows=[];record_map={};actions=[
+        'task.create','note.create','document.create','preference.remember','reminder.create',
+        'project.create','timer.create','calendar_event.create','application.open',
+    ]
+    for action in actions:
+        ident=str(uuid.uuid4());key=str(uuid.uuid4())
+        payload={'record_id':'','native_launch':{'app_id':'notepad','status':'pending'}} if action=='application.open' else {'record_id':str(uuid.uuid4())}
+        rows.append({'id':ident,'idempotency_key':key,'action':action,'payload_hash':'a'*64,
+            'result_json':json.dumps(payload,separators=(',',':')),'status':'completed','created':now,'updated':now})
+    task_id=str(uuid.uuid4());task=sp.Record(module='workspace',kind='task',title='Restored done task',content='Synthetic',status='done')
+    task_hash=__import__('hashlib').sha256(task.model_dump_json().encode()).hexdigest()
+    record_map[task_id]=task
+    rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'task.complete','payload_hash':'b'*64,
+        'result_json':json.dumps({'record_id':task_id,'previous_status':'active','applied_hash':task_hash},separators=(',',':')),
+        'status':'completed','created':now,'updated':now})
+    restored=sp.validate_backup_action_receipts(rows,record_map)
+    assert {row['action'] for row in restored}==set(actions+['task.complete'])
+    app_receipt=next(row for row in restored if row['action']=='application.open')
+    launch=json.loads(app_receipt['result_json'])['native_launch']
+    assert launch['status']=='interrupted'
+
 def test_action_receipt_undo_removes_only_its_record_and_is_idempotent(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     action={'action':'note.create','title':'Meeting note','content':'Synthetic meeting note','due':'','confirmation_required':True,'idempotency_key':str(uuid.uuid4()),'approved':True}

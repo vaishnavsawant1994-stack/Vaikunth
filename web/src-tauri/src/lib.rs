@@ -2,6 +2,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use std::{
     net::{SocketAddr, TcpListener},
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -1008,6 +1009,194 @@ fn desktop_open_main_window(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "Main Vaikunth window could not be focused.".to_string())
 }
 
+fn builtin_app_spec(app_id: &str) -> Option<(&'static str, &'static str)> {
+    match app_id {
+        // Deliberately a fixed executable name with no user-controlled arguments/path.
+        "notepad" => Some(("Notepad", "notepad.exe")),
+        _ => None,
+    }
+}
+
+fn resolve_builtin_app_path_in(
+    system_directory: &Path,
+    app_id: &str,
+) -> Result<(&'static str, PathBuf), String> {
+    if !system_directory.is_absolute()
+        || system_directory
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return Err("The operating system system directory is invalid.".to_string());
+    }
+    let (title, executable) = builtin_app_spec(app_id)
+        .ok_or_else(|| "This built-in application is not allowlisted.".to_string())?;
+    Ok((title, system_directory.join(executable)))
+}
+
+#[cfg(windows)]
+fn windows_system_directory() -> Result<PathBuf, String> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = vec![0u16; 32768];
+    let length = unsafe {
+        windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+        )
+    } as usize;
+    if length == 0 || length >= buffer.len() {
+        return Err("The Windows system directory could not be resolved.".to_string());
+    }
+    buffer.truncate(length);
+    Ok(PathBuf::from(std::ffi::OsString::from_wide(&buffer)))
+}
+
+fn validate_builtin_app_approval(app_id: &str, approved: bool) -> Result<(), &'static str> {
+    if builtin_app_spec(app_id).is_none() {
+        return Err("application is not allowlisted");
+    }
+    if !approved {
+        return Err("explicit approval is required");
+    }
+    Ok(())
+}
+
+fn spawn_builtin_app_with<F>(
+    system_directory: &Path,
+    app_id: &str,
+    approved: bool,
+    launch: F,
+) -> Result<(&'static str, u32), String>
+where
+    F: FnOnce(&Path) -> std::io::Result<u32>,
+{
+    validate_builtin_app_approval(app_id, approved).map_err(str::to_string)?;
+    let (title, executable) = resolve_builtin_app_path_in(system_directory, app_id)?;
+    let process_id =
+        launch(&executable).map_err(|error| format!("{title} could not be opened: {error}"))?;
+    if process_id == 0 {
+        return Err("The operating system did not return a valid process ID.".to_string());
+    }
+    Ok((title, process_id))
+}
+
+#[derive(Deserialize)]
+struct NativeLaunchClaim {
+    should_launch: bool,
+    app_id: String,
+    status: String,
+    #[serde(default)]
+    process_id: u32,
+}
+
+#[derive(Serialize)]
+struct NativeAppExecutionResult {
+    receipt_id: String,
+    status: String,
+    process_id: u32,
+}
+
+fn desktop_action_request(
+    client: &Client,
+    base_url: &str,
+    token: &str,
+    receipt_id: &str,
+    operation: &str,
+    body: Option<serde_json::Value>,
+) -> Result<reqwest::blocking::Response, String> {
+    let url = format!("{base_url}/api/actions/receipts/{receipt_id}/native-launch/{operation}");
+    let mut request = client.post(url).header("X-Vaikunth-Token", token);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    request.send().map_err(|_| {
+        "The approved native action could not reach Vaikunth's authenticated local API.".to_string()
+    })
+}
+
+#[tauri::command]
+fn desktop_execute_approved_builtin_app(
+    receipt_id: String,
+    runtime: State<'_, Runtime>,
+) -> Result<NativeAppExecutionResult, String> {
+    let receipt_id = uuid::Uuid::parse_str(&receipt_id)
+        .map_err(|_| "A valid approved action receipt is required.".to_string())?
+        .to_string();
+    #[cfg(not(windows))]
+    return Err(
+        "Allowlisted built-in application actions are available only on Windows.".to_string(),
+    );
+    #[cfg(windows)]
+    {
+        let system_directory = windows_system_directory()?;
+        let (base_url, token) = {
+            let state = runtime
+                .0
+                .lock()
+                .map_err(|_| "Runtime state unavailable".to_string())?;
+            if state.base_url.is_empty() || state.token.is_empty() {
+                return Err("The authenticated Vaikunth runtime is unavailable.".to_string());
+            }
+            (state.base_url.clone(), state.token.clone())
+        };
+        let client = Client::builder()
+            .timeout(Duration::from_secs(3))
+            .no_proxy()
+            .build()
+            .map_err(|_| "HTTP client unavailable".to_string())?;
+        let response = desktop_action_request(
+            &client,
+            &base_url,
+            &token,
+            &receipt_id,
+            "claim",
+            Some(serde_json::json!({})),
+        )?;
+        if !response.status().is_success() {
+            return Err(
+                "The native app launch was not authorized by the approved Action Desk receipt."
+                    .to_string(),
+            );
+        }
+        let claim: NativeLaunchClaim = response
+            .json()
+            .map_err(|_| "The approved launch claim was invalid.".to_string())?;
+        if !claim.should_launch {
+            return Ok(NativeAppExecutionResult {
+                receipt_id,
+                status: claim.status,
+                process_id: claim.process_id,
+            });
+        }
+        if claim.app_id != "notepad" {
+            return Err("The approved application is not in the native allowlist.".to_string());
+        }
+        let spawned =
+            spawn_builtin_app_with(&system_directory, &claim.app_id, true, |executable| {
+                Command::new(executable).spawn().map(|child| child.id())
+            });
+        let (status, process_id) = match spawned {
+            Ok((_title, process_id)) => ("launched", process_id),
+            Err(_) => ("failed", 0),
+        };
+        let completed = desktop_action_request(
+            &client,
+            &base_url,
+            &token,
+            &receipt_id,
+            "complete",
+            Some(serde_json::json!({"status":status,"process_id":process_id})),
+        )?;
+        if !completed.status().is_success() {
+            return Err("The app launch result could not be saved. The receipt remains claimed and will not launch a duplicate.".to_string());
+        }
+        Ok(NativeAppExecutionResult {
+            receipt_id,
+            status: status.to_string(),
+            process_id,
+        })
+    }
+}
+
 #[tauri::command]
 fn desktop_close_mini_window(
     app: tauri::AppHandle,
@@ -1097,6 +1286,7 @@ pub fn run() {
             desktop_runtime_config,
             desktop_status,
             desktop_notify,
+            desktop_execute_approved_builtin_app,
             desktop_open_chat_window,
             desktop_dock_chat_window,
             desktop_restorable_chat_ids,
@@ -1266,6 +1456,48 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_application_actions_require_allowlist_and_explicit_approval() {
+        assert_eq!(
+            builtin_app_spec("notepad"),
+            Some(("Notepad", "notepad.exe"))
+        );
+        assert_eq!(builtin_app_spec("calculator"), None);
+        assert_eq!(builtin_app_spec("../../notepad.exe"), None);
+        assert_eq!(builtin_app_spec("notepad.exe --help"), None);
+        assert!(validate_builtin_app_approval("notepad", false).is_err());
+        assert!(validate_builtin_app_approval("notepad", true).is_ok());
+        assert!(validate_builtin_app_approval("calculator", true).is_err());
+    }
+
+    #[test]
+    fn builtin_application_launch_uses_only_the_fixed_executable_and_can_be_mocked() {
+        let system_directory = PathBuf::from(r"C:\Windows\System32");
+        let resolved = resolve_builtin_app_path_in(&system_directory, "notepad").unwrap();
+        assert_eq!(resolved, ("Notepad", system_directory.join("notepad.exe")));
+        assert!(resolve_builtin_app_path_in(Path::new("relative"), "notepad").is_err());
+        assert!(resolve_builtin_app_path_in(&system_directory, "../../evil.exe").is_err());
+        let mut seen = PathBuf::new();
+        let result = spawn_builtin_app_with(&system_directory, "notepad", true, |executable| {
+            seen = executable.to_path_buf();
+            Ok(77)
+        })
+        .unwrap();
+        assert_eq!(seen, system_directory.join("notepad.exe"));
+        assert_eq!(result, ("Notepad", 77));
+        let mut called = false;
+        assert!(
+            spawn_builtin_app_with(&system_directory, "../../notepad.exe", true, |_| {
+                called = true;
+                Ok(88)
+            })
+            .is_err()
+        );
+        assert!(!called);
+        assert!(spawn_builtin_app_with(&system_directory, "notepad", false, |_| Ok(88)).is_err());
+        assert!(spawn_builtin_app_with(&system_directory, "notepad", true, |_| Ok(0)).is_err());
+    }
 
     #[test]
     fn tray_preference_defaults_off_and_uses_only_absolute_override_paths() {

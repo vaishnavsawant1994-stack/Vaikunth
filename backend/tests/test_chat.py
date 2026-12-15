@@ -406,6 +406,44 @@ def test_aborted_cloud_comparison_cancels_provider_request(monkeypatch):
     asyncio.run(run())
     assert cancelled==[True]
 
+def test_aborted_configured_cloud_chat_cancels_provider_and_marks_request_cancelled(monkeypatch):
+    from types import SimpleNamespace
+    cancelled=[]
+    lifecycle=[]
+    request_id='00000000-0000-4000-8000-000000000123'
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='google',model='gemini-test',cloud_allowed=True))
+    monkeypatch.setattr(main.chat_workspace,'scoped_context',lambda *args:None)
+    monkeypatch.setattr(main.chat_workspace,'inference_context',lambda *args:[{'role':'user','content':'Synthetic cancellation prompt.'}])
+    def begin(*args,**kwargs):
+        lifecycle.append('running')
+        return {'status':'running'}
+    monkeypatch.setattr(main.chat_workspace,'begin_inference_request',begin)
+    monkeypatch.setattr(main.chat_workspace,'finish_inference_request',lambda *args,**kwargs:lifecycle.append(kwargs.get('status') or args[2]))
+    async def fake_cloud(*args,**kwargs):
+        try:await asyncio.Event().wait()
+        except asyncio.CancelledError:cancelled.append(True);raise
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',fake_cloud)
+
+    class DisconnectedRequest:
+        url=SimpleNamespace(hostname='testserver')
+        headers={}
+        checks=0
+        async def is_disconnected(self):
+            self.checks+=1
+            return True
+    disconnected=DisconnectedRequest()
+    async def run():
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(main.chat(
+                main.ChatRequest(workspace_chat_id='synthetic-chat',request_id=request_id,
+                    messages=[main.Message(role='user',content='Synthetic cancellation prompt.')]),
+                disconnected),timeout=1)
+
+    asyncio.run(run())
+    assert disconnected.checks>0
+    assert cancelled==[True]
+    assert lifecycle==['running','cancelled']
+
 def test_aborted_comparison_cancels_the_in_flight_local_model_request(monkeypatch):
     cancelled=[]
 

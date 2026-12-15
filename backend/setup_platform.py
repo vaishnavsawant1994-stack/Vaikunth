@@ -1190,7 +1190,7 @@ def _backup_datetime(value):
 
 def validate_backup_action_receipts(items,record_map=None):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
-    allowed={'task.create','task.complete','note.create','reminder.create'};keys=set();ids=set();result=[]
+    allowed={'task.create','task.complete','note.create','document.create','preference.remember','reminder.create','project.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
         ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))
@@ -1199,14 +1199,25 @@ def validate_backup_action_receipts(items,record_map=None):
         if not isinstance(item['result_json'],str) or len(item['result_json'])>256:raise ValueError()
         result_payload=json.loads(item['result_json'])
         if not isinstance(result_payload,dict):raise ValueError()
-        record_id=str(uuid.UUID(result_payload['record_id']))
+        if item['action']=='application.open':
+            if set(result_payload)!={'record_id','native_launch'} or result_payload['record_id']!='':raise ValueError()
+            launch=result_payload['native_launch']
+            if not isinstance(launch,dict) or launch.get('app_id')!='notepad' or launch.get('status') not in ('pending','launching','launched','failed','interrupted'):raise ValueError()
+            process_id=launch.get('process_id',0)
+            if not isinstance(process_id,int) or process_id<0 or process_id>2**32-1:raise ValueError()
+            # Restored approvals never cause a process launch. In-flight work becomes
+            # explicit interrupted history and requires a new user-approved action.
+            restored_status=launch['status'] if launch['status'] in ('launched','failed') else 'interrupted'
+            normalized_result={'record_id':'','native_launch':{'app_id':'notepad','status':restored_status,'process_id':process_id if restored_status=='launched' else 0}}
+        else:
+            record_id=str(uuid.UUID(result_payload['record_id']))
         if item['action']=='task.complete':
             if set(result_payload)!={'record_id','previous_status','applied_hash'} or result_payload['previous_status'] not in ('active','review') or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
             if item['status']=='completed':
                 task=(record_map or {}).get(record_id)
                 if not task or task.module!='workspace' or task.kind!='task' or task.status!='done' or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
             normalized_result={'record_id':record_id,'previous_status':result_payload['previous_status'],'applied_hash':result_payload['applied_hash']}
-        else:
+        elif item['action']!='application.open':
             if set(result_payload)!={'record_id'}:raise ValueError()
             normalized_result={'record_id':record_id}
         created=_backup_datetime(item['created']);updated=_backup_datetime(item['updated'])
