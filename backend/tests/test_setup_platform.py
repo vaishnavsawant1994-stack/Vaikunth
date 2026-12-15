@@ -896,6 +896,7 @@ def test_due_and_repeat(c):
     r=create(c,'automation','reminder',due='2020-01-01T00:00:00Z')
     assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).json()['status']=='done'
     assert c.post('/api/setup/automation/'+r['id']+'/complete',json={}).status_code==409
+    assert c.post('/api/setup/records',json={'module':'automation','kind':'timer','title':'Invalid repeating timer','content':'Timer','due':'2030-01-01T00:00:00Z','repeat_days':1}).status_code==422
 
 def test_calculator(c):
     for op,n in [('add',10),('subtract',6),('multiply',16),('divide',4)]:assert c.post('/api/setup/tools/calculate',json={'operation':op,'a':8,'b':2}).json()['value']==n
@@ -917,6 +918,17 @@ def test_backup_real_roundtrip(c,monkeypatch,tmp_path):
     change={k:v for k,v in r.items() if k in s.Record.model_fields};change['content']='changed';assert c.put('/api/setup/records/'+a['id'],json=change).status_code==200
     assert c.post('/api/setup/backup/restore',json={**data,'confirm':True}).status_code==409
     assert c.get('/api/setup/records',params={'module':'memory'}).json()['records'][0]['content']=='changed'
+
+def test_countdown_timer_survives_encrypted_backup_restore(c,monkeypatch,tmp_path):
+    timer=create(c,'automation','timer',title='Backup countdown timer',content='Synthetic timer state',due='2030-01-01T00:00:00Z')
+    password='timer-backup-roundtrip-password'
+    envelope=c.post('/api/setup/backup/export',json={'password':password}).json()['envelope']
+    monkeypatch.setattr(s,'ROOT',tmp_path/'timer-restore')
+    request={'password':password,'envelope':envelope,'confirm':False}
+    assert c.post('/api/setup/backup/restore',json=request).json()['new_records']==1
+    restored=c.post('/api/setup/backup/restore',json={**request,'confirm':True});assert restored.json()['restored']==1
+    record=c.get('/api/setup/records',params={'module':'automation','query':'Backup countdown timer'}).json()['records'][0]
+    assert (record['id'],record['kind'],record['due'])==(timer['id'],'timer','2030-01-01T00:00:00+00:00')
 
 def test_request_guard_and_audit(c):
     assert c.get('/api/setup/status',headers={'Origin':'https://evil.example'}).status_code==403

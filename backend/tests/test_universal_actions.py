@@ -64,6 +64,24 @@ def test_action_desk_creates_canonical_workspace_project(monkeypatch,tmp_path):
     assert undo.status_code==200,undo.text
     assert c.get('/api/setup/records?module=workspace&query=Release%20readiness').json()['records']==[]
 
+def test_action_desk_creates_bounded_countdown_timer(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    preview=c.post('/api/actions/preview',json={'instruction':'set timer for 15 minutes to Stretch break'});assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='timer.create' and plan['title']=='Stretch break'
+    due=datetime.fromisoformat(plan['due'].replace('Z','+00:00'))
+    assert timedelta(minutes=14)<due-datetime.now(timezone.utc)<timedelta(minutes=16)
+    request={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True}
+    result=c.post('/api/actions/execute',json=request)
+    assert result.status_code==201,result.text
+    timer=result.json()['record'];assert (timer['module'],timer['kind'],timer['title'])==('automation','timer','Stretch break')
+    assert timer['repeat_days']==0 and timer['due']==plan['due']
+    replay=c.post('/api/actions/execute',json=request);assert replay.status_code==201 and replay.json()['replayed'] is True and replay.json()['record']['id']==timer['id']
+    assert c.get('/api/setup/automation/due').json()['records']==[]
+    undo=c.post('/api/actions/receipts/'+result.json()['receipt_id']+'/undo',json={'approved':True});assert undo.status_code==200
+    assert c.get('/api/setup/records?module=automation&query=Stretch%20break').json()['records']==[]
+    for instruction in ('set timer for 0 minutes','set timer for 1441 minutes','set timer for 25 hours'):
+        assert c.post('/api/actions/preview',json={'instruction':instruction}).status_code==422
+
 def test_execute_creates_one_canonical_task_and_replay_is_idempotent(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path);key=str(uuid.uuid4())
     action={'action':'task.create','title':'Finish the Vaikunth checklist','content':'Finish the Vaikunth checklist','due':'','confirmation_required':True,'idempotency_key':key,'approved':True}

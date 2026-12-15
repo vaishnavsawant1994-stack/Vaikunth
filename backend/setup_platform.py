@@ -214,7 +214,7 @@ KINDS = {
     'browser': ('bookmark',),
     'connections': ('reference',),
     'agents': ('profile',),
-    'automation': ('reminder',),
+    'automation': ('reminder','timer'),
     'workspace': ('project','list','task','goal','note'),
     'communication': ('draft','contact','meeting'),
     'creation': ('document','brief','code'),
@@ -461,8 +461,8 @@ def validate_record(r):
             # imports remain accepted and are migrated into chat_messages on access.
             if messages!=[] and (not isinstance(messages,list) or not 1<=len(messages)<=40 or any(not isinstance(m,dict) or set(m)!={'role','content'} or m['role'] not in ('user','assistant') or not isinstance(m['content'],str) or not 1<=len(m['content'])<=12000 or not m['content'].strip() for m in messages)):raise ValueError()
         except (ValueError,TypeError,KeyError):raise HTTPException(422,'Invalid saved conversation.')
-    if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders require a due date.')
-    if r.repeat_days and r.module!='automation': raise HTTPException(422,'Only reminders may repeat.')
+    if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders and timers require a due date.')
+    if r.repeat_days and (r.module!='automation' or r.kind!='reminder'): raise HTTPException(422,'Only reminders may repeat.')
     if r.parent_id:
         try:
             if str(uuid.UUID(r.parent_id))!=r.parent_id:raise ValueError()
@@ -1052,7 +1052,7 @@ def complete(ident:str,request:Request):
     voice.guard(request)
     with db() as c:
         c.execute('BEGIN IMMEDIATE');r=get_record(c,ident)
-        if r['module']!='automation' or r['status']!='active':raise HTTPException(409,'Not an active reminder.')
+        if r['module']!='automation' or r['status']!='active':raise HTTPException(409,'Not an active reminder or timer.')
         if r['repeat_days']:
             r['due']=(max(datetime.now(timezone.utc),datetime.fromisoformat(r['due']))+timedelta(days=r['repeat_days'])).isoformat()
         else:r['status']='done'

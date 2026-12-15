@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','note.create','reminder.create','project.create']
+    action:Literal['task.create','note.create','reminder.create','project.create','timer.create']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -41,6 +41,7 @@ REGISTRY={
     'note.create':{'module':'knowledge','kind':'note','due_required':False},
     'reminder.create':{'module':'automation','kind':'reminder','due_required':True},
     'project.create':{'module':'workspace','kind':'project','due_required':False},
+    'timer.create':{'module':'automation','kind':'timer','due_required':True},
 }
 
 def interpret_instruction(instruction:str)->ActionPreview:
@@ -50,6 +51,14 @@ def interpret_instruction(instruction:str)->ActionPreview:
     if match:
         title=match.group(1).strip()
         return ActionPreview(action='project.create',title=title,content=title)
+    match=re.fullmatch(r'(?:set|start)\s+(?:a\s+)?timer\s+for\s+(\d{1,4})\s+(minutes?|hours?)(?:\s+to\s+(.{3,160}))?',text,re.I)
+    if match:
+        amount=int(match.group(1));unit=match.group(2).lower();label=(match.group(3) or '').strip()
+        maximum=1440 if unit.startswith('minute') else 24
+        if amount<1 or amount>maximum:raise HTTPException(422,'Timer duration must be between 1 and 1,440 minutes or 1 and 24 hours.')
+        delta=timedelta(minutes=amount) if unit.startswith('minute') else timedelta(hours=amount)
+        title=label[:160] if label else f'Timer {amount} {unit}'
+        return ActionPreview(action='timer.create',title=title,content=f'Countdown timer for {amount} {unit}'+(f': {label}' if label else ''),due=(datetime.now(timezone.utc)+delta).isoformat())
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?subtask\s*[:\-]\s*(.{3,160}?)\s+(?:under|to)\s+task\s*[:\-]\s*(.{1,160})',text,re.I)
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),parent_title='task:'+match.group(2).strip())
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160}?)\s+in\s+(?:to-?do\s+)?list\s*[:\-]\s*(.{1,160})',text,re.I)
@@ -74,7 +83,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
         if datetime.fromisoformat(due)<datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    raise HTTPException(422,'I could not map that request to a supported local task, note, or reminder. Use “create task: …”, “create note: …”, or “remind me to … in 10 minutes”.')
+    raise HTTPException(422,'Unsupported instruction. Use create task: ..., create project: ..., create note: ..., remind me to ... in 10 minutes, or set timer for 5 minutes to ... .')
 
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
@@ -102,8 +111,8 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if request.approved is not True:raise HTTPException(403,'Review the action and approve it before execution.')
     spec=REGISTRY.get(request.action)
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
-    if spec['due_required'] and not request.due:raise HTTPException(422,'A reminder needs a due time.')
-    if request.action!='reminder.create' and request.due:raise HTTPException(422,'Only reminders accept a due time.')
+    if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder or timer needs a due time.')
+    if request.action not in ('reminder.create','timer.create') and request.due:raise HTTPException(422,'Only reminders and timers accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,parent_id=request.parent_id))
     payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump()},sort_keys=True,separators=(',',':')).encode()).hexdigest()
