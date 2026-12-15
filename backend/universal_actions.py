@@ -94,6 +94,15 @@ def interpret_instruction(instruction:str)->ActionPreview:
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),parent_title='list:'+match.group(2).strip())
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160}?)\s+in\s+project\s*[:\-]\s*(.{1,160})',text,re.I)
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),project_title=match.group(2).strip())
+    match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160}?)\s+due\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?)',text,re.I)
+    if match:
+        title=match.group(1).strip()
+        try:local_due=datetime.fromisoformat(match.group(2).replace('Z','+00:00'))
+        except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+        if local_due.tzinfo is None or local_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
+        due=local_due.astimezone(timezone.utc).isoformat()
+        if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Task due time must be in the future.')
+        return ActionPreview(action='task.create',title=title,content=title,due=due)
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160})',text,re.I)
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip())
     match=re.fullmatch(r'(?:create|save)\s+(?:a\s+)?note\s*[:\-]\s*(.{3,50000})',text,re.I|re.S)
@@ -164,7 +173,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     spec=REGISTRY.get(request.action)
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
-    if request.action not in ('reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'Only reminders, timers, and calendar events accept a due time.')
+    if request.action not in ('task.create','reminder.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     if request.action!='task.create' and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks accept a project association.')
     if request.action=='task.complete':

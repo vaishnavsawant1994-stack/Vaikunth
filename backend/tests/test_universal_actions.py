@@ -99,6 +99,19 @@ def test_action_desk_completes_task_with_idempotent_receipt_and_safe_undo(monkey
     assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
     assert c.get('/api/actions/receipts').json()['receipts'][0]['record_id']==task['id']
 
+def test_action_desk_creates_task_with_timezone_normalized_due_time(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    local_due=(datetime.now(timezone.utc)+timedelta(days=2)).astimezone(timezone(timedelta(hours=5,minutes=30)))
+    plan=c.post('/api/actions/preview',json={'instruction':f'create task: Prepare launch due at {local_due.isoformat()}'})
+    assert plan.status_code==200,plan.text
+    payload=plan.json();assert payload['action']=='task.create' and payload['due'].endswith('+00:00')
+    assert datetime.fromisoformat(payload['due'])==local_due.astimezone(timezone.utc)
+    result=c.post('/api/actions/execute',json={**payload,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert result.status_code==201 and result.json()['record']['due']==payload['due']
+    assert c.post('/api/actions/preview',json={'instruction':'create task: Prepare launch due at 2030-04-01T09:00'}).status_code==422
+    past=(datetime.now(timezone.utc)-timedelta(days=1)).isoformat()
+    assert c.post('/api/actions/preview',json={'instruction':f'create task: Past target due at {past}'}).status_code==422
+
 def test_action_desk_completion_requires_unique_unchanged_task_and_undo_checks_revision(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Unique review task','content':'Original'}).json()

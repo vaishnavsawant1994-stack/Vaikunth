@@ -1,5 +1,13 @@
 # Universal Action Engine development tracker
 
+## 2026-12-15 Action Desk task dates and cross-phase reliability fixes
+
+- Action Desk now parses `create task: <title> due at <timezone-aware ISO datetime>`, validates the future date, normalizes it to UTC, shows it for approval, and saves it on the existing canonical Workspace task. Naive, malformed and past dates are rejected. Manual Tasks UI reads the same saved due value.
+- Actual isolated browser acceptance previewed a task at `2026-12-20T09:00+05:30`, showed the local due time before approval, created a canonical task with that due value, and displayed the same date in Tasks & Reminders. The synthetic task was then deleted.
+- Current combined local regression: **453 backend**, **219 frontend**, TypeScript/Vite passed (**633.96 KB JS / 184.69 KB gzip**, existing >500 KB warning), Rust **21/21**, runtime/security **3/3**. No external Gemini request or physical media device was used. The full suite includes CHAT-I explicit-consent fail-closed tests and CHAT-J protected attachment cancellation tests.
+- CHAT-I remains partial; its cloud consent validation now also runs before durable request creation/provider dispatch. CHAT-J remains partial; protected preview/download requests are aborted on chat switch/unmount or loss of folder access. Neither change has native/installed-package acceptance yet.
+- VUAE-01 and VUAE-02 gain accepted due-time items; the packages remain partial pending broader action grammar, project/task workflows and native/package gates.
+
 ## 2026-12-15 reversible task completion through Action Desk
 
 - Added the bounded command `complete task: <exact title>` / `finish task: <exact title>` to the same allowlisted Action Desk registry. Preview resolves one active/review task and captures its stable ID and revision; duplicate, missing, or changed targets are rejected. Explicit approval updates the existing canonical task to `done`, stores an idempotent receipt, and offers a safe Undo that restores the prior status only if the task has not changed since completion.

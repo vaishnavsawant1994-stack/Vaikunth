@@ -1,3 +1,9 @@
+# 2026-12-15 CHAT-I consent guard and CHAT-J protected-file cancellation
+
+- CHAT-I backend now rejects cloud inference when `cloud_allowed` is false before creating durable request state or invoking the provider; the existing guard inside `cloud_chat` remains as defense in depth. Regression covers no dispatch/no request record without consent and Gemini dispatch with explicit consent. No real Gemini request was sent.
+- CHAT-J protected attachment preview/download now receives abort signals and discards stale responses when the active chat changes, the component unmounts, or protected-folder revalidation fails/locks. This closes a stale-result race for those operations but does not accept the full attachment lifecycle.
+- Current combined full local results: **453 backend**, **219 frontend**, TypeScript/Vite passed (**633.96 KB JS / 184.69 KB gzip**, existing bundle warning), Rust **21/21**, desktop runtime/security **3/3**. Browser acceptance separately verified Action Desk task due-date preview, creation and Tasks UI visibility. The CHAT-I/J slices did not receive native or installed-package acceptance; both phases remain partial.
+
 # 2026-12-15 Gemini provider default and Vision stop cleanup
 
 - Setup Air AI now initializes to Gemini while continuing to keep provider selection explicit, preserve an existing valid choice, and require the configured consent path before sending. Vision stop now drops the transient selected image, analysis result, question and one-shot cloud consent; request/capture cleanup behavior remains in the existing lifecycle. Frontend regression tests cover Gemini default selection and Vision session cleanup.

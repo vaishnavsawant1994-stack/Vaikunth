@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ChangeEvent} from 'react';
 import type {ChatDocument} from './chat-workspace';
-import {privatePreviewKind} from './private-file-preview';
+import {isActivePrivateFileRequest,privatePreviewKind} from './private-file-preview';
 import {subscribePrivateFolderStateChange} from './private-folder-events';
 import {useDialogFocusTrap} from './dialog-focus';
 
@@ -19,14 +19,15 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
 export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:ChatDocument|null;disabled:boolean;onProtectedChange:(value:boolean)=>void}){
  const [files,setFiles]=useState<PrivateFile[]>([]);const [available,setAvailable]=useState(false);const [loading,setLoading]=useState(false);const [working,setWorking]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [preview,setPreview]=useState<{file:PrivateFile;url:string}|null>(null);
  const previewDialog=useDialogFocusTrap<HTMLDivElement>(Boolean(preview),()=>setPreview(null));
- const privateScope=useRef(false);
+ const privateScope=useRef(false),activeChatId=useRef(active?.id),fileRequest=useRef<AbortController|null>(null);activeChatId.current=active?.id;
+ function cancelFileRequest(){fileRequest.current?.abort();fileRequest.current=null;}
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
  async function refresh(chatId:string){
   const value=await request<PrivateFilesResult>('/chats/'+encodeURIComponent(chatId)+'/files');
   setFiles(value.files);setAvailable(true);
  }
  useEffect(()=>{
-  let alive=true;privateScope.current=false;setFiles([]);setAvailable(false);setError('');setNotice('');setPreview(null);
+  let alive=true;cancelFileRequest();privateScope.current=false;setFiles([]);setAvailable(false);setError('');setNotice('');setPreview(null);
   onProtectedChange(false);
   if(!active)return;
   setLoading(true);
@@ -38,7 +39,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
    privateScope.current=true;onProtectedChange(true);
    setError(e instanceof Error?e.message:'Could not load private attachments.');
   }).finally(()=>{if(alive)setLoading(false);});
-  return()=>{alive=false;};
+  return()=>{alive=false;cancelFileRequest();};
  },[active?.id,active?.revision]);
  useEffect(()=>{
   const chatId=active?.id;
@@ -54,6 +55,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
     if(!response.ok)throw Error();
     const state=await response.json() as {protected?:boolean;unlocked?:boolean};
     if(alive&&(!state.protected||!state.unlocked)){
+     cancelFileRequest();
      setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});
      privateScope.current=true;setFiles([]);setAvailable(false);setError('This private folder is locked or unavailable. Its attachment view was cleared.');
      onProtectedChange(true);
@@ -62,7 +64,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
      if(alive){setFiles(files.files);setAvailable(true);setError('');onProtectedChange(true);}
     }
    }catch{
-    if(alive){setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});setFiles([]);setAvailable(false);setError('Private-folder access could not be verified. Its attachment view was cleared.');onProtectedChange(true);}
+    if(alive){cancelFileRequest();setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});setFiles([]);setAvailable(false);setError('Private-folder access could not be verified. Its attachment view was cleared.');onProtectedChange(true);}
    }finally{checking=false;}
   };
   const unsubscribe=subscribePrivateFolderStateChange(()=>void revalidate());
@@ -88,20 +90,23 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
  }
  async function download(file:PrivateFile){
   setError('');
+  const chatId=active?.id;if(!chatId)return;cancelFileRequest();const controller=new AbortController();fileRequest.current=controller;
   try{
-   const response=await fetch('/api/setup/chat-private/files/'+encodeURIComponent(file.id)+'/download',{cache:'no-store'});
+   const response=await fetch('/api/setup/chat-private/files/'+encodeURIComponent(file.id)+'/download',{cache:'no-store',signal:controller.signal});
    if(!response.ok){const result=await response.json().catch(()=>({}));throw Error(typeof result.detail==='string'?result.detail:'Could not download the protected attachment.');}
-   const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=file.filename;link.style.display='none';document.body.append(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }catch(e){setError(e instanceof Error?e.message:'Could not download the protected attachment.');}
+   const blob=await response.blob();if(!isActivePrivateFileRequest(chatId,activeChatId.current,controller.signal))return;const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=file.filename;link.style.display='none';document.body.append(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Could not download the protected attachment.');}
+  finally{if(fileRequest.current===controller)fileRequest.current=null;}
  }
  async function openPreview(file:PrivateFile){
   const chatId=active?.id;if(!chatId)return;
-  setError('');
+  setError('');cancelFileRequest();const controller=new AbortController();fileRequest.current=controller;
   try{
-   const response=await fetch('/api/setup/chat-private/files/'+encodeURIComponent(file.id)+'/content',{cache:'no-store'});
+   const response=await fetch('/api/setup/chat-private/files/'+encodeURIComponent(file.id)+'/content',{cache:'no-store',signal:controller.signal});
    if(!response.ok){const result=await response.json().catch(()=>({}));throw Error(typeof result.detail==='string'?result.detail:'Could not preview the protected attachment.');}
-   const blob=await response.blob();if(active?.id!==chatId)return;const url=URL.createObjectURL(blob);setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return{file,url};});
-  }catch(e){setError(e instanceof Error?e.message:'Could not preview the protected attachment.');}
+   const blob=await response.blob();if(!isActivePrivateFileRequest(chatId,activeChatId.current,controller.signal))return;const url=URL.createObjectURL(blob);setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return{file,url};});
+  }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Could not preview the protected attachment.');}
+  finally{if(fileRequest.current===controller)fileRequest.current=null;}
  }
  if(!active||(!available&&!loading&&!error))return null;
  return <section className="private-chat-files" aria-label="Protected chat attachments"><h3>Private chat attachments</h3><p>Files and descriptive metadata are encrypted with this folder key. Content is not added to Knowledge or full-text search.</p>{loading&&<p role="status">Checking protected attachments…</p>}{available&&<><label className="chat-editor">Add an encrypted file<input type="file" disabled={disabled||working} onChange={event=>void upload(event)}/></label>{files.map(file=><article className="platform-record" key={file.id}><strong>{file.filename}</strong><small>{file.media_type} · {file.size.toLocaleString()} bytes · Encrypted</small><div>{privatePreviewKind(file.media_type)&&<button type="button" disabled={disabled||working} onClick={()=>void openPreview(file)}>Preview</button>}<button type="button" disabled={disabled||working} onClick={()=>void download(file)}>Download</button><button type="button" disabled={disabled||working} onClick={()=>void remove(file)}>Remove</button></div></article>)}{!files.length&&!loading&&<p>No private attachments in this chat.</p>}</>}{notice&&<p role="status">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}{preview&&<div ref={previewDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={'Preview '+preview.file.filename} className="managed-file-preview"><div><strong>{preview.file.filename}</strong><button type="button" onClick={()=>setPreview(null)}>Close preview</button></div>{privatePreviewKind(preview.file.media_type)==='image'?<img src={preview.url} alt={preview.file.filename}/>:privatePreviewKind(preview.file.media_type)==='audio'?<audio controls src={preview.url}/>:privatePreviewKind(preview.file.media_type)==='video'?<video controls src={preview.url}/>:<iframe title={'Preview '+preview.file.filename} src={preview.url} sandbox=""/>}</div>}</section>;

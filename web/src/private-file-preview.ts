@@ -1,5 +1,10 @@
 export type PrivatePreviewKind='image'|'audio'|'video'|'document'|null;
 
+/** Never display a protected file result after its chat changes or request is cancelled. */
+export function isActivePrivateFileRequest(chatId:string,activeChatId:string|undefined,signal:AbortSignal):boolean{
+ return !signal.aborted&&activeChatId===chatId;
+}
+
 /** Only render protected content with native browser viewers that are useful here. */
 export function privatePreviewKind(mediaType:string):PrivatePreviewKind{
  const normalized=mediaType.trim().toLowerCase().split(';',1)[0];

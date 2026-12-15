@@ -37,6 +37,36 @@ def test_chat_local_source_override_never_falls_back_to_configured_cloud(monkeyp
     assert response.json()['detail']=='Cannot reach Ollama. Start the local AI service and retry.'
     assert calls==[('POST','/api/chat')]
 
+def test_chat_rejects_cloud_selection_without_consent_before_provider_call(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='google',model='gemini-test',cloud_allowed=False))
+    async def cloud(*args,**kwargs):
+        calls.append((args,kwargs))
+        return 'must not be called'
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+
+    response=client.post('/api/chat',json={'messages':[{'role':'user','content':'Synthetic prompt.'}]})
+
+    assert response.status_code==403
+    assert response.json()['detail']=='Cloud chat requires explicit consent.'
+    assert calls==[]
+
+def test_chat_routes_configured_gemini_when_explicit_consent_is_present(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='google',model='gemini-test',cloud_allowed=True))
+    async def cloud(selection,messages,system):
+        calls.append((selection.provider,selection.model,messages[-1]['content']))
+        return 'Gemini response'
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+
+    response=client.post('/api/chat',json={'messages':[{'role':'user','content':'Synthetic prompt.'}]})
+
+    assert response.status_code==200
+    assert response.json()['reply']=='Gemini response'
+    assert response.json()['provider']=='google'
+    assert response.json()['model']=='gemini-test'
+    assert calls==[('google','gemini-test','Synthetic prompt.')]
+
 def test_chat_provider_preference_rejects_unknown_values():
     response=client.post('/api/chat',json={'provider_preference':'automatic-magic','messages':[{'role':'user','content':'hello'}]})
     assert response.status_code==422

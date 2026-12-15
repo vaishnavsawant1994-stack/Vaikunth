@@ -770,6 +770,10 @@ async def chat(request: ChatRequest, http_request: Request):
     if selected.provider!="local":
         if request.local_only or (scope and scope["local_only"]):raise HTTPException(403,"This conversation requires local AI.")
         if request.use_local_context: raise HTTPException(403,"Local context cannot be sent to a cloud model.")
+        # Reject stale, edited, or otherwise invalid saved selections before
+        # recording a durable request or starting provider work. cloud_chat
+        # repeats this check as defense in depth.
+        if not selected.cloud_allowed:raise HTTPException(403,"Cloud chat requires explicit consent.")
         prior=begin_request(selected.provider,model)
         if prior is not None:return {**prior,'request_id':request.request_id}
         try:
