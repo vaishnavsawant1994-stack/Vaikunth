@@ -272,6 +272,16 @@ class Calculation(BaseModel):
     a:float=Field(allow_inf_nan=False,ge=-1e100,le=1e100)
     b:float=Field(allow_inf_nan=False,ge=-1e100,le=1e100)
 
+class SnoozeReminder(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    minutes:Literal[5,10,15,30,60,120]
+    idempotency_key:str=Field(min_length=36,max_length=36)
+    @field_validator('idempotency_key')
+    @classmethod
+    def valid_idempotency_key(cls,value):
+        try:return str(uuid.UUID(value))
+        except ValueError as exc:raise ValueError('Snooze idempotency key must be a UUID.') from exc
+
 
 def now(): return datetime.now(timezone.utc).isoformat()
 
@@ -471,6 +481,7 @@ def db():
         c.execute('CREATE TABLE IF NOT EXISTS action_receipts(id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, action TEXT NOT NULL, payload_hash TEXT NOT NULL, result_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'completed\',\'undone\')), created TEXT NOT NULL, updated TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS reminder_delivery_claims(event_id TEXT PRIMARY KEY, reminder_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, due TEXT NOT NULL, claimed_by TEXT NOT NULL DEFAULT \'\', lease_until TEXT NOT NULL DEFAULT \'\', delivered_at TEXT NOT NULL DEFAULT \'\', created TEXT NOT NULL)')
         c.execute('CREATE INDEX IF NOT EXISTS reminder_delivery_due_index ON reminder_delivery_claims(delivered_at,lease_until)')
+        c.execute('CREATE TABLE IF NOT EXISTS reminder_snoozes(idempotency_key TEXT PRIMARY KEY,reminder_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,payload_hash TEXT NOT NULL,result_due TEXT NOT NULL,created TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, filename TEXT NOT NULL, media_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1)))')
         if 'encrypted' not in {r[1] for r in c.execute('PRAGMA table_info(attachments)')}:
             c.execute('ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1))')
@@ -961,6 +972,29 @@ def due(request:Request):
     voice.guard(request)
     with db() as c:rows=search_records(c,['automation'],limit=MAX_RECORDS)
     return {'records':sorted([r for r in rows if r['status']=='active' and r['due']<=now()],key=lambda r:r['due'])[:100]}
+
+@router.post('/automation/{ident}/snooze')
+def snooze_reminder(ident:str,p:SnoozeReminder,request:Request):
+    voice.guard(request)
+    digest=hashlib.sha256(json.dumps({'reminder_id':ident,'minutes':p.minutes},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        prior=c.execute('SELECT payload_hash,result_due FROM reminder_snoozes WHERE idempotency_key=?',(p.idempotency_key,)).fetchone()
+        if prior:
+            if prior['payload_hash']!=digest:raise HTTPException(409,'This snooze request key was already used for a different reminder or duration.')
+            return {'id':ident,'due':prior['result_due'],'replayed':True}
+        r=get_record(c,ident)
+        if r['module']!='automation' or r['kind']!='reminder' or r['status']!='active':raise HTTPException(409,'Only an active reminder can be snoozed.')
+        due_at=datetime.fromisoformat(r['due'].replace('Z','+00:00'))
+        current=datetime.now(timezone.utc)
+        if due_at>current:raise HTTPException(409,'Only a reminder that is already due can be snoozed.')
+        next_due=(current+timedelta(minutes=p.minutes)).isoformat()
+        record=Record.model_validate({k:r[k] for k in Record.model_fields}).model_copy(update={'due':next_due})
+        c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(record.model_dump_json(),now(),ident))
+        c.execute('INSERT INTO reminder_snoozes(idempotency_key,reminder_id,payload_hash,result_due,created) VALUES (?,?,?,?,?)',(p.idempotency_key,ident,digest,next_due,now()))
+        audit(c,'reminder_snoozed','automation',ident)
+        return {'id':ident,'due':next_due,'replayed':False}
+
 @router.post('/automation/{ident}/complete')
 def complete(ident:str,request:Request):
     voice.guard(request)

@@ -57,4 +57,3 @@ def test_future_and_completed_reminders_are_not_claimed(monkeypatch, tmp_path):
         record = sp.Record.model_validate_json(row['payload']).model_copy(update={'status': 'done'})
         db.execute('UPDATE records SET payload=? WHERE id=?', (record.model_dump_json(), completed))
     assert client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())}).json()['claims'] == []
-
