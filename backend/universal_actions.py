@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','note.create','document.create','reminder.create','project.create','timer.create','calendar_event.create']
+    action:Literal['task.create','note.create','document.create','preference.remember','reminder.create','project.create','timer.create','calendar_event.create']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -40,6 +40,7 @@ REGISTRY={
     'task.create':{'module':'workspace','kind':'task','due_required':False},
     'note.create':{'module':'knowledge','kind':'note','due_required':False},
     'document.create':{'module':'knowledge','kind':'document','due_required':False},
+    'preference.remember':{'module':'memory','kind':'preference','due_required':False},
     'reminder.create':{'module':'automation','kind':'reminder','due_required':True},
     'project.create':{'module':'workspace','kind':'project','due_required':False},
     'timer.create':{'module':'automation','kind':'timer','due_required':True},
@@ -65,6 +66,10 @@ def interpret_instruction(instruction:str)->ActionPreview:
         title=match.group(1).strip();content=match.group(2).strip()
         if not content:raise HTTPException(422,'Document content cannot be blank.')
         return ActionPreview(action='document.create',title=title,content=content)
+    match=re.fullmatch(r'(?:remember|save)\s+(?:my\s+)?preference\s*[:\-]\s*(.{3,500})',text,re.I|re.S)
+    if match:
+        content=match.group(1).strip()
+        return ActionPreview(action='preference.remember',title=content.splitlines()[0][:160],content=content)
     match=re.fullmatch(r'(?:set|start)\s+(?:a\s+)?timer\s+for\s+(\d{1,4})\s+(minutes?|hours?)(?:\s+to\s+(.{3,160}))?',text,re.I)
     if match:
         amount=int(match.group(1));unit=match.group(2).lower();label=(match.group(3) or '').strip()
@@ -97,7 +102,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
         if datetime.fromisoformat(due)<datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    raise HTTPException(422,'Unsupported instruction. Use create task: ..., create project: ..., create note: ..., create document: title with content: text, schedule event: ..., remind me to ... in 10 minutes, or set timer for 5 minutes to ... .')
+    raise HTTPException(422,'Unsupported instruction. Use create task: ..., create project: ..., create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., remind me to ... in 10 minutes, or set timer for 5 minutes to ... .')
 
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
