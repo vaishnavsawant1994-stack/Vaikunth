@@ -1058,6 +1058,7 @@ function App() {
   const chatTitle=activeChat?.title||messages.find(m=>m.role==='user')?.content.replace(/\s+/g,' ').trim()||'New conversation';
   const workspaceCommands:WorkspaceCommand[]=[
     {id:'new-chat',title:'New Chat',description:'Open a fresh conversation tab',keywords:['conversation','tab'],shortcut:'Ctrl+N',disabled:navigationBlocked||voice.recording||voice.busy||savingChat,run:()=>reset()},
+    {id:'universal-action-desk',title:'Open Vaikunth Actions',description:'Create a local task, note, or reminder with review and approval',keywords:['task','note','reminder','action','voice'],disabled:temporary||protectedChat||voice.recording||voice.busy,run:()=>setActionDeskOpen(true)},
     {id:'search-chats',title:'Search Chats',description:'Open indexed conversation search',keywords:['find','messages'],disabled:navigationBlocked,run:()=>navigate('search')},
     {id:'browse-conversations',title:'Open conversations',description:'Browse saved Chat history',keywords:['history'],disabled:navigationBlocked,run:()=>navigate('conversations')},
     {id:'create-tab-group',title:'Create tab group',description:'Name and create a group for the active tab',keywords:['organize'],disabled:navigationBlocked||tabGroups.length>=20||temporary,run:createTabGroup},
@@ -1137,7 +1138,7 @@ function App() {
           </>}
         </div>
       </div>
-    </dialog><WorkspaceCommandPalette open={commandPaletteOpen} commands={workspaceCommands} onClose={()=>setCommandPaletteOpen(false)}/><UniversalActionDesk open={actionDeskOpen} onClose={()=>setActionDeskOpen(false)}/></div>;
+    </dialog><WorkspaceCommandPalette open={commandPaletteOpen} commands={workspaceCommands} onClose={()=>setCommandPaletteOpen(false)}/><UniversalActionDesk open={actionDeskOpen} onClose={()=>setActionDeskOpen(false)} onDictate={onText=>void voice.capture(onText,'transcribe',true,true)} voiceRecording={voice.recording} voiceBusy={voice.busy} voiceNotice={voice.notice} onStopVoice={voice.stop}/></div>;
 }
 const root=createRoot(document.getElementById('root')!);
 const miniVaikunthWindow=new URLSearchParams(window.location.search).get('miniVaikunth')==='1'||('__TAURI_INTERNALS__' in window&&getCurrentWindow().label==='mini-vaikunth');
