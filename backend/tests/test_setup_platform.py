@@ -278,6 +278,21 @@ def test_protected_chat_managed_attachment_is_encrypted_scoped_and_not_indexed(c
     assert not (s.ROOT/'attachments'/row['storage_name']).exists()
     with s.db() as db:assert db.execute('SELECT 1 FROM private_attachments WHERE id=?',(item['id'],)).fetchone() is None
 
+def test_private_attachment_upload_rechecks_folder_unlock_before_commit(c,monkeypatch):
+    folder,chat=make_protected_chat(c,'Synthetic attachment lock-during-upload')
+    original=s.chat_private.seal_attachment
+    def lock_before_encrypt(folder_id,ident,data,key):
+        locked=c.post(f"/api/chat-workspace/folders/{folder['id']}/lock")
+        assert locked.status_code==200,locked.text
+        return original(folder_id,ident,data,key)
+    monkeypatch.setattr(s.chat_private,'seal_attachment',lock_before_encrypt)
+
+    response=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('synthetic-lock-race.txt',b'synthetic private attachment','text/plain')})
+    assert response.status_code==423,response.text
+    with s.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM private_attachments').fetchone()[0]==0
+    assert not list((s.ROOT/'attachments').glob('*'))
+
 def test_child_chat_uses_ancestor_key_for_private_generated_attachment_scope(c):
     root=c.post('/api/chat-workspace/folders',json={'name':'Synthetic inherited attachment protection'}).json()
     configured=c.put(f"/api/chat-workspace/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic inherited attachment phrase'})

@@ -972,6 +972,19 @@ def upload_private_chat_attachment(chat_id:str,request:Request,file:UploadFile=F
         with os.fdopen(fd,'wb') as out:out.write(stored)
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
+            # Encryption can take time for a large upload. Re-check its canonical
+            # chat/key scope under the same write transaction as the row insert;
+            # a folder move or lock during encryption must not leave an
+            # attachment that was encrypted under stale routing credentials.
+            from backend import chat_workspace as cw
+            chat=cw.conversation(c,chat_id,include_messages=False)
+            current_folder_id=chat['meta']['folder']
+            current_key_folder_id=cw.protected_folder_ancestor(c,current_folder_id) if current_folder_id else ''
+            if current_key_folder_id!=key_folder_id:
+                raise HTTPException(409,'Protected chat folder changed during upload. Retry after checking the folder.')
+            current_key=cw.private_folder_key(c,current_folder_id)
+            if not hmac.compare_digest(current_key,key):
+                raise HTTPException(409,'Protected folder key changed during upload. Retry after unlocking the folder.')
             used=c.execute('SELECT COALESCE((SELECT SUM(size) FROM attachments),0)+COALESCE((SELECT SUM(size) FROM private_attachments),0)').fetchone()[0]
             if used+len(data)>MAX_ATTACHMENT_STORAGE:raise HTTPException(413,'Managed attachment storage quota reached.')
             c.execute('INSERT INTO private_attachments(id,chat_id,folder_id,storage_name,size,metadata,created) VALUES (?,?,?,?,?,?,?)',(ident,chat_id,key_folder_id,storage,len(data),encrypted_metadata,at))

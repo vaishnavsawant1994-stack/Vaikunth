@@ -1850,7 +1850,7 @@ def test_local_context_rejects_non_loopback_before_semantic_embedding(api,monkey
         'use_local_context':True,'workspace_chat_id':current['id'],'local_only':True,'request_id':str(uuid.uuid4())})
 
     assert response.status_code==403
-    assert response.json()['detail']=='This conversation requires local AI.'
+    assert response.json()['detail']=='Local AI requires a loopback Ollama service.'
     assert calls==[]
 
 def test_semantic_candidates_include_older_lexical_matches_before_recent_tail(api):

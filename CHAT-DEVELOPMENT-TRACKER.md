@@ -1,3 +1,19 @@
+# 2026-12-16 integrated CHAT-I/J regression checkpoint
+
+- Current local source passed the complete regression: **457 backend tests**, **219 frontend tests**, TypeScript and Vite build, Rust **21/21**, Cargo check, and desktop runtime/security **3/3**. The build retains the existing >500 KB JavaScript chunk warning. The Windows CI run for preceding commit `7ee8132` passed; these additional source changes are not yet committed or CI-verified.
+- CHAT-I now also rejects a non-loopback Ollama URL for ordinary Local AI selection before any inference call. CHAT-J upload now revalidates its protected folder/key scope during the final write transaction and cleans staged ciphertext when access changed. Both have deterministic regressions; no actual Gemini call, physical media capture, or installed-package flow was used.
+- CHAT-I and CHAT-J remain **Partial**; browser/native/package source-picker, attachment, media, and installer acceptance gates remain open. CHAT-P/v0.8 remains unqualified.
+
+# 2026-12-16 CHAT-I local endpoint privacy boundary
+
+- Configured Local AI now rejects a non-loopback `OLLAMA_URL` before sending prompt or history. The prior loopback check covered only local-only/context requests, so an ordinary chat explicitly configured to use Local AI could have reached a remote Ollama endpoint. The focused regression verifies HTTP 403 and zero Ollama calls. No provider or hardware request was made.
+- CHAT-I remains **Partial**: this closes a server-side local-routing boundary only. Packaged Windows source selection, native split inference, and remaining cancellation/error/recovery acceptance are still open.
+
+# 2026-12-16 CHAT-J protected attachment upload scope recheck
+
+- Protected Chat attachment upload now revalidates the canonical chat’s protected-folder ancestor and unlocked key inside the final write transaction. If the folder is locked or its key scope changes during file encryption, the upload fails and staged ciphertext is cleaned up. Deterministic lock-during-upload regression confirms HTTP 423, zero attachment rows, and no staged blob.
+- Verification: focused tests **2/2**; full `backend/tests/test_setup_platform.py` **78/78**; `git diff --check` passed. This is API/regression evidence only; packaged-native protected/generated-file workflows, protected media playback, installer upgrade/reinstall preservation, and broader transcription-quality evidence remain outstanding. CHAT-J is not accepted by this change.
+
 # 2026-12-15 CHAT-I consent guard and CHAT-J protected-file cancellation
 
 - CHAT-I backend now rejects cloud inference when `cloud_allowed` is false before creating durable request state or invoking the provider; the existing guard inside `cloud_chat` remains as defense in depth. Regression covers no dispatch/no request record without consent and Gemini dispatch with explicit consent. No real Gemini request was sent.

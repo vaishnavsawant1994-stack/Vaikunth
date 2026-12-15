@@ -71,6 +71,21 @@ def test_chat_provider_preference_rejects_unknown_values():
     response=client.post('/api/chat',json={'provider_preference':'automatic-magic','messages':[{'role':'user','content':'hello'}]})
     assert response.status_code==422
 
+def test_configured_local_chat_refuses_non_loopback_ollama_before_inference(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='qwen2.5:3b'))
+    monkeypatch.setattr(main,'OLLAMA_URL','https://ollama.example.invalid')
+    async def fake(*args,**kwargs):
+        calls.append((args,kwargs))
+        return {'message':{'content':'must not be called'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+
+    response=client.post('/api/chat',json={'messages':[{'role':'user','content':'Synthetic private prompt.'}]})
+
+    assert response.status_code==403
+    assert response.json()['detail']=='Local AI requires a loopback Ollama service.'
+    assert calls==[]
+
 def test_blank_message():
     assert client.post('/api/chat',json={'messages':[{'role':'user','content':'   '}]}).status_code == 422
 
