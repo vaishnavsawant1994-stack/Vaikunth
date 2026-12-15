@@ -1038,6 +1038,19 @@ def test_countdown_timer_survives_encrypted_backup_restore(c,monkeypatch,tmp_pat
     record=c.get('/api/setup/records',params={'module':'automation','query':'Backup countdown timer'}).json()['records'][0]
     assert (record['id'],record['kind'],record['due'])==(timer['id'],'timer','2030-01-01T00:00:00+00:00')
 
+def test_alarm_survives_encrypted_backup_restore(c,monkeypatch,tmp_path):
+    alarm=create(c,'automation','alarm',title='Backup wake-up alarm',content='Local alarm',due='2030-01-02T06:30:00+05:30')
+    password='alarm-backup-roundtrip-password'
+    envelope=c.post('/api/setup/backup/export',json={'password':password}).json()['envelope']
+    monkeypatch.setattr(s,'ROOT',tmp_path/'alarm-restore')
+    request={'password':password,'envelope':envelope,'confirm':False}
+    preview=c.post('/api/setup/backup/restore',json=request)
+    assert preview.status_code==200 and preview.json()['new_records']==1
+    restored=c.post('/api/setup/backup/restore',json={**request,'confirm':True})
+    assert restored.status_code==200 and restored.json()['restored']==1
+    record=c.get('/api/setup/records',params={'module':'automation','kind':'alarm','query':'Backup wake-up alarm'}).json()['records'][0]
+    assert (record['id'],record['kind'],record['due'])==(alarm['id'],'alarm','2030-01-02T01:00:00+00:00')
+
 def test_request_guard_and_audit(c):
     assert c.get('/api/setup/status',headers={'Origin':'https://evil.example'}).status_code==403
     assert c.get('/api/setup/status',headers={'Host':'evil.example'}).status_code==403
