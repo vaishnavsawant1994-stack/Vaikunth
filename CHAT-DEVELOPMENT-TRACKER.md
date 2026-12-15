@@ -1,3 +1,9 @@
+# 2026-12-15 VUWE floating split pane dashboard browser acceptance
+
+- On current source commit `09b5caa`, an isolated browser session used two synthetic saved conversations. The second conversation opened as a split pane, was floated, and remained visibly fixed over the Home dashboard after navigation; its bounds were 560x520 at (360,80). Selecting Dock returned the workspace to Chat and removed the floating state. Browser console: **0 errors, 0 warnings**.
+- Full frontend regressions on the integrated current source passed **206/206**; TypeScript and Vite production build passed (**626.75 KB JS / 183.27 KB gzip**, existing chunk-size warning). The two synthetic conversations were purged. Isolated SQLite `integrity_check=ok`, zero foreign-key violations, zero remaining synthetic record matches, and zero chat messages.
+- This verifies the web dashboard visibility and Dock navigation interaction only. It does not qualify native-window/dashboard behavior, multi-window state, project scope, in-flight inference or packaged acceptance. No Chat phase or v0.8 release gate is closed by this check.
+
 # 2026-12-15 CHAT-I live auto-routing and low-memory UI acceptance
 
 - In the isolated browser app, enabling Auto-select local model and sending one synthetic prompt under insufficient memory returned the UI message `No installed chat-capable local model fits the current available-memory budget`; the composer retained the prompt and no cloud fallback occurred. The matching API response was HTTP **409**. `ollama ps` showed no loaded model. This verifies the safe refusal path only.
