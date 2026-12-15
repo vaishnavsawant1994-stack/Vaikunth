@@ -18,7 +18,7 @@ class ActionPreviewRequest(BaseModel):
     instruction:str=Field(min_length=3,max_length=1000)
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','note.create','reminder.create']
+    action:Literal['task.create','note.create','reminder.create','project.create']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -40,11 +40,16 @@ REGISTRY={
     'task.create':{'module':'workspace','kind':'task','due_required':False},
     'note.create':{'module':'knowledge','kind':'note','due_required':False},
     'reminder.create':{'module':'automation','kind':'reminder','due_required':True},
+    'project.create':{'module':'workspace','kind':'project','due_required':False},
 }
 
 def interpret_instruction(instruction:str)->ActionPreview:
     """Parse a small explicit grammar. Unsupported commands never execute."""
     text=instruction.strip()
+    match=re.fullmatch(r'(?:create|start)\s+(?:a\s+)?project\s*[:\-]\s*(.{3,160})',text,re.I)
+    if match:
+        title=match.group(1).strip()
+        return ActionPreview(action='project.create',title=title,content=title)
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?subtask\s*[:\-]\s*(.{3,160}?)\s+(?:under|to)\s+task\s*[:\-]\s*(.{1,160})',text,re.I)
     if match:return ActionPreview(action='task.create',title=match.group(1).strip(),content=match.group(1).strip(),parent_title='task:'+match.group(2).strip())
     match=re.fullmatch(r'(?:create|add)\s+(?:a\s+)?task\s*[:\-]\s*(.{3,160}?)\s+in\s+(?:to-?do\s+)?list\s*[:\-]\s*(.{1,160})',text,re.I)

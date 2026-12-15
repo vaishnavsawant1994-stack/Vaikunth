@@ -53,6 +53,17 @@ def test_action_desk_can_target_an_exact_list_or_top_level_task(monkeypatch,tmp_
     stale_result=c.post('/api/actions/execute',json={**stale,'idempotency_key':str(uuid.uuid4()),'approved':True})
     assert stale_result.status_code==409
 
+def test_action_desk_creates_canonical_workspace_project(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    preview=c.post('/api/actions/preview',json={'instruction':'create project: Release readiness'});assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='project.create' and plan['title']=='Release readiness'
+    result=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert result.status_code==201,result.text
+    project=result.json()['record'];assert (project['module'],project['kind'],project['title'])==('workspace','project','Release readiness')
+    undo=c.post('/api/actions/receipts/'+result.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undo.status_code==200,undo.text
+    assert c.get('/api/setup/records?module=workspace&query=Release%20readiness').json()['records']==[]
+
 def test_execute_creates_one_canonical_task_and_replay_is_idempotent(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path);key=str(uuid.uuid4())
     action={'action':'task.create','title':'Finish the Vaikunth checklist','content':'Finish the Vaikunth checklist','due':'','confirmation_required':True,'idempotency_key':key,'approved':True}
