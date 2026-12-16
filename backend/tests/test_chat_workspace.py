@@ -3069,6 +3069,18 @@ def test_cancel_does_not_abort_live_handler_after_request_is_completed(api,monke
     assert task.cancelled is False
     assert api.get('/api/chat/requests/'+request_id).json()['status']=='completed'
 
+def test_upload_gate_converts_only_confirmed_client_disconnect_to_499(monkeypatch):
+    from starlette.requests import Request
+    monkeypatch.delenv('VAIKUNTH_RUNTIME_TOKEN',raising=False)
+    scope={'type':'http','scheme':'http','server':('testserver',80),'client':('127.0.0.1',12345),'method':'POST','path':'/api/chat','headers':[],'query_string':b''}
+    async def disconnected():return {'type':'http.disconnect'}
+    async def normal_request():return {'type':'http.request','body':b'','more_body':False}
+    async def fails(_request):raise RuntimeError('No response returned.')
+    response=asyncio.run(main.vision_upload_gate(Request(scope,disconnected),fails))
+    assert response.status_code==499
+    with pytest.raises(RuntimeError,match='No response returned'):
+        asyncio.run(main.vision_upload_gate(Request(scope,normal_request),fails))
+
 def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
     from backend import ai_setup
     request_id=str(uuid.uuid4());calls=[]

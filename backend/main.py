@@ -915,7 +915,7 @@ app.include_router(master_chat.router)
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 @app.middleware("http")
 async def vision_upload_gate(request: Request, call_next):
@@ -946,7 +946,15 @@ async def vision_upload_gate(request: Request, call_next):
             if length>vision.MAX_UPLOAD+65536:return JSONResponse(status_code=413,content={"detail":"Visual upload is too large."})
         except HTTPException as e:return JSONResponse(status_code=e.status_code,content={"detail":e.detail})
         except ValueError:return JSONResponse(status_code=400,content={"detail":"Invalid upload size."})
-    return await call_next(request)
+    try:
+        return await call_next(request)
+    except RuntimeError as error:
+        # Starlette's BaseHTTPMiddleware raises this when a downstream request
+        # task is cancelled as the client disconnects. Keep real application
+        # RuntimeErrors visible unless the ASGI receive channel confirms it.
+        if str(error)=='No response returned.' and await request.is_disconnected():
+            return Response(status_code=499)
+        raise
 
 from fastapi import Request
 
