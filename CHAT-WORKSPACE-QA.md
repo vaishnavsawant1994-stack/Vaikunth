@@ -51,6 +51,10 @@ See [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md) for exact phase s
 
 ## Latest CHAT-I/J native verification (2026-12-15)
 
+## Current-source CHAT-I isolated native Local AI acceptance (2026-12-16)
+
+On application source `70e5eb9`, the Tauri development window was launched with a temporary QA-only application identifier and a separate WebView2 data directory, plus an isolated `.local` backend profile. The native UI selected Local AI and `qwen2.5:0.5b-instruct`; a synthetic marker response returned with local provider/model metadata in the originating Chat. Console/page errors were zero. The native window closed normally, and the QA database passed `PRAGMA integrity_check` with zero records/messages. No cloud request or owner conversation content was used. This accepts native development-window model selection and main-Chat inference; split inference, cancellation/error handling and packaged installer acceptance remain open. Exact application source CI run 49728490163 passed.
+
 On current source `a22586d`, an isolated native Tauri split-pane request using local `smollm2:135m` returned to its originating synthetic conversation; the other pane stayed unchanged. The result included the requested marker but added unrelated text, and a second request also had poor output. The second request completed before cancel could be activated, so cancellation remains unverified. No cloud call or saved QA content was used. One narrow native split-routing case is verified; CHAT-I and CHAT-J remain Partial, CHAT-P Pending, and v0.8 unqualified. Exact evidence and outstanding gates are in the latest CHAT-I/J entry in `CHAT-DEVELOPMENT-TRACKER.md`.
 
 ## Latest CHAT-I/J isolated browser acceptance (2026-12-15)
