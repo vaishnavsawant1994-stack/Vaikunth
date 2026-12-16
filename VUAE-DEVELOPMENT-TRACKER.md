@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-16 Native main-Chat Action Desk acceptance
+
+- Opened the Action Desk from the main Chat in an isolated Tauri development window using a dedicated setup database. Through the native WebView, entered a synthetic note instruction, reviewed its typed preview, explicitly approved it, received the canonical `note.create` receipt, and used the UI's Undo control.
+- The receipt ended in `undone`; its canonical record was absent after Undo. The isolated SQLite database reported `integrity_check=ok` and zero foreign-key violations. Screenshot: `output/playwright/vuae-native-action-desk-2026-12-16.png`.
+- This adds native main-Chat development-window evidence to VUAE-12-03. It does not accept the installed package, tabs, detached or Mini native windows, voice capture, or ownership across all integration surfaces. VUAE-12 and the overall VUAE remain partial.
+
 ## 2026-12-16 persisted missed-reminder restart and lease recovery acceptance
 
 - In isolated profile `.local/qa-vuae-missed-reminder-20261216`, created a synthetic one-time reminder due 12 seconds later. After it became overdue, the scheduler API exposed it and the actual web app showed the due count and reminder in Setup Automation.
