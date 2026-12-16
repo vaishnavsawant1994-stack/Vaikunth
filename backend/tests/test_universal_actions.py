@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta, timezone
 import json
 import uuid
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
-from backend import main, setup_platform as sp
+from backend import main, setup_platform as sp, universal_actions
 
 def client(monkeypatch,tmp_path):
     monkeypatch.setattr(sp,'ROOT',tmp_path/'setup')
@@ -222,6 +223,29 @@ def test_action_desk_creates_recurring_reminder_on_canonical_record(monkeypatch,
     reminder=result.json()['record'];assert reminder['repeat_days']==7 and reminder['due']==plan['due']
     assert c.post('/api/actions/preview',json={'instruction':'remind me to review project progress every 0 days starting at '+local_due.isoformat()}).status_code==422
     assert c.post('/api/actions/preview',json={'instruction':'remind me to review project progress every 366 days starting at '+local_due.isoformat()}).status_code==422
+
+def test_action_desk_parses_tomorrow_reminder_in_browser_timezone(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    response=c.post('/api/actions/preview',json={'instruction':'Remind me to take medication tomorrow at 9:15 AM.','timezone':'Asia/Kolkata'})
+    assert response.status_code==200,response.text
+    plan=response.json();local_due=datetime.fromisoformat(plan['due']).astimezone(ZoneInfo('Asia/Kolkata'))
+    expected=(datetime.now(ZoneInfo('Asia/Kolkata'))+timedelta(days=1)).date()
+    assert plan['action']=='reminder.create' and plan['title']=='take medication'
+    assert (local_due.date(),local_due.hour,local_due.minute)==(expected,9,15)
+    assert c.post('/api/actions/preview',json={'instruction':'Remind me to walk tomorrow at 9 PM','timezone':'Not/A_Real_Zone'}).status_code==422
+
+def test_action_desk_rejects_nonexistent_and_ambiguous_local_reminder_times(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    class FrozenDateTime(datetime):
+        frozen=datetime(2026,3,7,12,tzinfo=ZoneInfo('America/New_York'))
+        @classmethod
+        def now(cls,tz=None):return cls.frozen.astimezone(tz) if tz else cls.frozen.replace(tzinfo=None)
+    monkeypatch.setattr(universal_actions,'datetime',FrozenDateTime)
+    missing=c.post('/api/actions/preview',json={'instruction':'remind me to take a break tomorrow at 2:30 AM','timezone':'America/New_York'})
+    assert missing.status_code==422 and 'does not exist' in missing.json()['detail']
+    FrozenDateTime.frozen=datetime(2026,10,31,12,tzinfo=ZoneInfo('America/New_York'))
+    repeated=c.post('/api/actions/preview',json={'instruction':'remind me to take a break tomorrow at 1:30 AM','timezone':'America/New_York'})
+    assert repeated.status_code==422 and 'occurs twice' in repeated.json()['detail']
 
 def test_action_desk_completion_requires_unique_unchanged_task_and_undo_checks_revision(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)

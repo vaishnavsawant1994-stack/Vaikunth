@@ -5,6 +5,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -16,6 +17,14 @@ router = APIRouter(prefix='/api/actions', tags=['local actions'])
 class ActionPreviewRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
     instruction:str=Field(min_length=3,max_length=1000)
+    timezone:str=Field(default='UTC',min_length=1,max_length=64)
+
+    @field_validator('timezone')
+    @classmethod
+    def valid_timezone(cls,value):
+        try:ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:raise ValueError('Use a valid IANA timezone.') from exc
+        return value
 
 class ActionPreview(BaseModel):
     action:Literal['task.create','task.complete','task.reschedule','list.create','note.create','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
@@ -59,7 +68,7 @@ REGISTRY={
     'application.open':{'module':'system','kind':'application','due_required':False},
 }
 
-def interpret_instruction(instruction:str)->ActionPreview:
+def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPreview:
     """Parse a small explicit grammar. Unsupported commands never execute."""
     text=instruction.strip()
     if re.fullmatch(r'(?:open|launch)\s+(?:the\s+)?notepad',text,re.I):
@@ -156,6 +165,23 @@ def interpret_instruction(instruction:str)->ActionPreview:
         due=(datetime.now(timezone.utc)+timedelta(minutes=amount) if unit.startswith('minute') else datetime.now(timezone.utc)+timedelta(hours=amount)).isoformat()
         title=match.group(1).strip()
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
+    match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500}?)\s+tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[.!]?',text,re.I)
+    if match:
+        title=match.group(1).strip();hour=int(match.group(2));minute=int(match.group(3) or 0);meridiem=(match.group(4) or '').lower()
+        if minute>59 or (meridiem and not 1<=hour<=12) or (not meridiem and hour>23):raise HTTPException(422,'Use a valid local time such as 9 AM or 21:00.')
+        if meridiem:hour=(hour%12)+(12 if meridiem=='pm' else 0)
+        zone=ZoneInfo(timezone_name)
+        local_now=datetime.now(zone)
+        naive_due=(local_now+timedelta(days=1)).replace(hour=hour,minute=minute,second=0,microsecond=0,tzinfo=None)
+        candidates=[]
+        for fold in (0,1):
+            candidate=naive_due.replace(tzinfo=zone,fold=fold)
+            utc_candidate=candidate.astimezone(timezone.utc)
+            if utc_candidate.astimezone(zone).replace(tzinfo=None)==naive_due and all(existing.utcoffset()!=candidate.utcoffset() for existing in candidates):candidates.append(candidate)
+        if not candidates:raise HTTPException(422,'That local time does not exist because of a daylight-saving transition.')
+        if len(candidates)>1:raise HTTPException(422,'That local time occurs twice because of a daylight-saving transition; use an explicit ISO timestamp with timezone offset.')
+        due=candidates[0].astimezone(timezone.utc).isoformat()
+        return ActionPreview(action='reminder.create',title=title,content=title,due=due)
     match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500})\s+every\s+(\d{1,3})\s+days?\s+starting\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
     if match:
         amount=int(match.group(2));title=match.group(1).strip()
@@ -178,7 +204,7 @@ def interpret_instruction(instruction:str)->ActionPreview:
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
     voice.guard(http_request)
-    plan=interpret_instruction(request.instruction)
+    plan=interpret_instruction(request.instruction,request.timezone)
     if plan.action in ('task.complete','task.reschedule'):
         with sp.db() as c:
             candidates=[]
