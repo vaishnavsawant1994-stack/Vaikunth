@@ -1,3 +1,9 @@
+# 2026-12-16 isolated installed Windows package launch
+
+- `scripts/build-desktop.ps1` completed a production web build (TypeScript passed; Vite output **645.23 KB JS / 188.05 KB gzip**, existing chunk-size warning), packaged the FastAPI runtime, compiled the Tauri executable, and generated the unsigned NSIS installer (**118.45 MiB**).
+- Installed that package silently into `.local/qa-chat-i-installer-20261216/installed-app` (installer exit code 0), then launched the installed executable with separate setup, AI, Voice, Vision, window-state and WebView2 data directories. The `Vaikunth Desktop` window and packaged `VaikunthBackend.exe` process appeared; the installed app created the isolated `platform.sqlite3`. SQLite `integrity_check` returned `ok` and `foreign_key_check` returned no violations. The app closed cleanly.
+- Installed-window feature interaction remains **unaccepted**: this session did not expose the documented Computer Use `node_repl` runtime, and the packaged WebView did not expose the requested local debugging port. Therefore no packaged Chat or attachment workflow screenshot/interaction is claimed. CHAT-J and CHAT-O remain Partial; CHAT-P/v0.8 remains unqualified.
+
 # 2026-12-16 CHAT-I per-split Air/Local preference and routing
 
 - Added a per-conversation AI source selector to every split Chat pane: **Air AI (configured)** or **Local AI**. It persists in the split pane's existing per-chat local preference record, is independent of other conversations, and is migrated safely from older preferences. Local-only conversations cannot choose Air AI; selecting Air AI clears the local model override, and the model selector is disabled until Local AI is selected. Backend consent and no-silent-fallback enforcement remain authoritative.
