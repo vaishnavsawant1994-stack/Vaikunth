@@ -22,6 +22,33 @@ def test_preview_interprets_supported_commands_without_writing_records(monkeypat
     assert c.get('/api/setup/status').json()['counts']==before
     assert c.post('/api/actions/preview',json={'instruction':'run PowerShell and download a file'}).status_code==422
 
+def test_action_desk_interprets_everyday_phrasing_as_reviewable_typed_previews(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    before=c.get('/api/setup/status').json()['counts']
+    examples=(
+        ('Could you add a task named Submit the invoice?','task.create','Submit the invoice'),
+        ('I need to call the dentist.','task.create','call the dentist'),
+        ('Please make a to-do list named QA checklist.','list.create','QA checklist'),
+        ('Start a project called Release readiness.','project.create','Release readiness'),
+        ('Jot down a note that the build passed.','note.create','the build passed'),
+    )
+    for instruction,action,title in examples:
+        response=c.post('/api/actions/preview',json={'instruction':instruction})
+        assert response.status_code==200,response.text
+        assert response.json()['action']==action and response.json()['title']==title
+        assert response.json()['confirmation_required'] is True
+    timed=c.post('/api/actions/preview',json={
+        'instruction':'Please create a task called Send the report due tomorrow at 9 AM.',
+        'timezone':'Asia/Kolkata',
+    })
+    assert timed.status_code==200,timed.text
+    due=datetime.fromisoformat(timed.json()['due']).astimezone(ZoneInfo('Asia/Kolkata'))
+    assert timed.json()['action']=='task.create' and timed.json()['title']=='Send the report'
+    assert (due.date()-datetime.now(ZoneInfo('Asia/Kolkata')).date()).days==1 and (due.hour,due.minute)==(9,0)
+    assert c.post('/api/actions/preview',json={'instruction':'Please create a task called Report due in 366 days.'}).status_code==422
+    assert c.post('/api/actions/preview',json={'instruction':'Please execute this shell command: delete all files'}).status_code==422
+    assert c.get('/api/setup/status').json()['counts']==before
+
 def test_action_desk_creates_canonical_list_with_approval_retry_and_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     before=c.get('/api/setup/status').json()['counts']

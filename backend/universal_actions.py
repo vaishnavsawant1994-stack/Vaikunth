@@ -82,8 +82,43 @@ def local_tomorrow_due(hour:int,minute:int,meridiem:str,timezone_name:str,kind:s
     return candidates[0].astimezone(timezone.utc).isoformat()
 
 def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPreview:
-    """Parse a small explicit grammar. Unsupported commands never execute."""
+    """Interpret common local productivity phrasing into a validated action preview.
+
+    The grammar is deterministic: it never calls a model, accesses conversation
+    context, or executes an action. Every recognized command still requires the
+    caller to review and explicitly approve its typed preview.
+    """
     text=instruction.strip()
+    # Accept ordinary polite request framing without weakening the action
+    # grammar or accepting trailing instructions as executable payload.
+    text=re.sub(r'^(?:(?:please|can you|could you|would you|i need you to|i would like you to|i\'d like you to)\s+)+','',text,flags=re.I).strip()
+    text=re.sub(r'[.!?]+\s*$','',text).strip()
+    natural_task=re.fullmatch(r'(?:create|add|make)\s+(?:a\s+)?task\s+(?:called|named)\s+(.{3,160}?)\s+due\s+tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?',text,re.I)
+    if natural_task:
+        title=natural_task.group(1).strip();due=local_tomorrow_due(int(natural_task.group(2)),int(natural_task.group(3) or 0),natural_task.group(4) or '',timezone_name,'task')
+        return ActionPreview(action='task.create',title=title,content=title,due=due)
+    natural_task=re.fullmatch(r'(?:create|add|make)\s+(?:a\s+)?task\s+(?:called|named)\s+(.{3,160}?)\s+due\s+in\s+(\d{1,4})\s+days?',text,re.I)
+    if natural_task:
+        amount=int(natural_task.group(2))
+        if amount<1 or amount>365:raise HTTPException(422,'Task due interval must be between 1 and 365 days.')
+        title=natural_task.group(1).strip();due=(datetime.now(timezone.utc)+timedelta(days=amount)).isoformat()
+        return ActionPreview(action='task.create',title=title,content=title,due=due)
+    # Natural title phrasing is normalized to the existing typed commands.
+    aliases=(
+        (r'(?:create|add|make)\s+(?:a\s+)?(?:to\-?do\s+)?list\s+(?:called|named)\s+(.{3,160})',r'create list: \1'),
+        (r'(?:create|start|make)\s+(?:a\s+)?project\s+(?:called|named)\s+(.{3,160})',r'create project: \1'),
+        (r'(?:create|add|make)\s+(?:a\s+)?task\s+(?:called|named)\s+(.{3,160})',r'create task: \1'),
+        (r'(?:create|add|make)\s+(?:a\s+)?(?:to\-?do\s+)?list\s*[:\-]\s*(.{3,160})',r'create list: \1'),
+        (r'(?:take|write|jot\s+down|make)\s+(?:a\s+)?note\s+(?:about|that|saying)\s+(.{3,50000})',r'create note: \1'),
+    )
+    for pattern,replacement in aliases:
+        match=re.fullmatch(pattern,text,re.I|re.S)
+        if match:
+            text=re.sub(pattern,replacement,text,flags=re.I|re.S)
+            break
+    natural_task=re.fullmatch(r'(?:i\s+need\s+to|i\s+should)\s+(.{3,160})',text,re.I)
+    if natural_task:
+        return ActionPreview(action='task.create',title=natural_task.group(1).strip(),content=natural_task.group(1).strip())
     if re.fullmatch(r'(?:open|launch)\s+(?:the\s+)?notepad',text,re.I):
         return ActionPreview(action='application.open',title='Notepad',content='Open a blank local Notepad window. No file is read or changed.')
     match=re.fullmatch(r'(?:reschedule|move|postpone)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160}?)\s+(?:to|due\s+at)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
