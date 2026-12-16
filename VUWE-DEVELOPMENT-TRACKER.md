@@ -472,3 +472,7 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Verification on this source: `scripts/test-all.ps1` passed **483 backend / 239 frontend**, TypeScript and Vite (**647.36 KB JS / 188.64 KB gzip**, existing chunk warning). `scripts/test-desktop.ps1` passed **24 Rust**, Cargo check, and **3 runtime/security** checks. `git diff --check` passed.
 - Isolated Web evidence: synthetic local completion, cancellation with eligible retry metadata, and simulated local-provider unavailability with failed/eligible state. Isolated native Tauri evidence: real local request shown as running with owner/model/provider/time, second request shown queued then removed, and active request cancelled from Control Centre with retry eligibility shown. No cloud call or owner data was used.
 - R057 remains **Not accepted** in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`: the complete Web + Native lifecycle matrix, successful saved-request context-receipt verification, and retry/navigation interaction have not all been evidenced across both runtimes. WM-13 remains Partial; this does not change CHAT phase status or qualify v0.8.
+
+# 2026-12-16 WM-13 exact-source Windows CI
+
+- Windows CI Run 49797191611 for commit `31071fc` completed successfully. Its backend/frontend regressions, TypeScript/Vite build, Rust tests/build, desktop runtime/security checks, NSIS installer build, checksum generation and artifact upload all passed. This does not close VUWE-R057; the item-level Web + Native lifecycle matrix remains incomplete.
