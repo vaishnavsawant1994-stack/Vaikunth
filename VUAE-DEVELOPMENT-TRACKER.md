@@ -1,5 +1,12 @@
 # Universal Action Engine development tracker
 
+## 2026-12-16 persisted missed-reminder restart and lease recovery acceptance
+
+- In isolated profile `.local/qa-vuae-missed-reminder-20261216`, created a synthetic one-time reminder due 12 seconds later. After it became overdue, the scheduler API exposed it and the actual web app showed the due count and reminder in Setup Automation.
+- Claimed the delivery event as window A, stopped only the profile's recorded Vaikunth processes, waited beyond the 90-second persisted lease, restarted the same profile, and successfully reclaimed the identical event ID as window B. This verifies overdue-event visibility and expired-lease recovery across API/app restart. It does not verify OS toast delivery or packaged Windows behavior.
+- Deleted the synthetic reminder through the app API, closed the browser, and stopped the profile. SQLite `integrity_check` returned `ok`, `foreign_key_check` returned no violations, and the synthetic record count was zero. Actual browser screenshot: `output/playwright/vuae-missed-reminder-restart-2026-12-16.png`.
+- VUAE-10-01 is now Accepted for the listed restart and lease-recovery requirement. VUAE-10-02 remains Partial: installed Windows toast, tray/background delivery acceptance and packaged restart behavior are outstanding. VUAE-03-05 still tracks packaged toast acceptance; no notification delivery claim is made here.
+
 ## 2026-12-16 Mini Vaikunth Action Desk integration
 
 - Mini Vaikunth now exposes the shared Action Desk and local dictation entry, reusing the existing typed preview, explicit approval, canonical record, receipt, history, and Undo workflow. No Chat transcript or context is included with an action request.
