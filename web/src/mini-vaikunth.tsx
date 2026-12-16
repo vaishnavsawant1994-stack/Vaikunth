@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {chatApi,emptyMeta} from './chat-workspace';
 import type {ChatDocument,Meta} from './chat-workspace';
 import {useVoice} from './voice';
+import {UniversalActionDesk} from './universal-action-desk';
 import './mini-vaikunth.css';
 import {miniCloseNeedsConfirmation,miniInferencePayload,miniMessagesChanged} from './mini-vaikunth-state';
 
@@ -27,6 +28,7 @@ export function MiniVaikunth(){
  const [installed,setInstalled]=useState<string[]>([]),[model,setModel]=useState(''),[aiReady,setAiReady]=useState(false);
  const [saved,setSaved]=useState<ChatDocument|null>(null),[autoSave,setAutoSave]=useState(false);
  const [busy,setBusy]=useState(false),[requestId,setRequestId]=useState(''),[alwaysOnTop,setAlwaysOnTop]=useState(false);
+ const [actionDeskOpen,setActionDeskOpen]=useState(false);
  const [notice,setNotice]=useState('Starting local AI…'),[error,setError]=useState('');
  const list=useRef<HTMLDivElement>(null),controller=useRef<AbortController|null>(null),messagesRef=useRef(messages);
  messagesRef.current=messages;
@@ -111,6 +113,7 @@ export function MiniVaikunth(){
    {messages.length===0?<div className="mini-welcome"><span aria-hidden="true">✧</span><h1>What can I help with?</h1><p>This quick chat uses the selected installed local model. It does not include saved history or linked context.</p></div>:messages.map(message=><article key={message.id} className={'mini-message '+message.role}><strong>{message.role==='user'?'You':'Vaikunth'}</strong><p>{message.content}</p>{message.role==='assistant'&&message.model&&<small>{message.provider||'local'} · {message.model}</small>}</article>)}
    {busy&&<p className="mini-status" role="status">Working locally…</p>}
   </div>
-  <footer className="mini-footer"><p role="status">{error||notice}</p><form onSubmit={event=>void send(event)}><textarea aria-label="Message Mini Vaikunth" value={draft} maxLength={12000} rows={2} disabled={busy} placeholder="Ask Vaikunth…" onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send();}}}/><div className="mini-controls"><label className="mini-autosave"><input type="checkbox" checked={autoSave} onChange={event=>setAutoSave(event.target.checked)}/> Auto-save this chat</label><div>{voice.recording?<button type="button" onClick={voice.stop}>Stop dictation</button>:<button type="button" disabled={busy||voice.busy} onClick={()=>void voice.capture(appendDictation)}>Dictate</button>}{busy?<button type="button" onClick={()=>void cancel()}>Cancel</button>:<button type="submit" disabled={!draft.trim()||!model}>Send</button>}{hasUnsavedMessages&&!autoSave&&<button type="button" onClick={save}>Save chat</button>}</div></div></form>{voice.notice&&<p role="status">{voice.notice}</p>}<small>Voice starts only when you select Dictate. No automatic recording.</small></footer>
+  <footer className="mini-footer"><p role="status">{error||notice}</p><form onSubmit={event=>void send(event)}><textarea aria-label="Message Mini Vaikunth" value={draft} maxLength={12000} rows={2} disabled={busy} placeholder="Ask Vaikunth…" onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send();}}}/><div className="mini-controls"><label className="mini-autosave"><input type="checkbox" checked={autoSave} onChange={event=>setAutoSave(event.target.checked)}/> Auto-save this chat</label><div><button type="button" disabled={busy||voice.recording||voice.busy} onClick={()=>setActionDeskOpen(true)}>Actions</button>{voice.recording?<button type="button" onClick={voice.stop}>Stop dictation</button>:<button type="button" disabled={busy||voice.busy} onClick={()=>void voice.capture(appendDictation)}>Dictate</button>}{busy?<button type="button" onClick={()=>void cancel()}>Cancel</button>:<button type="submit" disabled={!draft.trim()||!model}>Send</button>}{hasUnsavedMessages&&!autoSave&&<button type="button" onClick={save}>Save chat</button>}</div></div></form>{voice.notice&&<p role="status">{voice.notice}</p>}<small>Voice starts only when you select Dictate. No automatic recording.</small></footer>
+  <UniversalActionDesk open={actionDeskOpen} onClose={()=>setActionDeskOpen(false)} onDictate={onText=>void voice.capture(onText,'transcribe',true,true)} voiceRecording={voice.recording} voiceBusy={voice.busy} voiceNotice={voice.notice} onStopVoice={voice.stop}/>
  </main>;
 }

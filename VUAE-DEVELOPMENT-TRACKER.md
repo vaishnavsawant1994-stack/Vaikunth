@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-16 Mini Vaikunth Action Desk integration
+
+- Mini Vaikunth now exposes the shared Action Desk and local dictation entry, reusing the existing typed preview, explicit approval, canonical record, receipt, history, and Undo workflow. No Chat transcript or context is included with an action request.
+- Isolated Playwright browser acceptance previewed and cancelled neither request data nor an action: it previewed a synthetic note, approved the action, observed the canonical receipt, then explicitly undid it. Browser console reported **0 errors**; the isolated SQLite database ended with integrity `ok`, zero FK violations, and zero matching synthetic notes. Evidence profile: `.local/qa-mini-actions-20261216`; screenshot was not retained by the CLI capture, so visual artifact acceptance is not claimed.
+- VUAE-12-03 remains **Partial**: Mini browser workflow is now observed, but split/detached/native-package entry points, integrated voice capture, and ownership/privacy acceptance across all surfaces remain open. VUAE-12 and v0.8 are not complete.
+
 ## 2026-12-16 one-time alarm creation and due-list lifecycle
 
 - Added `alarm` as a canonical Automation record kind and an allowlisted `alarm.create` Action Desk operation. The bounded instruction `set alarm for <timezone-aware ISO datetime> [called <title>]` is preview-only until explicit approval; execution normalizes to UTC, is idempotent, supports approved Undo, rejects past times and does not allow recurrence. Alarm receipt backup validation recognizes the new operation.
