@@ -4,17 +4,17 @@ import {cancelSplitInference,requestSplitInferenceCancellation} from '../src/spl
 
 test('manual split cancellation returns the server lifecycle state before aborting',async()=>{
   const calls=[];
-  const state=await requestSplitInferenceCancellation('request-a',async(url,init)=>{calls.push({url,init});return {ok:true,json:async()=>({status:'completed'})};});
+  const state=await requestSplitInferenceCancellation('request-a',async(url,init)=>{calls.push({url,init});return {ok:true,json:async()=>({status:'completed'})};},'chat-a');
   assert.equal(state,'completed');
-  assert.deepEqual(calls,[{url:'/api/chat/requests/request-a/cancel',init:{method:'POST'}}]);
+  assert.deepEqual(calls,[{url:'/api/chat/requests/request-a/cancel?chat_id=chat-a',init:{method:'POST'}}]);
 });
 
 test('split inference cancellation notifies the backend before aborting its fetch',()=>{
   const controller=new AbortController();
   const calls=[];
   const send=(url,init)=>{calls.push({url,init,aborted:controller.signal.aborted});return Promise.resolve({ok:true});};
-  assert.equal(cancelSplitInference('request/with space',controller,send),true);
-  assert.deepEqual(calls,[{url:'/api/chat/requests/request%2Fwith%20space/cancel',init:{method:'POST'},aborted:false}]);
+  assert.equal(cancelSplitInference('request/with space',controller,send,'chat/id'),true);
+  assert.deepEqual(calls,[{url:'/api/chat/requests/request%2Fwith%20space/cancel?chat_id=chat%2Fid',init:{method:'POST'},aborted:false}]);
   assert.equal(controller.signal.aborted,true);
 });
 

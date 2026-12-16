@@ -3092,6 +3092,34 @@ def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
     response=api.post('/api/chat',json={'request_id':request_id,'messages':[{'role':'user','content':'cancelled'}]})
     assert response.status_code==409 and not calls
 
+def test_cancel_known_saved_chat_before_request_arrives_persists_cancelled_state(api):
+    saved=create(api,'Cancelled request before arrival',meta={'local_only':True})
+    request_id=str(uuid.uuid4())
+    cancelled=api.post('/api/chat/requests/'+request_id+'/cancel',params={'chat_id':saved['id']})
+    assert cancelled.status_code==200 and cancelled.json()['status']=='cancelled'
+    persisted=api.get('/api/chat/requests/'+request_id)
+    assert persisted.status_code==200 and persisted.json()['status']=='cancelled'
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT chat_id,status,user_message_id,request_input,error FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+    assert row['chat_id']==saved['id'] and row['status']=='cancelled'
+    assert row['user_message_id']=='' and row['request_input']==''
+    assert row['error']=='Request cancelled before inference began.'
+
+def test_explicit_retry_clears_cancelled_request_cache(api,monkeypatch):
+    saved=create(api,'Retry after cancellation',meta={'local_only':True,'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],main.RUNTIME_ID,'qwen2.5:0.5b-instruct','local',user_id,'retry this request')
+    assert chat_workspace.finish_inference_request(request_id,main.RUNTIME_ID,'cancelled',error='Request cancelled by user.')
+    main.CANCELLED_REQUESTS[request_id]=main.time.monotonic()
+    monkeypatch.setattr(main.voice,'guard',lambda _request:None)
+    async def retry(body,http_request):
+        assert body.request_id==request_id and body._explicit_retry
+        assert not main.cancelled_request(request_id)
+        return {'request_id':request_id,'reply':'retried'}
+    monkeypatch.setattr(main,'chat',retry)
+    response=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert response.status_code==200 and response.json()['reply']=='retried'
+
 def test_cancelled_request_id_is_rejected_before_context_preflight(api,monkeypatch):
     from backend.ai_setup import Selection
     saved=create(api,'Reject cancelled request before retrieval',meta={'local_only':True})
@@ -3138,7 +3166,8 @@ def test_cancel_during_context_preflight_stops_the_active_request(api,monkeypatc
         stopped=await main.cancel_chat_request(request_id,request)
         assert stopped['status']=='cancelled'
         await asyncio.wait_for(cancelled.wait(),5)
-        with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(pending,5)
+        with pytest.raises(main.HTTPException) as cancelled_response:await asyncio.wait_for(pending,5)
+        assert cancelled_response.value.status_code==409
         await asyncio.sleep(0)
         assert model_calls==[]
         assert request_id not in main.ACTIVE_REQUESTS
@@ -3149,6 +3178,38 @@ def test_cancel_during_context_preflight_stops_the_active_request(api,monkeypatc
             row=c.execute('SELECT user_message_id,request_input,error FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         assert row['user_message_id']=='' and row['request_input']==''
         assert row['error']=='Request cancelled before inference began.'
+    asyncio.run(exercise())
+
+def test_cancel_provider_operation_without_cancelling_asgi_handler(api,monkeypatch):
+    from starlette.requests import Request
+    from backend.ai_setup import Selection
+    saved=create(api,'Provider operation cancellation',meta={'local_only':True,'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='llama3.2:latest'))
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    monkeypatch.setattr(main.voice,'guard',lambda _request:None)
+    async def exercise():
+        started=asyncio.Event();cancelled=asyncio.Event()
+        async def delayed_provider(*args,**kwargs):
+            started.set()
+            try:await asyncio.Event().wait()
+            finally:cancelled.set()
+            return {'message':{'content':'must not finish'}}
+        monkeypatch.setattr(main,'ollama_request',delayed_provider)
+        scope={'type':'http','scheme':'http','server':('testserver',80),'client':('127.0.0.1',12345),'method':'POST','path':'/api/chat','headers':[],'query_string':b''}
+        request=Request(scope)
+        body=main.ChatRequest(request_id=request_id,user_message_id=user_id,workspace_chat_id=saved['id'],local_only=True,messages=[{'role':'user','content':'cancel provider operation'}])
+        pending=asyncio.create_task(main.chat(body,request))
+        await asyncio.wait_for(started.wait(),5)
+        stopped=await main.cancel_chat_request(request_id,request)
+        assert stopped=={'request_id':request_id,'status':'cancelling'}
+        await asyncio.wait_for(cancelled.wait(),5)
+        with pytest.raises(main.HTTPException) as cancelled_response:await asyncio.wait_for(pending,5)
+        assert cancelled_response.value.status_code==409
+        assert request_id not in main.ACTIVE_REQUESTS
+        assert request_id not in main.ACTIVE_REQUEST_OPERATIONS
+        durable=chat_workspace.get_inference_request(request_id,main.RUNTIME_ID)
+        assert durable and durable['status']=='cancelled'
     asyncio.run(exercise())
 
 def test_native_token_on_chat_workspace(api,monkeypatch):

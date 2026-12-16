@@ -2,8 +2,11 @@
 export async function requestSplitInferenceCancellation(
   requestId: string,
   send: typeof fetch = fetch,
+  chatId = '',
 ): Promise<string> {
-  const response = await send('/api/chat/requests/' + encodeURIComponent(requestId) + '/cancel', {
+  const cancelUrl = '/api/chat/requests/' + encodeURIComponent(requestId) + '/cancel' +
+    (chatId ? '?chat_id=' + encodeURIComponent(chatId) : '');
+  const response = await send(cancelUrl, {
     method: 'POST',
   });
   if (!response.ok) throw new Error('The backend could not confirm the request state.');
@@ -15,11 +18,14 @@ export function cancelSplitInference(
   requestId: string,
   controller: AbortController | null,
   send: typeof fetch = fetch,
+  chatId = '',
 ): boolean {
   if (!requestId && !controller) return false;
   if (requestId) {
     try {
-      void send('/api/chat/requests/' + encodeURIComponent(requestId) + '/cancel', {
+      const cancelUrl = '/api/chat/requests/' + encodeURIComponent(requestId) + '/cancel' +
+        (chatId ? '?chat_id=' + encodeURIComponent(chatId) : '');
+      void send(cancelUrl, {
         method: 'POST',
       }).catch(() => {});
     } catch {

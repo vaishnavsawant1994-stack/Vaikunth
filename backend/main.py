@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator, ValidationE
 RUNTIME_ID=str(uuid.uuid4())
 ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
 ACTIVE_REQUEST_CHAT_IDS:dict[str,str]={}
+ACTIVE_REQUEST_OPERATIONS:dict[str,asyncio.Task]={}
 CANCELLED_REQUESTS:dict[str,float]={}
 AGENT_PLAN_LOCKS:dict[str,tuple[asyncio.Lock,int]]={}
 LOCAL_MODEL_SEMAPHORES=weakref.WeakKeyDictionary()
@@ -417,6 +418,20 @@ def cancelled_request(request_id):
         if now-created>60:CANCELLED_REQUESTS.pop(key,None)
     return request_id in CANCELLED_REQUESTS
 
+async def run_cancellable_inference_operation(request_id:str,operation):
+    """Cancel provider/retrieval work without cancelling the ASGI request task."""
+    if request_id and cancelled_request(request_id):
+        raise asyncio.CancelledError
+    if not request_id:
+        return await operation
+    task=asyncio.create_task(operation)
+    ACTIVE_REQUEST_OPERATIONS[request_id]=task
+    try:
+        return await task
+    finally:
+        if ACTIVE_REQUEST_OPERATIONS.get(request_id) is task:
+            ACTIVE_REQUEST_OPERATIONS.pop(request_id,None)
+
 async def _ollama_http_request(method: str, path: str, **kwargs):
     async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=3), trust_env=False) as client:
         response = await client.request(method, f"{OLLAMA_URL}{path}", **kwargs)
@@ -788,18 +803,25 @@ async def chat(request: ChatRequest, http_request: Request):
             # Keep Air AI cancellation tied to the originating Chat request.
             # The helper cancels the provider task when this WebView aborts or
             # closes its request, matching the local inference path.
-            reply=await cloud_chat_for_client(http_request,selected,[m.model_dump() for m in request.messages],SYSTEM)
+            reply=await run_cancellable_inference_operation(request.request_id,cloud_chat_for_client(http_request,selected,[m.model_dump() for m in request.messages],SYSTEM))
             result={"reply":reply,"model":model,"provider":selected.provider,"request_id":request.request_id}
             end_request('completed',result);return result
         except asyncio.CancelledError:
-            end_request('cancelled',error='Request cancelled by user.');raise
+            end_request('cancelled',error='Request cancelled by user.')
+            if request.request_id and cancelled_request(request.request_id):
+                raise HTTPException(409,'Inference request was cancelled.')
+            raise
         except Exception as exc:
             end_request('failed',error=type(exc).__name__);raise
     ollama_is_loopback=urlsplit(OLLAMA_URL).hostname in ("localhost","127.0.0.1","::1")
     if not ollama_is_loopback:
         raise HTTPException(403,"Local AI requires a loopback Ollama service.")
     if request.use_local_context and not request.collaboration_chat_ids and scope and scope.get('scoped'):
-        scope=await chat_workspace.semantic_context(scope,request.workspace_chat_id,request.workspace_folder_id,request.messages[-1].content,ollama_request)
+        try:
+            scope=await run_cancellable_inference_operation(request.request_id,chat_workspace.semantic_context(scope,request.workspace_chat_id,request.workspace_folder_id,request.messages[-1].content,ollama_request))
+        except asyncio.CancelledError:
+            if request.request_id and cancelled_request(request.request_id):raise HTTPException(409,'Inference request was cancelled.')
+            raise
     system=SYSTEM
     sources=[]
     context_citations=[]
@@ -819,9 +841,12 @@ async def chat(request: ChatRequest, http_request: Request):
     prior=begin_request('local',model)
     if prior is not None:return {**prior,'request_id':request.request_id}
     try:
-        data = await ollama_request("POST", "/api/chat", json=payload)
+        data = await run_cancellable_inference_operation(request.request_id,ollama_request("POST", "/api/chat", json=payload))
     except asyncio.CancelledError:
-        end_request('cancelled',error='Request cancelled by user.');raise
+        end_request('cancelled',error='Request cancelled by user.')
+        if request.request_id and cancelled_request(request.request_id):
+            raise HTTPException(409,'Inference request was cancelled.')
+        raise
     except httpx.TimeoutException as exc:
         end_request('failed',error='Local model timed out.')
         raise HTTPException(504, "The local model took too long to respond. Try again.") from exc
@@ -857,6 +882,7 @@ async def retry_chat_request(request_id:str,http_request:Request):
     try:request_id=str(uuid.UUID(request_id))
     except ValueError:raise HTTPException(422,'Request ID must be a UUID.')
     saved=chat_workspace.prepare_inference_retry(request_id)
+    CANCELLED_REQUESTS.pop(request_id,None)
     if saved['provider']=='local':
         body=ChatRequest(workspace_chat_id=saved['chat_id'],local_only=saved['local_only'],local_model=saved['model'],request_id=request_id,user_message_id=saved['user_message_id'],messages=[Message(role='user',content=saved['request_input'])])
     else:
@@ -872,10 +898,13 @@ async def retry_chat_request(request_id:str,http_request:Request):
     return await chat(body,http_request)
 
 @app.post('/api/chat/requests/{request_id}/cancel')
-async def cancel_chat_request(request_id:str,http_request:Request):
+async def cancel_chat_request(request_id:str,http_request:Request,chat_id:str=''):
     voice.guard(http_request)
     try:request_id=str(uuid.UUID(request_id))
     except ValueError:raise HTTPException(422,'Request ID must be a UUID.')
+    if chat_id:
+        try:chat_id=str(uuid.UUID(chat_id))
+        except ValueError:raise HTTPException(422,'Conversation ID must be a UUID.')
     task=ACTIVE_REQUESTS.get(request_id)
     if task and task is not asyncio.current_task():
         with chat_workspace.store() as c:
@@ -885,20 +914,27 @@ async def cancel_chat_request(request_id:str,http_request:Request):
         if persisted and persisted['runtime_id']!=RUNTIME_ID:
             return {'request_id':request_id,'status':persisted['status']}
         if not persisted:
-            chat_id=ACTIVE_REQUEST_CHAT_IDS.get(request_id)
+            chat_id=ACTIVE_REQUEST_CHAT_IDS.get(request_id) or chat_id
             if chat_id:
                 state=chat_workspace.cancel_inference_before_start(request_id,chat_id,RUNTIME_ID)
                 if state['status']=='cancelled':
                     CANCELLED_REQUESTS[request_id]=time.monotonic()
-                    task.cancel()
+                    operation=ACTIVE_REQUEST_OPERATIONS.get(request_id)
+                    if operation:operation.cancel()
                     return {'request_id':request_id,'status':'cancelled'}
                 if state['status']!='running':
                     return {'request_id':request_id,'status':state['status']}
             else:
                 CANCELLED_REQUESTS[request_id]=time.monotonic()
-        task.cancel();return {'request_id':request_id,'status':'cancelling'}
+        CANCELLED_REQUESTS[request_id]=time.monotonic()
+        operation=ACTIVE_REQUEST_OPERATIONS.get(request_id)
+        if operation:operation.cancel()
+        return {'request_id':request_id,'status':'cancelling'}
     result=chat_workspace.get_inference_request(request_id,RUNTIME_ID)
     if not result:
+        if chat_id:
+            state=chat_workspace.cancel_inference_before_start(request_id,chat_id,RUNTIME_ID)
+            if state['status']!='cancelled':return {'request_id':request_id,'status':state['status']}
         CANCELLED_REQUESTS[request_id]=time.monotonic()
         return {'request_id':request_id,'status':'cancelled'}
     return {'request_id':request_id,'status':result['status']}

@@ -159,7 +159,7 @@ type Message = { id?:string;created?:string;parent_id?:string;provider?:string;m
 const HISTORY_WINDOW=200;
 type WorkspaceTab={id:string;workspaceId?:string;recoveryId:string;title:string;chat:ChatDocument|null;messages:Message[];meta:Meta;temporary:boolean;pinned:boolean;groupId:string;draft:string;useContext:boolean;collaborationSourceIds:string[];detailTab:DetailTab;page:Page;chatPanel:boolean;historyOffset:number;historyTotal:number;historySnapshot:Message[];error:string;savedNotice:string;contextPreview:string;contextCitations:ContextCitation[];contextCount:number;scrollTop:number;createKey:string;appendKey:string};
 type QueuedInference={requestId:string;tabId:string;text:string;before:Message[];next:Message[];meta:Meta;useContext:boolean;collaborationSourceIds:string[];chat:ChatDocument|null;folder:string;localOnly:boolean;protectedChat:boolean;model:string;temporary:boolean;historyTotal:number;regenerate:boolean;continueEdited:boolean;autoSave:boolean};
-type RunningInferenceSnapshot={tabId:string;requestId:string;before:Message[];draft:string;model:string};
+type RunningInferenceSnapshot={tabId:string;requestId:string;chatId:string;before:Message[];draft:string;model:string};
 type RestorableTab={id:string;workspaceId?:string;chatId:string;recoveryId:string;pinned?:boolean;groupId?:string;meta?:Partial<Meta>;useContext:boolean;detailTab:DetailTab;scrollTop:number;hasDraft:boolean};
 function emptyWorkspaceTab(id:string,folder='',temporary=false,preferredModel=''):WorkspaceTab{return{id,recoveryId:id,title:'New conversation',chat:null,messages:[],meta:{...emptyMeta,folder,preferred_model:preferredModel,local_only:temporary||!!folder},temporary,pinned:false,groupId:'',draft:'',useContext:false,collaborationSourceIds:[],detailTab:'Chat',page:'chat',chatPanel:true,historyOffset:0,historyTotal:0,historySnapshot:[],error:'',savedNotice:'',contextPreview:'',contextCitations:[],contextCount:0,scrollTop:0,createKey:'',appendKey:''};}
 function formatContextReceipt(result:{context_sources?:unknown;context_citations?:unknown;context_retrieval?:unknown;context_window_messages?:unknown;context_profile_included?:unknown},fallbackMessageCount:number):string{const sources=Array.isArray(result.context_citations)?result.context_citations.filter((item):item is {id?:string;title?:string;kind?:string}=>!!item&&typeof item==='object'):[];const retrieval=typeof result.context_retrieval==='string'?result.context_retrieval:'none';const messageCount=Number.isInteger(result.context_window_messages)?result.context_window_messages as number:fallbackMessageCount;const lines=[`Server context receipt · ${messageCount} conversation messages · ${retrieval} retrieval`];if(result.context_profile_included===true)lines.push('Local profile and personalization preferences were included.');if(sources.length)lines.push(...sources.map(source=>`• ${source.kind||'reference'}: ${source.title||'Untitled'} [${source.id||'source ID unavailable'}]`));else lines.push('No additional memory, knowledge, folder, project, task, or cross-chat records were selected.');return lines.join('\n');}
@@ -814,7 +814,7 @@ function App() {
     }catch{/* Title generation is optional; the saved conversation remains intact. */}
   }
   async function runQueuedInference(job:QueuedInference){
-    const controlStartedAt=Date.now();busy.current=true;runningTab.current=job.tabId;runningRequestId.current=job.requestId;const requestController=new AbortController();runningController.current=requestController;runningSnapshot.current={tabId:job.tabId,requestId:job.requestId,before:job.before,draft:job.text,model:job.model||job.meta.preferred_model||'Default model (runtime selection pending)'};if(activeTabIdRef.current===job.tabId)setPending(true);
+    const controlStartedAt=Date.now();busy.current=true;runningTab.current=job.tabId;runningRequestId.current=job.requestId;const requestController=new AbortController();runningController.current=requestController;runningSnapshot.current={tabId:job.tabId,requestId:job.requestId,chatId:job.chat?.id||'',before:job.before,draft:job.text,model:job.model||job.meta.preferred_model||'Default model (runtime selection pending)'};if(activeTabIdRef.current===job.tabId)setPending(true);
     updateWorkspaceTab(job.tabId,{savedNotice:'Request running.'});if(activeTabIdRef.current===job.tabId)setSavedNotice('Request running.');
     try{
       const response=await withInferenceSlot(()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:requestController.signal,body:JSON.stringify({messages:job.next.slice(-40).map(({role,content})=>({role,content})),user_message_id:job.next.at(-1)?.id||'',use_local_context:!job.temporary&&(job.useContext||job.collaborationSourceIds.length>0),workspace_chat_id:job.chat?.id||'',workspace_folder_id:job.chat?'':job.folder,collaboration_chat_ids:job.collaborationSourceIds,...chatInferencePolicy(job.meta,job.temporary,job.localOnly),local_model:job.model,request_id:job.requestId})}),requestController.signal);
@@ -836,7 +836,43 @@ function App() {
     }
   }
   function cancelQueuedInference(tabId:string){const index=queuedRequestsRef.current.findIndex(job=>job.tabId===tabId);if(index<0)return;const job=queuedRequestsRef.current[index],rest=queuedRequestsRef.current.filter((_,i)=>i!==index);queuedRequestsRef.current=rest;setQueuedRequests(rest);updateWorkspaceTab(tabId,{messages:job.before,draft:job.text,savedNotice:'Queued request cancelled.'});if(activeTabIdRef.current===tabId){setMessages(job.before);setDraft(job.text);setPending(false);setSavedNotice('Queued request cancelled.');}}
-  function cancelInferenceForTab(tabId:string,forceAbort=false){const id=runningRequestId.current,requestController=runningController.current;if(!id||runningTab.current!==tabId)return false;const snapshot=runningSnapshot.current;const abortNow=()=>{cancelledRequestIds.current.add(id);if(snapshot?.tabId===tabId&&snapshot.requestId===id){const patch={messages:snapshot.before,draft:snapshot.draft,error:'Request cancelled.',savedNotice:'Request cancelled.'};updateWorkspaceTab(tabId,patch);if(activeTabIdRef.current===tabId){setMessages(snapshot.before);setDraft(snapshot.draft);setError('Request cancelled.');setSavedNotice('Request cancelled.');}}requestController?.abort();};if(forceAbort){void fetch('/api/chat/requests/'+encodeURIComponent(id)+'/cancel',{method:'POST'}).catch(()=>{});abortNow();return true;}void fetch('/api/chat/requests/'+encodeURIComponent(id)+'/cancel',{method:'POST'}).then(async response=>{const result=await response.json().catch(()=>({status:'unknown'}));if(runningRequestId.current!==id||runningTab.current!==tabId)return;const state=typeof result.status==='string'?result.status:'unknown',disposition=chatCancellationDisposition(state);if(disposition==='abort'){abortNow();if(activeTabIdRef.current===tabId)setSavedNotice('Cancellation requested.');}else if(disposition==='keep-response'){if(activeTabIdRef.current===tabId)setSavedNotice('The response completed before cancellation; keeping the response.');}else if(activeTabIdRef.current===tabId)setSavedNotice(`Request is ${state}; it was not cancelled.`);}).catch(()=>{if(activeTabIdRef.current===tabId)setSavedNotice('Could not confirm cancellation. The request is still running.');});return true;}
+  function cancelInferenceForTab(tabId:string,forceAbort=false){
+    const id=runningRequestId.current,requestController=runningController.current;
+    if(!id||runningTab.current!==tabId)return false;
+    const snapshot=runningSnapshot.current;
+    const restoreCancelledRequest=()=>{
+      if(snapshot?.tabId!==tabId||snapshot.requestId!==id)return;
+      const patch={messages:snapshot.before,draft:snapshot.draft,error:'Request cancelled.',savedNotice:'Request cancelled.'};
+      updateWorkspaceTab(tabId,patch);
+      if(activeTabIdRef.current===tabId){setMessages(snapshot.before);setDraft(snapshot.draft);setError('Request cancelled.');setSavedNotice('Request cancelled.');}
+    };
+    const cancelUrl='/api/chat/requests/'+encodeURIComponent(id)+'/cancel'+(snapshot?.chatId?'?chat_id='+encodeURIComponent(snapshot.chatId):'');
+    const abortNow=()=>{cancelledRequestIds.current.add(id);restoreCancelledRequest();requestController?.abort();};
+    if(forceAbort){void fetch(cancelUrl,{method:'POST'}).catch(()=>{});abortNow();return true;}
+    void fetch(cancelUrl,{method:'POST'}).then(async response=>{
+      const result=await response.json().catch(()=>({status:'unknown'}));
+      const state=typeof result.status==='string'?result.status:'unknown',disposition=chatCancellationDisposition(state);
+      const sameRequest=runningRequestId.current===id&&runningTab.current===tabId;
+      if(disposition==='abort'){
+        if(sameRequest)abortNow();
+        else if(!runningRequestId.current||runningTab.current!==tabId){
+          // The inference fetch can fail and clear its active ID before this
+          // authoritative cancel response arrives. Reconcile that late result
+          // unless a newer request has already started in the same tab.
+          cancelledRequestIds.current.add(id);restoreCancelledRequest();requestController?.abort();
+          setControlRequestHistory(history=>history.map(item=>item.requestId===id?{...item,state:'cancelled'}:item));
+        }
+        if(activeTabIdRef.current===tabId)setSavedNotice('Request cancelled.');
+      }else if(disposition==='keep-response'){
+        cancelledRequestIds.current.delete(id);
+        if(activeTabIdRef.current===tabId)setSavedNotice('The response completed before cancellation; keeping the response.');
+      }else{
+        cancelledRequestIds.current.delete(id);
+        if(activeTabIdRef.current===tabId)setSavedNotice(`Request is ${state}; it was not cancelled.`);
+      }
+    }).catch(()=>{if(activeTabIdRef.current===tabId)setSavedNotice('Could not confirm cancellation. The request is still running.');});
+    return true;
+  }
   function cancelActiveInference(){cancelInferenceForTab(activeTabIdRef.current);}
   async function openCollaborationSourcePicker(){
     if(temporary||protectedChat)return;
@@ -858,7 +894,7 @@ function App() {
     const next:Message[]=continueEdited?messages:regenerate?messages.slice(0,-1):[...messages,{id:crypto.randomUUID(),created:new Date().toISOString(),role:'user',content:text}];
     setMessages(next);
     if(busy.current){if(regenerate||continueEdited){setMessages(messages);setError('Wait for the current response before regenerating or continuing an edited message.');return;}const job:QueuedInference={requestId:crypto.randomUUID(),tabId:originTabId,text,before:messages,next,meta:{...currentMeta},useContext,collaborationSourceIds:[...collaborationSourceIds],chat:activeChat,folder:currentMeta.folder,localOnly:requiresLocalInference(currentMeta,temporary,protectedChat)||collaborationSourceIds.length>0,protectedChat,model:currentMeta.preferred_model,temporary,historyTotal,regenerate,continueEdited,autoSave:currentMeta.auto_save==='always'||(currentMeta.auto_save==='inherit'&&autosave)};queuedRequestsRef.current=[...queuedRequestsRef.current,job];setQueuedRequests(queuedRequestsRef.current);setPending(true);setSavedNotice('Request queued. It will run when the current local inference finishes.');return;}
-    const controlStartedAt=Date.now();busy.current=true;runningTab.current=originTabId;const requestId=crypto.randomUUID();runningRequestId.current=requestId;runningController.current=new AbortController();runningSnapshot.current={tabId:originTabId,requestId,before:messages,draft:regenerate||continueEdited?'':text,model:currentMeta.auto_model?'Auto-select local model (pending)':currentMeta.preferred_model||health?.model||'Default model (runtime selection pending)'};if(activeChat)appendIdempotency.current=requestId;else createIdempotencyKey.current=requestId;setPending(true);
+    const controlStartedAt=Date.now();busy.current=true;runningTab.current=originTabId;const requestId=crypto.randomUUID();runningRequestId.current=requestId;runningController.current=new AbortController();runningSnapshot.current={tabId:originTabId,requestId,chatId:activeChat?.id||'',before:messages,draft:regenerate||continueEdited?'':text,model:currentMeta.auto_model?'Auto-select local model (pending)':currentMeta.preferred_model||health?.model||'Default model (runtime selection pending)'};if(activeChat)appendIdempotency.current=requestId;else createIdempotencyKey.current=requestId;setPending(true);
     const chatAutoSave=currentMeta.auto_save==='always'||(currentMeta.auto_save==='inherit'&&autosave);let recoveryChat=activeChat;
     try {
       if(shouldPersistFirstMessageBeforeInference(chatAutoSave,temporary,!!recoveryChat)){const saved=await persistChat(next,currentMeta);if(!saved)throw Error('The user message could not be saved, so the AI request was not started.');recoveryChat=saved;}
