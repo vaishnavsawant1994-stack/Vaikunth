@@ -7,17 +7,30 @@ import {isSplitHistoryRevisionCurrent,SplitHistoryGate} from '../src/split-histo
 test('split-pane model and context preferences persist independently per conversation',()=>{
   const values=new Map();
   const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
-  writeSplitPanePreferences(storage,'chat-a',{model:'llama3.2:latest',useContext:true});
-  writeSplitPanePreferences(storage,'chat-b',{model:'qwen2.5vl:3b',useContext:false});
-  assert.deepEqual(readSplitPanePreferences(storage,'chat-a'),{model:'llama3.2:latest',useContext:true});
-  assert.deepEqual(readSplitPanePreferences(storage,'chat-b'),{model:'qwen2.5vl:3b',useContext:false});
+  writeSplitPanePreferences(storage,'chat-a',{model:'llama3.2:latest',useContext:true,providerPreference:'local'});
+  writeSplitPanePreferences(storage,'chat-b',{model:'',useContext:false,providerPreference:'default'});
+  assert.deepEqual(readSplitPanePreferences(storage,'chat-a'),{model:'llama3.2:latest',useContext:true,providerPreference:'local'});
+  assert.deepEqual(readSplitPanePreferences(storage,'chat-b'),{model:'',useContext:false,providerPreference:'default'});
   assert.equal(readSplitPanePreferences(storage,'chat-c'),null);
 });
 
 test('invalid and unavailable browser storage safely falls back to defaults',()=>{
   assert.equal(readSplitPanePreferences({getItem:()=>'{broken'},'chat-a'),null);
   assert.equal(readSplitPanePreferences({getItem:()=>JSON.stringify({model:'x'.repeat(201),useContext:true})},'chat-a'),null);
-  assert.doesNotThrow(()=>writeSplitPanePreferences({setItem(){throw Error('blocked');}},'chat-a',{model:'',useContext:false}));
+  assert.equal(readSplitPanePreferences({getItem:()=>JSON.stringify({model:'',useContext:false,providerPreference:'unknown'})},'chat-a'),null);
+  assert.doesNotThrow(()=>writeSplitPanePreferences({setItem(){throw Error('blocked');}},'chat-a',{model:'',useContext:false,providerPreference:'default'}));
+});
+
+test('legacy split preferences infer Local for a pinned model and Configured for an empty model',()=>{
+  assert.deepEqual(readSplitPanePreferences({getItem:()=>JSON.stringify({model:'qwen2.5:0.5b-instruct',useContext:false})},'chat-a'),{model:'qwen2.5:0.5b-instruct',useContext:false,providerPreference:'local'});
+  assert.deepEqual(readSplitPanePreferences({getItem:()=>JSON.stringify({model:'',useContext:false})},'chat-b'),{model:'',useContext:false,providerPreference:'default'});
+});
+
+test('split pane sends its independent provider preference and keeps local model override local',()=>{
+  const source=readFileSync(new URL('../src/split-chat-pane.tsx',import.meta.url),'utf8');
+  assert.match(source,/chatInferencePolicy\(\{\.\.\.chat\.meta,provider_preference:providerPreference\}/);
+  assert.match(source,/aria-label="Split Chat AI source"/);
+  assert.match(source,/disabled=\{pending\|\|providerPreference!==\x27local\x27\}/);
 });
 
 test('split history gate rejects duplicate paging and ignores a response from a replaced conversation',()=>{
