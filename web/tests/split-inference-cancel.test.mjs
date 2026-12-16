@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cancelSplitInference} from '../src/split-inference-cancel.ts';
+import {cancelSplitInference,requestSplitInferenceCancellation} from '../src/split-inference-cancel.ts';
+
+test('manual split cancellation returns the server lifecycle state before aborting',async()=>{
+  const calls=[];
+  const state=await requestSplitInferenceCancellation('request-a',async(url,init)=>{calls.push({url,init});return {ok:true,json:async()=>({status:'completed'})};});
+  assert.equal(state,'completed');
+  assert.deepEqual(calls,[{url:'/api/chat/requests/request-a/cancel',init:{method:'POST'}}]);
+});
 
 test('split inference cancellation notifies the backend before aborting its fetch',()=>{
   const controller=new AbortController();

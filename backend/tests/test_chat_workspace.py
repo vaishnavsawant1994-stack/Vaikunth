@@ -3053,6 +3053,22 @@ def test_late_cancel_does_not_downgrade_completed_recoverable_request(api):
     messages=api.get(P+f"/chats/{saved['id']}/messages",params={'offset':0,'limit':10}).json()['messages']
     assert [m['content'] for m in messages[-2:]]==['completed prompt','completed answer']
 
+def test_cancel_does_not_abort_live_handler_after_request_is_completed(api,monkeypatch):
+    from starlette.requests import Request
+    saved=create(api,'Completion and cancel race',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    chat_workspace.begin_inference_request(request_id,saved['id'],main.RUNTIME_ID,'llama3.2:latest','local',user_id,'completed prompt')
+    assert chat_workspace.finish_inference_request(request_id,main.RUNTIME_ID,'completed',{'request_id':request_id,'reply':'completed answer','model':'llama3.2:latest','provider':'local'})
+    class ActiveHandler:
+        cancelled=False
+        def cancel(self):self.cancelled=True
+    task=ActiveHandler();monkeypatch.setitem(main.ACTIVE_REQUESTS,request_id,task);monkeypatch.setattr(main.voice,'guard',lambda _request:None)
+    request=Request({'type':'http','method':'POST','path':'/api/chat/requests/'+request_id+'/cancel','headers':[],'query_string':b''})
+    result=asyncio.run(main.cancel_chat_request(request_id,request))
+    assert result=={'request_id':request_id,'status':'completed'}
+    assert task.cancelled is False
+    assert api.get('/api/chat/requests/'+request_id).json()['status']=='completed'
+
 def test_cancel_before_backend_start_prevents_late_inference(api,monkeypatch):
     from backend import ai_setup
     request_id=str(uuid.uuid4());calls=[]

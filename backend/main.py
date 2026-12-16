@@ -871,8 +871,12 @@ async def cancel_chat_request(request_id:str,http_request:Request):
     task=ACTIVE_REQUESTS.get(request_id)
     if task and task is not asyncio.current_task():
         with chat_workspace.store() as c:
-            persisted_running=c.execute("SELECT 1 FROM chat_inference_requests WHERE request_id=? AND runtime_id=? AND status='running'",(request_id,RUNTIME_ID)).fetchone()
-        if not persisted_running:CANCELLED_REQUESTS[request_id]=time.monotonic()
+            persisted=c.execute('SELECT status,runtime_id FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        if persisted and persisted['status']!='running':
+            return {'request_id':request_id,'status':persisted['status']}
+        if persisted and persisted['runtime_id']!=RUNTIME_ID:
+            return {'request_id':request_id,'status':persisted['status']}
+        if not persisted:CANCELLED_REQUESTS[request_id]=time.monotonic()
         task.cancel();return {'request_id':request_id,'status':'cancelling'}
     result=chat_workspace.get_inference_request(request_id,RUNTIME_ID)
     if not result:
