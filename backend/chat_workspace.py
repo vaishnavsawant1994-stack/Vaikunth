@@ -957,12 +957,20 @@ def get_inference_request(request_id,runtime_id):
         return {**dict(row),'result':json.loads(encoded)}
 
 @router.get('/chats/{ident}/requests')
-def list_inference_requests(ident:str,request:Request):
+def list_inference_requests(ident:str,request:Request,metadata_only:bool=False):
     voice.guard(request)
     with store() as c:
         item=conversation(c,ident,include_messages=False)
         rows=c.execute('SELECT request_id,status,model,provider,result,error,created,updated,user_message_id,request_input FROM chat_inference_requests WHERE chat_id=? ORDER BY created DESC LIMIT 25',(ident,)).fetchall()
-        return {'requests':[{**{k:r[k] for k in ('request_id','status','model','provider','error','created','updated')},'result':json.loads(reveal_inference_result(c,item['meta']['folder'],r['request_id'],r['result'])),'recoverable':bool(r['request_input'] and r['user_message_id'] and r['status']=='completed'),'retryable':bool(r['request_input'] and r['user_message_id'] and r['provider'] and r['status'] in ('interrupted','failed','cancelled'))} for r in rows]}
+        requests=[]
+        for row in rows:
+            record={k:row[k] for k in ('request_id','status','model','provider','created','updated')}
+            record['recoverable']=bool(row['request_input'] and row['user_message_id'] and row['status']=='completed')
+            record['retryable']=bool(row['request_input'] and row['user_message_id'] and row['provider'] and row['status'] in ('interrupted','failed','cancelled'))
+            if not metadata_only:
+                record.update(error=row['error'],result=json.loads(reveal_inference_result(c,item['meta']['folder'],row['request_id'],row['result'])))
+            requests.append(record)
+        return {'requests':requests}
 
 def prepare_inference_retry(request_id):
     with store() as c:

@@ -25,16 +25,17 @@ test('control centre keeps bounded session-only request metadata and replaces du
 
 test('control centre attributes active and queued requests to their originating tabs without content',()=>{
   const rows=controlCentreRequestRows(
-    {requestId:'request-a',tabId:'tab-a',model:'qwen-local'},
-    [{requestId:'request-b',tabId:'tab-b',model:'gemini-2.5-flash'}],
+    {requestId:'request-a',tabId:'tab-a',model:'qwen-local',provider:'local',startedAt:8000},
+    [{requestId:'request-b',tabId:'tab-b',model:'gemini-2.5-flash',provider:'Google Gemini',queuedAt:9000}],
     [
       {id:'tab-a',title:'Backend work',chat:{id:'chat-a'},meta:{preferred_model:'default-a'}},
       {id:'tab-b',title:'Research',chat:{id:'chat-b'},meta:{preferred_model:'default-b'}},
     ],
+    10000,
   );
-  assert.deepEqual(rows.map(({requestId,tabId,title,conversationId,model,state})=>({requestId,tabId,title,conversationId,model,state})),[
-    {requestId:'request-a',tabId:'tab-a',title:'Saved Chat chat-a',conversationId:'chat-a',model:'qwen-local',state:'running'},
-    {requestId:'request-b',tabId:'tab-b',title:'Saved Chat chat-b',conversationId:'chat-b',model:'gemini-2.5-flash',state:'queued'},
+  assert.deepEqual(rows.map(({requestId,tabId,title,conversationId,model,provider,durationMs,state})=>({requestId,tabId,title,conversationId,model,provider,durationMs,state})),[
+    {requestId:'request-a',tabId:'tab-a',title:'Saved Chat chat-a',conversationId:'chat-a',model:'qwen-local',provider:'local',durationMs:2000,state:'running'},
+    {requestId:'request-b',tabId:'tab-b',title:'Saved Chat chat-b',conversationId:'chat-b',model:'gemini-2.5-flash',provider:'Google Gemini',durationMs:1000,state:'queued'},
   ]);
   assert.equal(JSON.stringify(rows).includes('Backend work'),false);
   assert.equal(JSON.stringify(rows).includes('Research'),false);

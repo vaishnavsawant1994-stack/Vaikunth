@@ -9,6 +9,9 @@ export type ControlCentreRequestInput = {
   requestId: string;
   tabId: string;
   model?: string;
+  provider?: string;
+  startedAt?: number;
+  queuedAt?: number;
 };
 
 export type ControlCentreRequestRow = {
@@ -17,6 +20,8 @@ export type ControlCentreRequestRow = {
   title: string;
   conversationId: string | null;
   model: string;
+  provider: string;
+  durationMs: number;
   state: 'running' | 'queued';
 };
 
@@ -30,6 +35,7 @@ export type ControlCentreHistoryRow = {
   durationMs: number;
   updatedAt: number;
   context: ControlCentreContextReceipt;
+  retryEligibility?: 'checking' | 'eligible' | 'not eligible' | 'unknown';
 };
 
 export type ControlCentreContextReceipt={
@@ -72,6 +78,7 @@ export function controlCentreRequestRows(
   running: ControlCentreRequestInput | null,
   queued: readonly ControlCentreRequestInput[],
   tabs: readonly ControlCentreTab[],
+  now = Date.now(),
 ): ControlCentreRequestRow[] {
   const byId = new Map(tabs.map(tab => [tab.id, tab]));
   const rows: ControlCentreRequestRow[] = [];
@@ -86,6 +93,8 @@ export function controlCentreRequestRows(
       title: tab.chat ? `Saved Chat ${tab.chat.id.slice(0, 8)}` : 'Unsaved Chat',
       conversationId: tab.chat?.id || null,
       model: request.model || tab.meta.preferred_model || 'Default model (runtime selection pending)',
+      provider:request.provider||'Provider selection pending',
+      durationMs:Number.isFinite(state==='running'?request.startedAt:request.queuedAt)?Math.max(0,now-(state==='running'?request.startedAt!:request.queuedAt!)):0,
       state,
     });
   };

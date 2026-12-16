@@ -2732,6 +2732,24 @@ def test_activity_lists_completed_and_interrupted_saved_requests(api):
     repeated=chat_workspace.begin_inference_request(completed,saved['id'],'runtime-b','llama3.2:latest','local')
     assert repeated=={'status':'completed','result':items[completed]['result']}
 
+def test_metadata_only_request_history_reports_retry_eligibility_without_payload(api,monkeypatch):
+    saved=create(api,'Metadata-only request history',meta={'auto_save':'always'})
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    assert chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-a','qwen-local','local',user_id,'synthetic private prompt')['status']=='running'
+    assert chat_workspace.finish_inference_request(request_id,'runtime-a','failed',error='synthetic transport failure')
+    def unexpected(*_args,**_kwargs):
+        raise AssertionError('metadata-only request history must not decrypt result payloads')
+    monkeypatch.setattr(chat_workspace,'reveal_inference_result',unexpected)
+
+    response=api.get(P+f"/chats/{saved['id']}/requests?metadata_only=true")
+
+    assert response.status_code==200,response.text
+    item=response.json()['requests'][0]
+    assert item['request_id']==request_id and item['status']=='failed'
+    assert item['model']=='qwen-local' and item['provider']=='local'
+    assert item['retryable'] is True and item['recoverable'] is False
+    assert not {'result','error','request_input','reply'} & item.keys()
+
 def test_autosave_completed_request_recovers_exchange_exactly_once(api):
     saved=create(api,'Recover completed request',meta={'auto_save':'always'})
     request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
