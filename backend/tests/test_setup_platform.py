@@ -993,6 +993,14 @@ def test_due_and_repeat(c):
     assert next_due>datetime.now(timezone.utc) and (next_due-scheduled_due)%timedelta(days=2)==timedelta(0)
     assert c.post('/api/setup/automation/'+r['id']+'/complete',json=complete).status_code==409
     assert not c.get('/api/setup/automation/due').json()['records']
+
+def test_calendar_events_can_repeat_but_meetings_cannot(c):
+    event=create(c,'communication','calendar_event',title='Weekly planning',content='Synthetic recurring event',due='2030-01-01T15:30:00Z',repeat_days=7)
+    assert event['repeat_days']==7
+    meeting=c.post('/api/setup/records',json={'module':'communication','kind':'meeting','title':'One-time meeting','content':'Notes','due':'2030-01-01T15:30:00Z','repeat_days':1})
+    assert meeting.status_code==422
+    reminder=create(c,'automation','reminder',due='2030-01-01T15:30:00Z',repeat_days=2)
+    assert reminder['repeat_days']==2
     future=create(c,'automation','reminder',due=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),repeat_days=2)
     assert c.post('/api/setup/automation/'+future['id']+'/complete',json={'expected_due':future['due']}).status_code==409
     assert c.post('/api/setup/automation/'+future['id']+'/complete',json={'expected_due':'2026-12-20T09:00:00'}).status_code==422

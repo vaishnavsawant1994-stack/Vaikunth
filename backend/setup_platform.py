@@ -476,7 +476,7 @@ def validate_record(r):
     if r.module=='automation' and not r.due: raise HTTPException(422,'Reminders and timers require a due date.')
     if r.module=='communication' and r.kind=='calendar_event' and not r.due: raise HTTPException(422,'Calendar events require a date and time.')
     if r.module=='workspace' and r.kind=='milestone' and not r.project_id: raise HTTPException(422,'Milestones must be linked to a Workspace project.')
-    if r.repeat_days and (r.module!='automation' or r.kind!='reminder'): raise HTTPException(422,'Only reminders may repeat.')
+    if r.repeat_days and not ((r.module=='automation' and r.kind=='reminder') or (r.module=='communication' and r.kind=='calendar_event')): raise HTTPException(422,'Only reminders and calendar events may repeat.')
     if r.parent_id:
         try:
             if str(uuid.UUID(r.parent_id))!=r.parent_id:raise ValueError()
