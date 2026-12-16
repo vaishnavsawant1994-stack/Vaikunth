@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator, ValidationE
 
 RUNTIME_ID=str(uuid.uuid4())
 ACTIVE_REQUESTS:dict[str,asyncio.Task]={}
+ACTIVE_REQUEST_CHAT_IDS:dict[str,str]={}
 CANCELLED_REQUESTS:dict[str,float]={}
 AGENT_PLAN_LOCKS:dict[str,tuple[asyncio.Lock,int]]={}
 LOCAL_MODEL_SEMAPHORES=weakref.WeakKeyDictionary()
@@ -712,7 +713,12 @@ async def chat(request: ChatRequest, http_request: Request):
             active=ACTIVE_REQUESTS.get(request.request_id)
             if active and active is not task:raise HTTPException(409,'This inference request is already running.')
             ACTIVE_REQUESTS[request.request_id]=task
-            task.add_done_callback(lambda finished: ACTIVE_REQUESTS.pop(request.request_id,None) if ACTIVE_REQUESTS.get(request.request_id) is finished else None)
+            if request.workspace_chat_id:ACTIVE_REQUEST_CHAT_IDS[request.request_id]=request.workspace_chat_id
+            def clear_active(finished):
+                if ACTIVE_REQUESTS.get(request.request_id) is finished:
+                    ACTIVE_REQUESTS.pop(request.request_id,None)
+                    ACTIVE_REQUEST_CHAT_IDS.pop(request.request_id,None)
+            task.add_done_callback(clear_active)
     def begin_request(provider,model):
         if not request.request_id:return None
         if cancelled_request(request.request_id):raise HTTPException(409,'Inference request was cancelled before it started.')
@@ -732,7 +738,9 @@ async def chat(request: ChatRequest, http_request: Request):
             chat_workspace.finish_inference_request(request.request_id,RUNTIME_ID,status,result,error)
         if request.request_id and status=='completed' and isinstance(result,dict):
             chat_workspace.remember_completed_response(request.request_id,request.workspace_chat_id,result)
-        if request.request_id:ACTIVE_REQUESTS.pop(request.request_id,None)
+        if request.request_id:
+            ACTIVE_REQUESTS.pop(request.request_id,None)
+            ACTIVE_REQUEST_CHAT_IDS.pop(request.request_id,None)
     selected=ai_setup.selection(); model=selected.model
     # The per-chat Local choice is an explicit source override. It never falls
     # back to a cloud provider if Ollama is unavailable. "default" preserves
@@ -876,7 +884,18 @@ async def cancel_chat_request(request_id:str,http_request:Request):
             return {'request_id':request_id,'status':persisted['status']}
         if persisted and persisted['runtime_id']!=RUNTIME_ID:
             return {'request_id':request_id,'status':persisted['status']}
-        if not persisted:CANCELLED_REQUESTS[request_id]=time.monotonic()
+        if not persisted:
+            chat_id=ACTIVE_REQUEST_CHAT_IDS.get(request_id)
+            if chat_id:
+                state=chat_workspace.cancel_inference_before_start(request_id,chat_id,RUNTIME_ID)
+                if state['status']=='cancelled':
+                    CANCELLED_REQUESTS[request_id]=time.monotonic()
+                    task.cancel()
+                    return {'request_id':request_id,'status':'cancelled'}
+                if state['status']!='running':
+                    return {'request_id':request_id,'status':state['status']}
+            else:
+                CANCELLED_REQUESTS[request_id]=time.monotonic()
         task.cancel();return {'request_id':request_id,'status':'cancelling'}
     result=chat_workspace.get_inference_request(request_id,RUNTIME_ID)
     if not result:

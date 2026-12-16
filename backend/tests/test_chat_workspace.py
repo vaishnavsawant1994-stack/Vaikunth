@@ -3136,13 +3136,19 @@ def test_cancel_during_context_preflight_stops_the_active_request(api,monkeypatc
         pending=asyncio.create_task(main.chat(body,request))
         await asyncio.wait_for(started.wait(),5)
         stopped=await main.cancel_chat_request(request_id,request)
-        assert stopped['status']=='cancelling'
+        assert stopped['status']=='cancelled'
         await asyncio.wait_for(cancelled.wait(),5)
         with pytest.raises(asyncio.CancelledError):await asyncio.wait_for(pending,5)
         await asyncio.sleep(0)
         assert model_calls==[]
         assert request_id not in main.ACTIVE_REQUESTS
         assert request_id in main.CANCELLED_REQUESTS
+        durable=chat_workspace.get_inference_request(request_id,main.RUNTIME_ID)
+        assert durable and durable['status']=='cancelled'
+        with chat_workspace.store() as c:
+            row=c.execute('SELECT user_message_id,request_input,error FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        assert row['user_message_id']=='' and row['request_input']==''
+        assert row['error']=='Request cancelled before inference began.'
     asyncio.run(exercise())
 
 def test_native_token_on_chat_workspace(api,monkeypatch):

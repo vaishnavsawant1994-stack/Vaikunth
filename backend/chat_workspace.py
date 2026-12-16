@@ -887,6 +887,21 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
         c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?,?,?,?,?,?,\'\',?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=excluded.result,error=\'\',updated=excluded.updated,user_message_id=excluded.user_message_id,request_input=excluded.request_input,base_revision=excluded.base_revision',(request_id,chat_id,'running',runtime_id,model,provider,stored_result,now,now,user_message_id if retain_input else '',stored_input,item['revision']))
         return {'status':'running'}
 
+def cancel_inference_before_start(request_id,chat_id,runtime_id):
+    """Persist cancellation when a saved request is stopped during preflight."""
+    with store(True) as c:
+        item=conversation(c,chat_id,include_messages=False)
+        row=c.execute('SELECT chat_id,status,runtime_id FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
+        if row:
+            if row['chat_id']!=chat_id:raise HTTPException(409,'Request ID is already associated with another conversation.')
+            if row['status']!='running' or row['runtime_id']!=runtime_id:return {'status':row['status'],'created':False}
+            return {'status':'running','created':False}
+        now=sp.now()
+        protected=protect_inference_result(c,item['meta']['folder'],request_id,'{}')
+        c.execute("INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?, 'cancelled',?,'','',?,'Request cancelled before inference began.',?,?, '', '',?)",
+            (request_id,chat_id,runtime_id,protected,now,now,item['revision']))
+        return {'status':'cancelled','created':True}
+
 def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
     with store(True) as c:
         row=c.execute('SELECT status,runtime_id,request_input,chat_id FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
