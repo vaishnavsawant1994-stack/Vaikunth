@@ -224,6 +224,20 @@ fn detached_chat_id_from_label(label: &str) -> Option<String> {
         .map(|parsed| parsed.to_string())
 }
 
+#[tauri::command]
+fn desktop_open_detached_chat_ids(app: tauri::AppHandle) -> Vec<String> {
+    detached_chat_ids_from_labels(app.webview_windows().keys().map(String::as_str))
+}
+
+fn detached_chat_ids_from_labels<'a>(labels: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut ids: Vec<String> = labels
+        .into_iter()
+        .filter_map(detached_chat_id_from_label)
+        .collect();
+    ids.sort();
+    ids
+}
+
 fn dockable_chat_id_for_label(label: &str, requested_id: &str) -> Option<String> {
     let id = uuid::Uuid::parse_str(requested_id).ok()?.to_string();
     (detached_chat_id_from_label(label).as_deref() == Some(id.as_str())).then_some(id)
@@ -1291,6 +1305,7 @@ pub fn run() {
             desktop_notify,
             desktop_execute_approved_builtin_app,
             desktop_open_chat_window,
+            desktop_open_detached_chat_ids,
             desktop_dock_chat_window,
             desktop_restorable_chat_ids,
             desktop_open_mini_window,
@@ -1550,6 +1565,23 @@ mod tests {
         assert_eq!(
             detached_chat_id_from_label("detached-chat-not-a-uuid"),
             None
+        );
+    }
+
+    #[test]
+    fn detached_chat_inventory_excludes_non_chat_and_malformed_windows() {
+        let first = "d176eb95-c992-4d03-8189-c51c150c91c1";
+        let second = "6e8bb734-e56a-420b-a78c-2615a7bc0000";
+        let labels = vec![
+            "main".to_string(),
+            "mini".to_string(),
+            "detached-chat-not-a-uuid".to_string(),
+            format!("detached-chat-{second}"),
+            format!("detached-chat-{first}"),
+        ];
+        assert_eq!(
+            detached_chat_ids_from_labels(labels.iter().map(String::as_str)),
+            vec![second.to_string(), first.to_string()]
         );
     }
 
