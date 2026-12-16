@@ -158,11 +158,13 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
     if match:
         content=match.group(1).strip()
         return ActionPreview(action='note.create',title=content.splitlines()[0][:160],content=content)
-    match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500})\s+in\s+(\d{1,4})\s+(minutes?|hours?)',text,re.I)
+    match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500})\s+in\s+(\d{1,4})\s+(minutes?|hours?|days?)',text,re.I)
     if match:
         amount=int(match.group(2));unit=match.group(3).lower()
-        if amount<1 or amount>(60 if unit.startswith('minute') else 720):raise HTTPException(422,'Reminder interval must be within 1–60 minutes or 1–720 hours.')
-        due=(datetime.now(timezone.utc)+timedelta(minutes=amount) if unit.startswith('minute') else datetime.now(timezone.utc)+timedelta(hours=amount)).isoformat()
+        maximum=60 if unit.startswith('minute') else 720 if unit.startswith('hour') else 365
+        if amount<1 or amount>maximum:raise HTTPException(422,'Reminder interval must be within 1–60 minutes, 1–720 hours, or 1–365 days.')
+        delta=timedelta(minutes=amount) if unit.startswith('minute') else timedelta(hours=amount) if unit.startswith('hour') else timedelta(days=amount)
+        due=(datetime.now(timezone.utc)+delta).isoformat()
         title=match.group(1).strip()
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
     match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500}?)\s+tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[.!]?',text,re.I)

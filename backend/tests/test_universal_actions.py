@@ -234,6 +234,15 @@ def test_action_desk_parses_tomorrow_reminder_in_browser_timezone(monkeypatch,tm
     assert (local_due.date(),local_due.hour,local_due.minute)==(expected,9,15)
     assert c.post('/api/actions/preview',json={'instruction':'Remind me to walk tomorrow at 9 PM','timezone':'Not/A_Real_Zone'}).status_code==422
 
+def test_action_desk_parses_relative_day_reminders_and_bounds_the_interval(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    before=datetime.now(timezone.utc)
+    response=c.post('/api/actions/preview',json={'instruction':'remind me to water the plants in 3 days'})
+    assert response.status_code==200,response.text
+    plan=response.json();due=datetime.fromisoformat(plan['due'])
+    assert plan['title']=='water the plants' and timedelta(days=3)<=due-before<=timedelta(days=3,seconds=2)
+    assert c.post('/api/actions/preview',json={'instruction':'remind me to water the plants in 366 days'}).status_code==422
+
 def test_action_desk_rejects_nonexistent_and_ambiguous_local_reminder_times(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     class FrozenDateTime(datetime):
