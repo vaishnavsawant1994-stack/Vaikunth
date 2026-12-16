@@ -243,6 +243,15 @@ def test_action_desk_parses_relative_day_reminders_and_bounds_the_interval(monke
     assert plan['title']=='water the plants' and timedelta(days=3)<=due-before<=timedelta(days=3,seconds=2)
     assert c.post('/api/actions/preview',json={'instruction':'remind me to water the plants in 366 days'}).status_code==422
 
+def test_action_desk_schedules_calendar_event_for_tomorrow_in_local_timezone(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    response=c.post('/api/actions/preview',json={'instruction':'schedule event: Vaikunth planning tomorrow at 2:30 PM','timezone':'Asia/Kolkata'})
+    assert response.status_code==200,response.text
+    plan=response.json();local_due=datetime.fromisoformat(plan['due']).astimezone(ZoneInfo('Asia/Kolkata'))
+    assert plan['action']=='calendar_event.create' and plan['title']=='Vaikunth planning'
+    assert local_due.date()==(datetime.now(ZoneInfo('Asia/Kolkata'))+timedelta(days=1)).date()
+    assert (local_due.hour,local_due.minute)==(14,30)
+
 def test_action_desk_rejects_nonexistent_and_ambiguous_local_reminder_times(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     class FrozenDateTime(datetime):

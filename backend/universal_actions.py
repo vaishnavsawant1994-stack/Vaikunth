@@ -68,6 +68,19 @@ REGISTRY={
     'application.open':{'module':'system','kind':'application','due_required':False},
 }
 
+def local_tomorrow_due(hour:int,minute:int,meridiem:str,timezone_name:str,kind:str)->str:
+    if minute>59 or (meridiem and not 1<=hour<=12) or (not meridiem and hour>23):raise HTTPException(422,'Use a valid local time such as 9 AM or 21:00.')
+    if meridiem:hour=(hour%12)+(12 if meridiem.lower()=='pm' else 0)
+    zone=ZoneInfo(timezone_name);local_now=datetime.now(zone)
+    naive_due=(local_now+timedelta(days=1)).replace(hour=hour,minute=minute,second=0,microsecond=0,tzinfo=None)
+    candidates=[]
+    for fold in (0,1):
+        candidate=naive_due.replace(tzinfo=zone,fold=fold);utc_candidate=candidate.astimezone(timezone.utc)
+        if utc_candidate.astimezone(zone).replace(tzinfo=None)==naive_due and all(existing.utcoffset()!=candidate.utcoffset() for existing in candidates):candidates.append(candidate)
+    if not candidates:raise HTTPException(422,f'That local {kind} time does not exist because of a daylight-saving transition.')
+    if len(candidates)>1:raise HTTPException(422,f'That local {kind} time occurs twice because of a daylight-saving transition; use an explicit ISO timestamp with timezone offset.')
+    return candidates[0].astimezone(timezone.utc).isoformat()
+
 def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPreview:
     """Parse a small explicit grammar. Unsupported commands never execute."""
     text=instruction.strip()
@@ -109,6 +122,11 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
         title=match.group(1).strip()
         try:due=datetime.fromisoformat(match.group(2).replace('Z','+00:00')).astimezone(timezone.utc).isoformat()
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+        if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Calendar event time must be in the future.')
+        return ActionPreview(action='calendar_event.create',title=title,content=title,due=due)
+    match=re.fullmatch(r'(?:schedule|add)\s+(?:a\s+)?(?:calendar\s+)?event\s*[:\-]\s*(.{3,160}?)\s+tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[.!]?',text,re.I)
+    if match:
+        title=match.group(1).strip();due=local_tomorrow_due(int(match.group(2)),int(match.group(3) or 0),match.group(4) or '',timezone_name,'event')
         if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Calendar event time must be in the future.')
         return ActionPreview(action='calendar_event.create',title=title,content=title,due=due)
     match=re.fullmatch(r'create\s+(?:a\s+)?document\s*[:\-]\s*(.{3,160}?)\s+with\s+content\s*:\s*(.{1,50000})',text,re.I|re.S)
@@ -169,20 +187,7 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
     match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500}?)\s+tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[.!]?',text,re.I)
     if match:
-        title=match.group(1).strip();hour=int(match.group(2));minute=int(match.group(3) or 0);meridiem=(match.group(4) or '').lower()
-        if minute>59 or (meridiem and not 1<=hour<=12) or (not meridiem and hour>23):raise HTTPException(422,'Use a valid local time such as 9 AM or 21:00.')
-        if meridiem:hour=(hour%12)+(12 if meridiem=='pm' else 0)
-        zone=ZoneInfo(timezone_name)
-        local_now=datetime.now(zone)
-        naive_due=(local_now+timedelta(days=1)).replace(hour=hour,minute=minute,second=0,microsecond=0,tzinfo=None)
-        candidates=[]
-        for fold in (0,1):
-            candidate=naive_due.replace(tzinfo=zone,fold=fold)
-            utc_candidate=candidate.astimezone(timezone.utc)
-            if utc_candidate.astimezone(zone).replace(tzinfo=None)==naive_due and all(existing.utcoffset()!=candidate.utcoffset() for existing in candidates):candidates.append(candidate)
-        if not candidates:raise HTTPException(422,'That local time does not exist because of a daylight-saving transition.')
-        if len(candidates)>1:raise HTTPException(422,'That local time occurs twice because of a daylight-saving transition; use an explicit ISO timestamp with timezone offset.')
-        due=candidates[0].astimezone(timezone.utc).isoformat()
+        title=match.group(1).strip();due=local_tomorrow_due(int(match.group(2)),int(match.group(3) or 0),match.group(4) or '',timezone_name,'reminder')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
     match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500})\s+every\s+(\d{1,3})\s+days?\s+starting\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
     if match:
