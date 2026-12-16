@@ -1,4 +1,5 @@
 use reqwest::blocking::Client;
+use reqwest::Client as AsyncClient;
 use serde::{Deserialize, Serialize};
 use std::{
     net::{SocketAddr, TcpListener},
@@ -291,7 +292,7 @@ async fn desktop_open_chat_window(
         let state = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
         (state.base_url.clone(), state.token.clone())
     };
-    let client = Client::builder()
+    let client = AsyncClient::builder()
         .timeout(Duration::from_secs(3))
         .no_proxy()
         .build()
@@ -302,6 +303,7 @@ async fn desktop_open_chat_window(
         ))
         .header("X-Vaikunth-Token", &token)
         .send()
+        .await
         .map_err(|_| "Saved conversation could not be checked.".to_string())?;
     if !response.status().is_success() {
         if response.status().as_u16() == 403 || response.status().as_u16() == 404 {
@@ -311,6 +313,7 @@ async fn desktop_open_chat_window(
     }
     let record: serde_json::Value = response
         .json()
+        .await
         .map_err(|_| "Saved conversation metadata is invalid.".to_string())?;
     if !detached_chat_record_allowed(&record) {
         let _ = update_detached_chat_session(&app, &id, false);

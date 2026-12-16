@@ -1,3 +1,9 @@
+# 2026-12-16 WM-06 native detach, local inference, and dock acceptance
+
+- Fixed detached Chat window validation to use async HTTP in the async Tauri command; the former blocking reqwest client triggered a Tokio panic. Current local regression passed scripts/test-all.ps1 (479 backend / 237 frontend, TypeScript/Vite) and scripts/test-desktop.ps1 (23 Rust, Cargo check, 3 runtime/security).
+- Native development-window acceptance opened an eligible saved synthetic Chat in a detached WebView, returned a real Local AI response, docked the window to main, and verified the same conversation remained selected. Isolated database integrity was ok, foreign-key check empty, and only the one synthetic canonical conversation existed. Screenshot: .local/qa-chat-i-detach-fix-20261216/detached-loaded.png.
+- VUWE-R026 is Accepted. The reconstructed register is now 1/93 requirements accepted. WM-06 remains Partial: move/resize/minimize/maximize/restore/front controls, restart restoration, cross-window request and revision synchronization, failure/close lifecycle handling, and installed-package acceptance still need evidence. Exact-source Windows CI is pending commit/push; do not infer package or release acceptance.
+
 # 2026-12-15 WM-04 browser focus and workspace restart acceptance
 
 - Browser acceptance used two eligible synthetic saved Chats at 1280x900. The `Ctrl+Alt+Shift+F` shortcut hid the primary pane to focus the split pane and toggled back; a separate run enabled `Restore eligible tabs after restart`, saved a horizontal two-chat layout, reloaded the browser, and verified two panes with the same horizontal grid tracks were restored from the virtual workspace registry. Browser `pageerror` count was zero.
