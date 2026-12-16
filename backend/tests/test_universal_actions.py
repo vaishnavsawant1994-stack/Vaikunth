@@ -457,6 +457,8 @@ def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim
     preview=c.post('/api/actions/preview',json={'instruction':'open Notepad'})
     assert preview.status_code==200,preview.text
     plan=preview.json();assert plan['action']=='application.open' and plan['title']=='Notepad'
+    assert 'may restore existing tabs or files' in plan['content']
+    assert 'passes no file path or file contents' in plan['content']
     for unsafe in ('open notepad.exe','open Notepad C:\\secret.txt','open Notepad --help','launch calculator'):
         assert c.post('/api/actions/preview',json={'instruction':unsafe}).status_code==422
     key=str(uuid.uuid4())

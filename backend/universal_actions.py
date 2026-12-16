@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend import setup_platform as sp, voice
 
 router = APIRouter(prefix='/api/actions', tags=['local actions'])
+NOTEPAD_PREVIEW_CONTENT='Open Windows Notepad. Depending on its settings, it may restore existing tabs or files. Vaikunth passes no file path or file contents.'
 
 class ActionPreviewRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -120,7 +121,7 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
     if natural_task:
         return ActionPreview(action='task.create',title=natural_task.group(1).strip(),content=natural_task.group(1).strip())
     if re.fullmatch(r'(?:open|launch)\s+(?:the\s+)?notepad',text,re.I):
-        return ActionPreview(action='application.open',title='Notepad',content='Open a blank local Notepad window. No file is read or changed.')
+        return ActionPreview(action='application.open',title='Notepad',content=NOTEPAD_PREVIEW_CONTENT)
     match=re.fullmatch(r'(?:reschedule|move|postpone)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160}?)\s+(?:to|due\s+at)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
     if match:
         title=match.group(1).strip()
@@ -303,7 +304,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     else:
         if request.target_id or request.target_title or request.expected_updated:raise HTTPException(422,'Only task completion accepts a task target.')
         if request.action=='application.open':
-            if (request.title,request.content,request.due,request.repeat_days,request.parent_id,request.parent_title,request.project_id,request.project_title,request.target_id,request.target_title,request.expected_updated)!=('Notepad','Open a blank local Notepad window. No file is read or changed.','',0,'','','','','','',''):
+            if (request.title,request.content,request.due,request.repeat_days,request.parent_id,request.parent_title,request.project_id,request.project_title,request.target_id,request.target_title,request.expected_updated)!=('Notepad',NOTEPAD_PREVIEW_CONTENT,'',0,'','','','','','',''):
                 raise HTTPException(422,'The fixed Notepad action does not accept custom application names, paths, arguments, or extra data.')
             record=None
         else:

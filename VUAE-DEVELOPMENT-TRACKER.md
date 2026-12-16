@@ -1,5 +1,12 @@
 # Universal Action Engine development tracker
 
+## 2026-12-16 Notepad session-restore disclosure correction
+
+- An isolated Tauri development-window approval of the fixed `open Notepad` action returned a durable launch receipt. Windows restored a pre-existing Notepad session instead of visibly presenting a blank document. I did not inspect the document body, edit, save, or close the restored session. This disproved the earlier preview's claim that the action always opened a blank window and that no file would be read.
+- Updated the deterministic preview and native Action Desk copy: Windows may restore existing tabs/files according to its own settings; Vaikunth passes no file path or file contents. Added a backend regression assertion. In a fresh isolated native profile, the corrected preview was visible before approval and was canceled; screenshot: `output/playwright/vuae-native-notepad-restore-warning-2026-12-16.png`.
+- Verification after the fix: focused `backend/tests/test_universal_actions.py` **30 passed**; `scripts/test-all.ps1` **482 backend / 239 frontend passed**, TypeScript and Vite passed (**645.28 KB JS / 188.06 KB gzip**, existing chunk-size warning); `scripts/test-desktop.ps1` passed **23 Rust tests**, Cargo check and **3 runtime/security tests**. The first integrated run caught a stale preview validator string; it was corrected and the full suite rerun successfully.
+- VUAE-08-01 stays Partial. The installed package and restart/reconciliation cases remain unverified; the action must next be verified in a disposable Windows user profile so Notepad session restoration cannot touch the owner's existing session. VUAE-08 and the overall VUAE remain partial.
+
 ## 2026-12-16 Native main-Chat Action Desk acceptance
 
 - Opened the Action Desk from the main Chat in an isolated Tauri development window using a dedicated setup database. Through the native WebView, entered a synthetic note instruction, reviewed its typed preview, explicitly approved it, received the canonical `note.create` receipt, and used the UI's Undo control.
