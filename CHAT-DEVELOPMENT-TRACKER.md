@@ -2380,3 +2380,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - The local protected-chat Agent plan returned HTTP 502 because the configured `qwen2.5:0.5b-instruct` output failed AgentPlan JSON validation. No run or action was saved; therefore no protected-folder confirmation interaction is claimed. The existing backend regression covers the server-side export-consent gate, not this missing UI branch.
 - The isolated QA Chat/folder were purged; database integrity `ok`, FK violations **0**, and all synthetic record/message/folder/key/Agent run/step counts **0**. CHAT-N remains Partial.
+
+# 2026-12-18 CHAT-I Gemini native endpoint Web failure-path acceptance
+
+- In isolated Web profile `.local/qa-chat-i-gemini-20261218`, Gemini model discovery succeeded. In a new unsaved Chat, with explicit Air AI consent enabled and no prior/private history, the three authorized synthetic requests were sent through the current native `generateContent` route: `gemini-flash-latest` timed out, while `gemini-2.5-flash-lite` and `gemini-2.5-flash` returned sanitized model-unavailable errors. The real UI preserved the unsaved composer text and explicitly stated that no fallback was used. No key was printed, no owner chat content was sent, and no successful Gemini inference is claimed.
+- This supersedes the 2026-12-17 note that the new transport had not received a live request. It verifies the new route's timeout/404 handling and no-fallback behavior only; it does not satisfy successful Air AI inference, packaged acceptance, retry/cancellation/restart, or complete origin-routing gates. CHAT-I remains **Partial**; CHAT-P/v0.8 remains unqualified. No further Gemini prompt was sent.
