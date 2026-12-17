@@ -33,17 +33,30 @@ class DeliveryRequest(OwnerRequest):
 
 
 def _due_events(c):
-    rows = c.execute("SELECT id,payload FROM records WHERE module='automation'").fetchall()
+    # Calendar events share the same durable, exclusive delivery queue as
+    # reminders and timers. Keep their private title/content in SQLite; the
+    # client receives only the opaque delivery handle and generic kind.
+    rows = c.execute("SELECT id,module,payload FROM records WHERE module='automation' OR module='communication'").fetchall()
     now = datetime.now(timezone.utc)
     result = []
     for row in rows:
         try:
             record = sp.Record.model_validate_json(row['payload'])
+            if row['module'] == 'communication' and record.kind != 'calendar_event':
+                continue
+            if row['module'] == 'automation' and record.kind not in {'reminder', 'alarm', 'timer'}:
+                continue
             due = datetime.fromisoformat(record.due.replace('Z', '+00:00'))
         except (ValueError, TypeError):
             continue
         if record.status != 'active' or due > now:
             continue
+        # Repeating calendar events retain their original local-time cadence.
+        # Deliver only the latest due occurrence after a missed interval rather
+        # than flooding the user with every occurrence missed while offline.
+        if row['module'] == 'communication' and record.repeat_days:
+            interval = timedelta(days=record.repeat_days)
+            due += ((now - due) // interval) * interval
         due_text = due.astimezone(timezone.utc).isoformat()
         event_id = hashlib.sha256(f"{row['id']}\0{due_text}".encode()).hexdigest()
         result.append((due, row['id'], event_id, record.kind))

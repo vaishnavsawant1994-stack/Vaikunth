@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
 import uuid
 
 from fastapi.testclient import TestClient
 
-from backend import main, setup_platform as sp
+from backend import main, reminder_scheduler, setup_platform as sp
 
 
 def add_reminder(client, title, due):
@@ -13,6 +14,64 @@ def add_reminder(client, title, due):
         at = sp.now()
         db.execute('INSERT INTO records VALUES (?,?,?,?,?)', (ident, record.module, record.model_dump_json(), at, at))
     return ident
+
+
+def test_due_calendar_event_uses_private_idempotent_delivery_claim(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
+    client = TestClient(main.app)
+    due = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    event = sp.Record(module='communication', kind='calendar_event', title='Private planning title', content='Private event notes', due=due)
+    event_id = str(uuid.uuid4())
+    at = sp.now()
+    with sp.db() as db:
+        db.execute('INSERT INTO records VALUES (?,?,?,?,?)', (event_id, event.module, event.model_dump_json(), at, at))
+        # Other communication records do not become scheduler events.
+        meeting = sp.Record(module='communication', kind='meeting', title='Private meeting', content='Attendee details', due=due)
+        db.execute('INSERT INTO records VALUES (?,?,?,?,?)', (str(uuid.uuid4()), meeting.module, meeting.model_dump_json(), at, at))
+
+    owner = str(uuid.uuid4())
+    claims = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner}).json()['claims']
+    assert len(claims) == 1
+    assert claims[0]['kind'] == 'calendar_event'
+    assert set(claims[0]) == {'event_id', 'kind'}
+    assert event_id not in repr(claims)
+    assert 'Private planning title' not in repr(claims)
+    assert 'Private event notes' not in repr(claims)
+    assert client.post('/api/scheduler/reminders/ack', json={'owner_id': owner, 'event_id': claims[0]['event_id']}).status_code == 200
+    assert client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())}).json()['claims'] == []
+
+
+def test_recurring_calendar_event_gets_one_claim_per_latest_occurrence(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
+    class FixedDateTime(datetime):
+        current = datetime(2027, 1, 15, 10, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz) if tz else cls.current.replace(tzinfo=None)
+
+    monkeypatch.setattr(reminder_scheduler, 'datetime', FixedDateTime)
+    client = TestClient(main.app)
+    due = '2027-01-01T09:00:00+00:00'
+    event = sp.Record(module='communication', kind='calendar_event', title='Weekly planning', content='Private agenda', due=due, repeat_days=7)
+    event_id = str(uuid.uuid4())
+    at = sp.now()
+    with sp.db() as db:
+        db.execute('INSERT INTO records VALUES (?,?,?,?,?)', (event_id, event.module, event.model_dump_json(), at, at))
+
+    owner = str(uuid.uuid4())
+    first = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner}).json()['claims']
+    assert len(first) == 1
+    assert first[0]['kind'] == 'calendar_event'
+    first_occurrence = hashlib.sha256(f"{event_id}\0{datetime(2027, 1, 15, 9, tzinfo=timezone.utc).isoformat()}".encode()).hexdigest()
+    assert first[0]['event_id'] == first_occurrence
+    assert client.post('/api/scheduler/reminders/ack', json={'owner_id': owner, 'event_id': first_occurrence}).status_code == 200
+
+    FixedDateTime.current = datetime(2027, 1, 22, 10, tzinfo=timezone.utc)
+    second_owner = str(uuid.uuid4())
+    second = client.post('/api/scheduler/reminders/claim', json={'owner_id': second_owner}).json()['claims']
+    second_occurrence = hashlib.sha256(f"{event_id}\0{datetime(2027, 1, 22, 9, tzinfo=timezone.utc).isoformat()}".encode()).hexdigest()
+    assert second == [{'event_id': second_occurrence, 'kind': 'calendar_event'}]
 
 
 def test_reminder_delivery_is_exclusive_and_acknowledgement_is_idempotent(monkeypatch, tmp_path):

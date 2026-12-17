@@ -132,16 +132,17 @@ async function saveKeepRemindersInTray(enabled:boolean){
   await invoke('desktop_set_keep_reminders_in_tray',{enabled});
   desktopKeepRemindersInTray=enabled;
 }
-async function deliverReminderNotification(kind:'reminder'|'timer'|'alarm'='reminder'){
-  const body=kind==='alarm'?'An alarm is due. Open Vaikunth to dismiss it.':kind==='timer'?'A timer is finished. Open Vaikunth to dismiss it.':'A reminder is due. Open Vaikunth to view it.';
+async function deliverReminderNotification(kind:'reminder'|'timer'|'alarm'|'calendar_event'='reminder'){
+  const body=kind==='alarm'?'An alarm is due. Open Vaikunth to dismiss it.':kind==='timer'?'A timer is finished. Open Vaikunth to dismiss it.':kind==='calendar_event'?'A calendar event is due. Open Vaikunth to view it.':'A reminder is due. Open Vaikunth to view it.';
+  const title=kind==='alarm'?'Vaikunth alarm':kind==='timer'?'Vaikunth timer':kind==='calendar_event'?'Vaikunth calendar event':'Vaikunth reminder';
   if(desktopShell){
     const {isPermissionGranted,sendNotification}=await import('@tauri-apps/plugin-notification');
     if(!await isPermissionGranted())return false;
-    await sendNotification({title:kind==='alarm'?'Vaikunth alarm':kind==='timer'?'Vaikunth timer':'Vaikunth reminder',body});
+    await sendNotification({title,body});
     return true;
   }
   if(!('Notification' in window)||Notification.permission!=='granted')return false;
-  new Notification(kind==='alarm'?'Vaikunth alarm':kind==='timer'?'Vaikunth timer':'Vaikunth reminder',{body});
+  new Notification(title,{body});
   return true;
 }
 async function requestReminderNotificationPermission(){
@@ -790,7 +791,7 @@ function App() {
     return()=>{cancelled=true;window.clearTimeout(timer);};
   },[automaticWorkspaceSnapshots,restorePreferencesLoaded,navBlocked,tabs,tabGroups,activeTabId,activeVirtualWorkspace.id,activeVirtualWorkspace.name,activeWorkspaceLayout,workspacePanels]);
 
-  useEffect(()=>{let alive=true,busy=false;const ownerId=crypto.randomUUID();const refresh=async()=>{if(busy)return;busy=true;try{const due=await platformApi('/automation/due');if(!alive)return;setDueCount(due.records.length);const response=await fetch('/api/scheduler/reminders/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner_id:ownerId,limit:20})});if(!response.ok)return;const body=await response.json() as {claims:Array<{event_id:string;kind:'reminder'|'timer'|'alarm'}>};for(const claim of body.claims){if(!alive)break;let delivered=false;try{delivered=await deliverReminderNotification(claim.kind);}catch{}try{await fetch('/api/scheduler/reminders/'+(delivered?'ack':'release'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner_id:ownerId,event_id:claim.event_id})});}catch{}}}catch{}finally{busy=false;}};void refresh();const id=window.setInterval(()=>void refresh(),60000);return ()=>{alive=false;window.clearInterval(id);};},[]);
+  useEffect(()=>{let alive=true,busy=false;const ownerId=crypto.randomUUID();const refresh=async()=>{if(busy)return;busy=true;try{const due=await platformApi('/automation/due');if(!alive)return;setDueCount(due.records.length);const response=await fetch('/api/scheduler/reminders/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner_id:ownerId,limit:20})});if(!response.ok)return;const body=await response.json() as {claims:Array<{event_id:string;kind:'reminder'|'timer'|'alarm'|'calendar_event'}>};for(const claim of body.claims){if(!alive)break;let delivered=false;try{delivered=await deliverReminderNotification(claim.kind);}catch{}try{await fetch('/api/scheduler/reminders/'+(delivered?'ack':'release'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner_id:ownerId,event_id:claim.event_id})});}catch{}}}catch{}finally{busy=false;}};void refresh();const id=window.setInterval(()=>void refresh(),60000);return ()=>{alive=false;window.clearInterval(id);};},[]);
   useEffect(()=>{document.documentElement.dataset.theme=platformPrefs.theme;document.documentElement.dataset.accent=platformPrefs.accent;document.documentElement.dataset.motion=platformPrefs.reduced_motion?'reduced':'normal';document.documentElement.dataset.avatar=platformPrefs.avatar;document.documentElement.dataset.avatarScale=platformPrefs.avatar_scale;if(!platformPrefs.context_enabled)setUseContext(false);},[platformPrefs]);
   useEffect(()=>{if(health?.provider&&health.provider!=='local'&&!currentMeta.preferred_model)setUseContext(false);},[health?.provider,currentMeta.preferred_model]);
   useEffect(()=>{
