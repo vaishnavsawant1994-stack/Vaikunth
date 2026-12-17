@@ -476,3 +476,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 # 2026-12-16 WM-13 exact-source Windows CI
 
 - Windows CI Run 49797191611 for commit `31071fc` completed successfully. Its backend/frontend regressions, TypeScript/Vite build, Rust tests/build, desktop runtime/security checks, NSIS installer build, checksum generation and artifact upload all passed. This does not close VUWE-R057; the item-level Web + Native lifecycle matrix remains incomplete.
+# 2026-12-17 WM-02 current-source Web split and request routing
+
+- On current application source `00e8994`, used isolated Web QA state `.local/qa-chat-j-audio-20261217`. Created two synthetic saved chats using only local `qwen2.5:0.5b-instruct`, opened one beside the other, and sent a request from the split composer. The split showed the new user/assistant pair (`4 loaded; 4 saved`) after explicit save; the primary conversation remained at `2 of 2 messages loaded`. Screenshot: `.local/qa-chat-j-audio-20261217/web-split-local-inference.png`.
+- Updated the reconstructed item register: VUWE-R006 and R010 are **Partial** for the Web scenarios only. Native, nested/top-bottom layouts, delayed/concurrent requests, cancellation and revision-conflict cases remain unaccepted. VUWE remains **2/93 accepted**; v0.8 remains unqualified.
+- The same run produced one local auto-title validation failure (HTTP 502, the local model returned an invalid title) while explicit Chat save succeeded. No AI title was applied; this remains a CHAT-F local-title reliability case, not an accepted title-generation result. No cloud request was made.
+- After acceptance, permanently deleted both synthetic conversations through the product UI. The isolated QA SQLite database reported `integrity_check=ok`, zero foreign-key violations, zero conversation records and zero normalized messages. The QA Web browser and backend/frontend processes were stopped; no owner data was used.
