@@ -175,7 +175,8 @@
 
 - Fixed split Chat Action Desk eligibility to evaluate the actual pane conversation's folder, project, task, linked-file, linked-memory and Temporary scope. The Action Desk launcher now verifies that same originating conversation before opening the shared modal; primary Chat scope can no longer accidentally authorize a different split pane.
 - Existing isolated state tests cover each blocked scope independently and unscoped local-only Chat. Full frontend regression: **252/252 passed**. TypeScript and Vite production build passed (**658.78 KB JS / 191.85 KB gzip**, existing chunk-size warning).
-- This is a source-level and automated regression fix. No actual browser interaction or native acceptance was performed for this slice; VUAE-12-03 remains Partial for tabs, detached/native packaged surfaces, and shared request ownership.
+- Isolated WebView browser check in `.local/qa-action-scope-20261218`: a synthetic project-scoped conversation was opened in a split pane beside an unscoped primary Chat. The primary Actions launcher was enabled and opened the local Action Desk; the project-scoped pane's Actions control was disabled. No action preview or record write was performed. No JavaScript errors were logged; Chromium emitted a password-field form warning from the settings UI. The browser and isolated Vaikunth services were closed afterward.
+- This verifies only the accessible Web scope-isolation path. VUAE-12-03 remains Partial for tabs, detached/native packaged surfaces, and shared request ownership. An isolated synthetic QA profile remains under ignored `.local/qa-action-scope-20261218` because recursive removal was rejected by the command safety policy; it contains no owner data and is not part of the commit.
 
 ## 2026-12-15 opt-in native tray reminder runtime
 
