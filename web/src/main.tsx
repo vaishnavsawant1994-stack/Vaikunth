@@ -18,7 +18,7 @@ import type {ChatDocument,ChatInfo,Meta,DetailTab} from './chat-workspace';
 import {SplitChatPane} from './split-chat-pane';
 import {useDialogFocusTrap} from './dialog-focus';
 import {MiniVaikunth} from './mini-vaikunth';
-import {moveFloatingPane,resizeFloatingPane,toggleFloatingPaneMaximized,toggleFloatingPaneMinimized} from './floating-pane-state';
+import {initialFloatingPanePosition,moveFloatingPane,resizeFloatingPane,toggleFloatingPaneMaximized,toggleFloatingPaneMinimized} from './floating-pane-state';
 import type {FloatingPaneGeometry} from './floating-pane-state';
 import {withInferenceSlot} from './inference-queue';
 import {AUTO_LOCAL_MODEL_CHOICE,applyModelPickerChoice,modelPickerValue} from './model-picker-state';
@@ -288,7 +288,7 @@ function App() {
   useEffect(()=>{try{writeWorkspacePresets(localStorage,workspacePresets);}catch{/* Workspace presets are optional when browser storage is unavailable. */}},[workspacePresets]);
   useEffect(()=>{const clamp=()=>setFloatingSplitPanes(current=>Object.keys(current).length?Object.fromEntries(Object.entries(current).map(([id,pane])=>{const width=Math.min(pane.width,window.innerWidth),height=Math.min(pane.height,window.innerHeight);return [id,{...pane,width,height,x:Math.max(0,Math.min(window.innerWidth-width,pane.x)),y:Math.max(0,Math.min(window.innerHeight-height,pane.y))}];})):current);window.addEventListener('resize',clamp);return()=>window.removeEventListener('resize',clamp);},[]);
   function floatSplitPane(id:string){
-    setFloatingSplitPanes(current=>{if(current[id])return current;const width=Math.min(560,Math.max(320,window.innerWidth-24)),height=Math.min(520,Math.max(280,window.innerHeight-100)),offset=Object.keys(current).length*24;return {...current,[id]:{x:Math.max(0,Math.min(Math.max(0,window.innerWidth-width),Math.round((window.innerWidth-width)/2)+offset)),y:Math.max(0,Math.min(Math.max(0,window.innerHeight-height),80+offset)),width,height,zIndex:++nextFloatingZ.current,minimized:false,maximized:false}};});
+    setFloatingSplitPanes(current=>{if(current[id])return current;const position=initialFloatingPanePosition(Object.keys(current).length,{width:window.innerWidth,height:window.innerHeight});return {...current,[id]:{...position,zIndex:++nextFloatingZ.current,minimized:false,maximized:false}};});
   }
   // Dashboard overlays retain their keyed SplitChatPane instance. Dock/focus
   // returns to Chat instead of hiding the user's conversation and draft.

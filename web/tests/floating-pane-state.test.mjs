@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {moveFloatingPane,resizeFloatingPane,toggleFloatingPaneMaximized,toggleFloatingPaneMinimized} from '../src/floating-pane-state.ts';
+import {initialFloatingPanePosition,moveFloatingPane,resizeFloatingPane,toggleFloatingPaneMaximized,toggleFloatingPaneMinimized} from '../src/floating-pane-state.ts';
 
 const pane={x:80,y:60,width:560,height:520,zIndex:2,minimized:false,maximized:false};
 
@@ -21,4 +21,13 @@ test('maximized panes ignore move and resize attempts',()=>{
  const maximized=toggleFloatingPaneMaximized(pane,{width:1280,height:720});
  assert.equal(moveFloatingPane(maximized,20,20,{width:1280,height:720}),maximized);
  assert.equal(resizeFloatingPane(maximized,700,400,{width:1280,height:720}),maximized);
+});
+
+test('new floating panes cascade far enough to expose earlier title bars',()=>{
+ const first=initialFloatingPanePosition(0,{width:1280,height:720});
+ const second=initialFloatingPanePosition(1,{width:1280,height:720});
+ assert.deepEqual(first,{x:360,y:80,width:560,height:520});
+ assert.deepEqual(second,{x:416,y:136,width:560,height:520});
+ assert.ok(second.x-first.x>=56);
+ assert.ok(second.y-first.y>=56);
 });
