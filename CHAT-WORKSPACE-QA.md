@@ -94,3 +94,8 @@ On the installed unsigned package from CI `50076619476` (application source `d9d
 - In isolated profile `.local/qa-chatn-agent-20261218`, the actual browser UI planned local tasks with `qwen2.5:0.5b-instruct`, approved one bounded task, verified the canonical Workspace task receipt, and canceled all remaining proposals. The expected protected-folder dialog did not appear for this unprotected local-only test Chat. No cloud request was made; browser console/page errors: **0**.
 - The synthetic task and Chat were removed. SQLite integrity: **ok**; FK violations: **0**; records, messages, Agent runs and Agent steps: **0**. Frontend suite: **249/249 passed**; TypeScript/Vite build passed (**657.71 KB JS / 191.52 KB gzip**, existing chunk-size warning). Exact-source Windows CI for the code fix is pending.
 - This accepts one local Web plan/approve/cancel path and closes the incorrect confirmation behavior. CHAT-N remains **Partial**: broader approved-action flows and packaged/native UI, recovery and cancellation acceptance remain. CHAT-P/v0.8 remains unqualified.
+
+## 2026-12-18 CHAT-N approval guard regression follow-up
+
+- Extracted the protected-folder predicate into the shared Agent request-state helper and added regression coverage for ordinary folders, directly protected folders, and protected ancestors. This prevents local-only scope from being conflated with folder key protection.
+- Latest full Web suite: **250/250 passed**; TypeScript/Vite passed (**657.75 KB JS / 191.56 KB gzip**, existing chunk-size warning). This supplements the browser acceptance above; native/package gates remain open.

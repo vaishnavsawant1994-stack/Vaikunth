@@ -2370,3 +2370,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Actual isolated browser acceptance (`.local/qa-chatn-agent-20261218`) used local `qwen2.5:0.5b-instruct`; the UI generated a five-step local plan, approved one review task, verified the canonical Workspace task result, and canceled the other four unapproved proposals. No extra export dialog appeared for the ordinary local-only Chat. Browser errors: **0**; cloud calls: **0**.
 - Removed the synthetic task and Chat. Isolated database: integrity `ok`, FK violations **0**, and **0** remaining records/messages/Agent runs/steps. `web/npm test`: **249 passed**; `web/npm run build`: passed (657.71 KB JS / 191.52 KB gzip; existing chunk-size advisory). Exact-source Windows CI has not yet run for this code commit.
 - CHAT-N remains **Partial**; this closes one Web approval workflow and a misleading guard condition only. Broader approved-action coverage and packaged/native UI, recovery, and cancellation acceptance remain. CHAT-P remains Pending; v0.8 is unqualified.
+
+# 2026-12-18 CHAT-N protected-folder approval regression
+
+- Added a pure protected-folder decision helper and tests confirming only configured key protection or a protected ancestor triggers the additional export confirmation. The previous full Web browser flow remains the interaction evidence.
+- Re-ran `web/npm test`: **250 passed**; `web/npm run build`: TypeScript and Vite passed (**657.75 KB JS / 191.56 KB gzip**, existing advisory). No new backend or desktop behavior changed.
