@@ -171,6 +171,12 @@
 - Current source front-end regressions: **215/215**; TypeScript/Vite passed (**622.52 KB JS / 181.59 KB gzip**, existing chunk warning). Backend/Rust suites are unchanged from the **433 / 20 / 3** complete local run on commit `813446c`; browser testing used the same API source. This palette/Voice follow-up is beyond commit `813446c` and needs its own exact-source Windows CI run after push.
 - VUAE-12 has first-party integration foundations and remains pending acceptance for Master Chat, split/floating/detached/mini windows, workspace modules and actual microphone-driven action workflows. No phase completion claim is made.
 
+## 2026-12-18 split-pane Action Desk scope isolation
+
+- Fixed split Chat Action Desk eligibility to evaluate the actual pane conversation's folder, project, task, linked-file, linked-memory and Temporary scope. The Action Desk launcher now verifies that same originating conversation before opening the shared modal; primary Chat scope can no longer accidentally authorize a different split pane.
+- Existing isolated state tests cover each blocked scope independently and unscoped local-only Chat. Full frontend regression: **252/252 passed**. TypeScript and Vite production build passed (**658.78 KB JS / 191.85 KB gzip**, existing chunk-size warning).
+- This is a source-level and automated regression fix. No actual browser interaction or native acceptance was performed for this slice; VUAE-12-03 remains Partial for tabs, detached/native packaged surfaces, and shared request ownership.
+
 ## 2026-12-15 opt-in native tray reminder runtime
 
 - Added a per-user, opt-in desktop preference (default off) to keep Vaikunth and its local reminder poller active when the main window is closed. The main window is hidden instead of exiting; reopening through the tray action restores it. The existing Exit Vaikunth tray command remains the explicit process exit. This is not Windows-login autostart and cannot deliver while the computer is off.
