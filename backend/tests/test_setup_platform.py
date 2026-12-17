@@ -776,10 +776,14 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
 
     due=(datetime.now(timezone.utc)-timedelta(seconds=5)).isoformat()
     reminder=create(c,'automation','reminder',title='Backup reminder',content='Synthetic reminder',due=due)
+    calendar_event=create(c,'communication','calendar_event',title='Backup calendar event',content='Private agenda',due=due)
     owner=str(__import__('uuid').uuid4())
-    claim=c.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims'][0]
-    ack=c.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claim['event_id']})
-    assert ack.status_code==200 and ack.json()['delivered'] is True
+    claims=c.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims']
+    reminder_claim=next(item for item in claims if item['kind']=='reminder')
+    calendar_claim=next(item for item in claims if item['kind']=='calendar_event')
+    for claim in (reminder_claim,calendar_claim):
+        ack=c.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claim['event_id']})
+        assert ack.status_code==200 and ack.json()['delivered'] is True
     snooze_key=str(__import__('uuid').uuid4())
     snooze_request={'minutes':10,'idempotency_key':snooze_key}
     snoozed=c.post('/api/setup/automation/'+reminder['id']+'/snooze',json=snooze_request)
@@ -790,7 +794,7 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
     assert exported.status_code==200,exported.text
     backup=s.decrypt(exported.json()['envelope'],password)
     assert backup['version']==3 and len(backup['action_receipts'])==1
-    assert len(backup['reminder_deliveries'])==1 and len(backup['reminder_snoozes'])==1
+    assert len(backup['reminder_deliveries'])==2 and len(backup['reminder_snoozes'])==1
     receipt_json=json.dumps(backup['action_receipts'])
     assert 'Backup lifecycle task' not in receipt_json and task_id in receipt_json
 
@@ -810,13 +814,15 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
 
     preview=c.post('/api/setup/backup/restore',json={**payload,'confirm':False})
     assert preview.status_code==200,preview.text
-    assert preview.json()['new_action_receipts']==1 and preview.json()['new_reminder_deliveries']==1 and preview.json()['new_reminder_snoozes']==1
+    assert preview.json()['new_action_receipts']==1 and preview.json()['new_reminder_deliveries']==2 and preview.json()['new_reminder_snoozes']==1
     restored=c.post('/api/setup/backup/restore',json=payload)
     assert restored.status_code==200,restored.text
-    assert restored.json()['restored_action_receipts']==1 and restored.json()['restored_reminder_deliveries']==1 and restored.json()['restored_reminder_snoozes']==1
+    assert restored.json()['restored_action_receipts']==1 and restored.json()['restored_reminder_deliveries']==2 and restored.json()['restored_reminder_snoozes']==1
     with s.db() as db:
-        claim_row=db.execute('SELECT * FROM reminder_delivery_claims WHERE event_id=?',(claim['event_id'],)).fetchone()
-        assert claim_row['delivered_at'] and claim_row['claimed_by']=='' and claim_row['lease_until']==''
+        for claim in (reminder_claim,calendar_claim):
+            claim_row=db.execute('SELECT * FROM reminder_delivery_claims WHERE event_id=?',(claim['event_id'],)).fetchone()
+            assert claim_row['delivered_at'] and claim_row['claimed_by']=='' and claim_row['lease_until']==''
+        assert db.execute('SELECT id FROM records WHERE id=?',(calendar_event['id'],)).fetchone()['id']==calendar_event['id']
         assert db.execute('SELECT id FROM action_receipts WHERE idempotency_key=?',(action_key,)).fetchone()['id']==receipt_id
     restored_child=c.get('/api/setup/records',params={'module':'workspace','record_id':linked_task['id']}).json()['records'][0]
     assert restored_child['parent_id']==todo_list['id']
