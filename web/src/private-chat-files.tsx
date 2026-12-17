@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ChangeEvent} from 'react';
 import type {ChatDocument} from './chat-workspace';
-import {isActivePrivateFileRequest,privatePreviewKind} from './private-file-preview';
+import {isActivePrivateFileRequest,privatePreviewKind,privateTranscriptionSupported} from './private-file-preview';
 import {subscribePrivateFolderStateChange} from './private-folder-events';
 import {useDialogFocusTrap} from './dialog-focus';
 
@@ -17,17 +17,18 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
 
 /** Per-chat files whose bytes and descriptive metadata use the private-folder key. */
 export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:ChatDocument|null;disabled:boolean;onProtectedChange:(value:boolean)=>void}){
- const [files,setFiles]=useState<PrivateFile[]>([]);const [available,setAvailable]=useState(false);const [loading,setLoading]=useState(false);const [working,setWorking]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [preview,setPreview]=useState<{file:PrivateFile;url:string}|null>(null);
+ const [files,setFiles]=useState<PrivateFile[]>([]);const [available,setAvailable]=useState(false);const [loading,setLoading]=useState(false);const [working,setWorking]=useState(false);const [transcribing,setTranscribing]=useState('');const [transcript,setTranscript]=useState<{chatId:string;fileId:string;text:string}|null>(null);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [preview,setPreview]=useState<{file:PrivateFile;url:string}|null>(null);
  const previewDialog=useDialogFocusTrap<HTMLDivElement>(Boolean(preview),()=>setPreview(null));
- const privateScope=useRef(false),activeChatId=useRef(active?.id),fileRequest=useRef<AbortController|null>(null);activeChatId.current=active?.id;
+ const privateScope=useRef(false),activeChatId=useRef(active?.id),fileRequest=useRef<AbortController|null>(null),transcriptionRequest=useRef<AbortController|null>(null);activeChatId.current=active?.id;
  function cancelFileRequest(){fileRequest.current?.abort();fileRequest.current=null;}
+ function cancelTranscription(){transcriptionRequest.current?.abort();transcriptionRequest.current=null;setTranscribing('');setTranscript(null);}
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
  async function refresh(chatId:string){
   const value=await request<PrivateFilesResult>('/chats/'+encodeURIComponent(chatId)+'/files');
   setFiles(value.files);setAvailable(true);
  }
  useEffect(()=>{
-  let alive=true;cancelFileRequest();privateScope.current=false;setFiles([]);setAvailable(false);setError('');setNotice('');setPreview(null);
+  let alive=true;cancelFileRequest();cancelTranscription();privateScope.current=false;setFiles([]);setAvailable(false);setError('');setNotice('');setPreview(null);
   onProtectedChange(false);
   if(!active)return;
   setLoading(true);
@@ -39,7 +40,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
    privateScope.current=true;onProtectedChange(true);
    setError(e instanceof Error?e.message:'Could not load private attachments.');
   }).finally(()=>{if(alive)setLoading(false);});
-  return()=>{alive=false;cancelFileRequest();};
+  return()=>{alive=false;cancelFileRequest();cancelTranscription();};
  },[active?.id,active?.revision]);
  useEffect(()=>{
   const chatId=active?.id;
@@ -55,7 +56,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
     if(!response.ok)throw Error();
     const state=await response.json() as {protected?:boolean;unlocked?:boolean};
     if(alive&&(!state.protected||!state.unlocked)){
-     cancelFileRequest();
+     cancelFileRequest();cancelTranscription();
      setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});
      privateScope.current=true;setFiles([]);setAvailable(false);setError('This private folder is locked or unavailable. Its attachment view was cleared.');
      onProtectedChange(true);
@@ -64,7 +65,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
      if(alive){setFiles(files.files);setAvailable(true);setError('');onProtectedChange(true);}
     }
    }catch{
-    if(alive){cancelFileRequest();setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});setFiles([]);setAvailable(false);setError('Private-folder access could not be verified. Its attachment view was cleared.');onProtectedChange(true);}
+    if(alive){cancelFileRequest();cancelTranscription();setPreview(current=>{if(current)URL.revokeObjectURL(current.url);return null;});setFiles([]);setAvailable(false);setError('Private-folder access could not be verified. Its attachment view was cleared.');onProtectedChange(true);}
    }finally{checking=false;}
   };
   const unsubscribe=subscribePrivateFolderStateChange(()=>void revalidate());
@@ -108,6 +109,26 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
   }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Could not preview the protected attachment.');}
   finally{if(fileRequest.current===controller)fileRequest.current=null;}
  }
+ async function transcribe(file:PrivateFile){
+  const chatId=active?.id,folderId=active?.meta.folder;
+  if(!chatId||!folderId||disabled||working||transcribing||!privateTranscriptionSupported(file.media_type))return;
+  cancelFileRequest();transcriptionRequest.current?.abort();const controller=new AbortController();transcriptionRequest.current=controller;setTranscribing(file.id);setTranscript(null);setError('');setNotice('');
+  try{
+   const check=await fetch('/api/chat-workspace/folders/'+encodeURIComponent(folderId)+'/key-protection',{cache:'no-store',signal:controller.signal});
+   const state=await check.json().catch(()=>({}));if(!check.ok||!state.protected||!state.unlocked)throw Error('Unlock the protected folder before transcribing its media.');
+   const response=await fetch('/api/setup/chat-private/files/'+encodeURIComponent(file.id)+'/content',{cache:'no-store',signal:controller.signal});
+   if(!response.ok){const result=await response.json().catch(()=>({}));throw Error(typeof result.detail==='string'?result.detail:'Could not read the protected audio.');}
+   const blob=await response.blob();if(!isActivePrivateFileRequest(chatId,activeChatId.current,controller.signal))return;
+   const form=new FormData();form.set('audio',blob,file.filename);form.set('local_only','true');
+   const result=await fetch('/api/voice/transcribe',{method:'POST',body:form,cache:'no-store',signal:controller.signal});
+   const data=await result.json().catch(()=>({}));if(!result.ok)throw Error(typeof data.detail==='string'?data.detail:'Local transcription failed.');
+   const verified=await fetch('/api/chat-workspace/folders/'+encodeURIComponent(folderId)+'/key-protection',{cache:'no-store',signal:controller.signal});
+   const current=await verified.json().catch(()=>({}));if(!verified.ok||!current.protected||!current.unlocked)throw Error('The protected folder locked before transcription finished.');
+   if(!isActivePrivateFileRequest(chatId,activeChatId.current,controller.signal))return;
+   const text=typeof data.text==='string'?data.text:'';setTranscript({chatId,fileId:file.id,text});setNotice(text?'Local transcript ready. It is held in this view only and was not saved to Knowledge.':'No speech was recognized. The protected attachment remains unchanged.');
+  }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Local transcription failed.');}
+  finally{if(transcriptionRequest.current===controller){transcriptionRequest.current=null;setTranscribing('');}}
+ }
  if(!active||(!available&&!loading&&!error))return null;
- return <section className="private-chat-files" aria-label="Protected chat attachments"><h3>Private chat attachments</h3><p>Files and descriptive metadata are encrypted with this folder key. Content is not added to Knowledge or full-text search.</p>{loading&&<p role="status">Checking protected attachments…</p>}{available&&<><label className="chat-editor">Add an encrypted file<input type="file" disabled={disabled||working} onChange={event=>void upload(event)}/></label>{files.map(file=><article className="platform-record" key={file.id}><strong>{file.filename}</strong><small>{file.media_type} · {file.size.toLocaleString()} bytes · Encrypted</small><div>{privatePreviewKind(file.media_type)&&<button type="button" disabled={disabled||working} onClick={()=>void openPreview(file)}>Preview</button>}<button type="button" disabled={disabled||working} onClick={()=>void download(file)}>Download</button><button type="button" disabled={disabled||working} onClick={()=>void remove(file)}>Remove</button></div></article>)}{!files.length&&!loading&&<p>No private attachments in this chat.</p>}</>}{notice&&<p role="status">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}{preview&&<div ref={previewDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={'Preview '+preview.file.filename} className="managed-file-preview"><div><strong>{preview.file.filename}</strong><button type="button" onClick={()=>setPreview(null)}>Close preview</button></div>{privatePreviewKind(preview.file.media_type)==='image'?<img src={preview.url} alt={preview.file.filename}/>:privatePreviewKind(preview.file.media_type)==='audio'?<audio controls src={preview.url}/>:privatePreviewKind(preview.file.media_type)==='video'?<video controls src={preview.url}/>:<iframe title={'Preview '+preview.file.filename} src={preview.url} sandbox=""/>}</div>}</section>;
+ return <section className="private-chat-files" aria-label="Protected chat attachments"><h3>Private chat attachments</h3><p>Files and descriptive metadata are encrypted with this folder key. Content is not added to Knowledge or full-text search.</p>{loading&&<p role="status">Checking protected attachments…</p>}{available&&<><label className="chat-editor">Add an encrypted file<input type="file" disabled={disabled||working||!!transcribing} onChange={event=>void upload(event)}/></label>{files.map(file=><article className="platform-record" key={file.id}><strong>{file.filename}</strong><small>{file.media_type} · {file.size.toLocaleString()} bytes · Encrypted</small><div>{privatePreviewKind(file.media_type)&&<button type="button" disabled={disabled||working||!!transcribing} onClick={()=>void openPreview(file)}>Preview</button>}{privateTranscriptionSupported(file.media_type)&&<button type="button" disabled={disabled||working||!!transcribing} onClick={()=>void transcribe(file)}>{transcribing===file.id?'Transcribing locally…':'Transcribe locally'}</button>}<button type="button" disabled={disabled||working||!!transcribing} onClick={()=>void download(file)}>Download</button><button type="button" disabled={disabled||working||!!transcribing} onClick={()=>void remove(file)}>Remove</button></div>{transcript?.chatId===active?.id&&transcript.fileId===file.id&&transcript.text&&<p className="voice-muted" aria-label="Local transcript">{transcript.text}</p>}</article>)}{!files.length&&!loading&&<p>No private attachments in this chat.</p>}<p className="voice-muted">Transcription requires an installed local listening model. Protected audio is never sent to a cloud provider; transcripts stay in this view and are not saved to Knowledge.</p></>}{notice&&<p role="status">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}{preview&&<div ref={previewDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={'Preview '+preview.file.filename} className="managed-file-preview"><div><strong>{preview.file.filename}</strong><button type="button" onClick={()=>setPreview(null)}>Close preview</button></div>{privatePreviewKind(preview.file.media_type)==='image'?<img src={preview.url} alt={preview.file.filename}/>:privatePreviewKind(preview.file.media_type)==='audio'?<audio controls src={preview.url}/>:privatePreviewKind(preview.file.media_type)==='video'?<video controls src={preview.url}/>:<iframe title={'Preview '+preview.file.filename} src={preview.url} sandbox=""/>}</div>}</section>;
 }

@@ -14,3 +14,9 @@ export function privatePreviewKind(mediaType:string):PrivatePreviewKind{
  if(normalized==='application/pdf'||normalized.startsWith('text/'))return'document';
  return null;
 }
+
+/** Only file types accepted by the local Voice transcription endpoint. */
+export function privateTranscriptionSupported(mediaType:string):boolean{
+ const normalized=mediaType.trim().toLowerCase().split(';',1)[0];
+ return ['audio/wav','audio/x-wav','audio/mpeg','audio/ogg','audio/webm','audio/mp4'].includes(normalized);
+}
