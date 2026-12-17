@@ -1,3 +1,9 @@
+# 2026-12-17 CHAT-J current-source installed Windows acceptance
+
+- Downloaded the unsigned installer artifact from successful Windows CI run `50076619476` (application source commit `d9ddb87c9d97abbad7021d5b9ab5f9df8accc5d6`; current `main` application files are unchanged since that source commit). Verified the artifact SHA-256 against GitHub's artifact digest, then installed per-user into disposable `.local/qa-chat-j-current-20261217/installed-app`.
+- In the actual packaged WebView, a synthetic TXT attachment uploaded, showed the encrypted-at-rest status, previewed the synthetic marker, downloaded byte-for-byte identically, and was removed after confirming the removal dialog. Frontend errors: **0**. Screenshot and JSON evidence remain only under the ignored local QA profile.
+- Packaged SQLite integrity was `ok`, foreign-key violations **0**, remaining attachments **0**. This accepts only the packaged ordinary TXT lifecycle; CHAT-J remains **Partial** for protected/generated attachments, packaged media playback/OCR/transcription and broader backup/recovery coverage. CHAT-O installer upgrade/reinstall and device gates remain open; v0.8 remains unqualified.
+
 # 2026-12-17 CHAT-J installed-package managed attachment acceptance
 
 - Exercised the installed unsigned Windows package from CI artifact/source commit `31071fcc77ef40415edbece6bc05a6694237371a` with a disposable profile and a synthetic TXT attachment. In the actual packaged WebView, upload succeeded, the UI showed its encrypted-at-rest status, preview rendered the synthetic marker, downloaded bytes exactly matched the uploaded file, and removal deleted it from the list.

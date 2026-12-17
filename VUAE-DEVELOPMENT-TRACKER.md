@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-17 Current-source installed-package tray reminder acceptance
+
+- Used the unsigned installer artifact from CI `50076619476` (application source `d9ddb87c9d97abbad7021d5b9ab5f9df8accc5d6`, unchanged in current `main` application files) under isolated profile `.local/qa-chat-j-current-20261217`. Verified one packaged desktop process, one backend process, and one WebView. Enabled the opt-in tray preference, created a synthetic alarm through the packaged Action Desk, closed the main window, and observed the sole WebView target remain available.
+- While the main window was closed, the packaged scheduler claimed the due alarm and persisted native-notification delivery acknowledgement at `2026-12-17T15:07:02.100698Z`. Then used approved Undo, disabled tray mode, and verified the canonical alarm and claim were removed. SQLite integrity `ok`, FK violations **0**, console errors **0**. Evidence remains local and ignored.
+- This confirms VUAE-10-02's opt-in, tray-resident closed-main-window behavior in the installed current-source package. It does not prove startup-at-login, delivery while the PC is off, detached-window behavior, or visual toast-center display. VUAE-03-05 remains Partial pending visual Windows toast confirmation.
+
 ## 2026-12-17 Installed-package tray-resident reminder acceptance
 
 - Repeated the installed Windows check with exactly one desktop process, one backend process and one WebView in the disposable `.local/qa-chat-j-packaged-20261217` profile. Enabled the opt-in tray setting, scheduled a synthetic alarm through the Action Desk, and closed the main window with Alt+F4. The sole packaged WebView endpoint remained present; while the main window was closed, the scheduler claimed the due event and persisted delivery acknowledgement at `2026-12-17T14:44:36.400340Z`. No console errors were recorded.
