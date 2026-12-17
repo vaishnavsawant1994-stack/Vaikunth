@@ -20,3 +20,8 @@ export function privateTranscriptionSupported(mediaType:string):boolean{
  const normalized=mediaType.trim().toLowerCase().split(';',1)[0];
  return ['audio/wav','audio/x-wav','audio/mpeg','audio/ogg','audio/webm','audio/mp4'].includes(normalized);
 }
+
+/** Image and PDF types supported by the local Vision/OCR preprocessing path. */
+export function privateOcrSupported(mediaType:string):boolean{
+ return ['image/png','image/jpeg','image/webp','image/gif','application/pdf'].includes(mediaType.trim().toLowerCase().split(';',1)[0]);
+}

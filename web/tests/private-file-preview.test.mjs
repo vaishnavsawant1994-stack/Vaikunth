@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isActivePrivateFileRequest,privatePreviewKind,privateTranscriptionSupported} from '../src/private-file-preview.ts';
+import {isActivePrivateFileRequest,privateOcrSupported,privatePreviewKind,privateTranscriptionSupported} from '../src/private-file-preview.ts';
 
 test('protected preview supports safe browser image, audio, video, PDF and text viewers',()=>{
   for(const [mime,kind] of [
@@ -19,6 +19,11 @@ test('protected transcription is offered only for locally supported audio format
     assert.equal(privateTranscriptionSupported(mime),true,mime);
   for(const mime of ['video/mp4','image/png','application/pdf','application/octet-stream',''])
     assert.equal(privateTranscriptionSupported(mime),false,mime);
+});
+
+test('protected local OCR is offered only for raster images',()=>{
+  for(const mime of ['image/png','image/jpeg','image/webp','image/gif','application/pdf'])assert.equal(privateOcrSupported(mime),true,mime);
+  for(const mime of ['audio/wav','video/mp4','application/octet-stream',''])assert.equal(privateOcrSupported(mime),false,mime);
 });
 
 test('protected file results are discarded after switching chats or cancelling access',()=>{
