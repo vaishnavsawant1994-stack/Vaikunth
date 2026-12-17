@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-18 privacy-minimized reminder delivery claims
+
+- The reminder scheduler claim API now returns only its opaque event ID and generic reminder/timer/alarm kind. It no longer sends reminder titles, bodies, canonical record IDs or due timestamps to the WebView; these fields were unused by the notification client.
+- `backend/tests/test_reminder_scheduler.py` passed **5/5**, including assertions that sensitive fields are absent for reminders, timers and alarms. This is backend API regression evidence; it does not close VUAE-03-05's visual packaged Windows toast gate.
+- No full application suite or Windows UI interaction was run for this isolated backend change. Exact-source CI is required after push.
+
 ## 2026-12-17 bounded compound Action Desk workflows
 
 - Implemented deterministic ordered compound instructions in the shared Action Desk. The UI detects explicit `then` / `and then` sequences, requests a full typed preview for each step, and requires one explicit approval before execution. The backend caps batches at five, rejects any unsupported step before writes, and refuses application launch inside a compound batch so the native-only approval lifecycle stays separate.

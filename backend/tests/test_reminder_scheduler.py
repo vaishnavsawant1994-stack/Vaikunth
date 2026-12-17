@@ -23,8 +23,10 @@ def test_reminder_delivery_is_exclusive_and_acknowledgement_is_idempotent(monkey
 
     first = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner_a}).json()['claims']
     assert len(first) == 1
-    assert first[0]['reminder_id'] == reminder_id
-    assert first[0]['title'] == 'Synthetic reminder'
+    assert set(first[0]) == {'event_id', 'kind'}
+    assert first[0]['kind'] == 'reminder'
+    assert reminder_id not in repr(first)
+    assert 'Synthetic reminder' not in repr(first)
     assert client.post('/api/scheduler/reminders/claim', json={'owner_id': owner_b}).json()['claims'] == []
 
     event_id = first[0]['event_id']
@@ -67,7 +69,8 @@ def test_due_countdown_timer_is_delivered_and_can_be_dismissed(monkeypatch,tmp_p
     timer_id=str(uuid.uuid4());at=sp.now()
     with sp.db() as db:db.execute('INSERT INTO records VALUES (?,?,?,?,?)',(timer_id,timer.module,timer.model_dump_json(),at,at))
     owner=str(uuid.uuid4());claims=client.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims']
-    assert len(claims)==1 and claims[0]['reminder_id']==timer_id and claims[0]['title']=='Synthetic timer'
+    assert len(claims)==1 and claims[0]['kind']=='timer'
+    assert timer_id not in repr(claims) and 'Synthetic timer' not in repr(claims)
     ack=client.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claims[0]['event_id']});assert ack.status_code==200
     dismissed=client.post('/api/setup/automation/'+timer_id+'/complete',json={'expected_due':due});assert dismissed.status_code==200 and dismissed.json()['status']=='done'
     assert client.post('/api/scheduler/reminders/claim',json={'owner_id':str(uuid.uuid4())}).json()['claims']==[]
@@ -80,7 +83,8 @@ def test_due_alarm_uses_persistent_notification_claim_and_dismissal(monkeypatch,
     alarm_id=str(uuid.uuid4());at=sp.now()
     with sp.db() as db:db.execute('INSERT INTO records VALUES (?,?,?,?,?)',(alarm_id,alarm.module,alarm.model_dump_json(),at,at))
     owner=str(uuid.uuid4());claims=client.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims']
-    assert len(claims)==1 and claims[0]['reminder_id']==alarm_id and claims[0]['kind']=='alarm'
+    assert len(claims)==1 and claims[0]['kind']=='alarm'
+    assert alarm_id not in repr(claims) and 'Synthetic alarm' not in repr(claims)
     ack=client.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claims[0]['event_id']})
     assert ack.status_code==200
     dismissed=client.post('/api/setup/automation/'+alarm_id+'/complete',json={'expected_due':due})
