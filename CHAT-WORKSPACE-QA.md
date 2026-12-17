@@ -99,3 +99,8 @@ On the installed unsigned package from CI `50076619476` (application source `d9d
 
 - Extracted the protected-folder predicate into the shared Agent request-state helper and added regression coverage for ordinary folders, directly protected folders, and protected ancestors. This prevents local-only scope from being conflated with folder key protection.
 - Latest full Web suite: **250/250 passed**; TypeScript/Vite passed (**657.75 KB JS / 191.56 KB gzip**, existing chunk-size warning). This supplements the browser acceptance above; native/package gates remain open.
+
+## 2026-12-18 CHAT-N protected-folder plan attempt (not accepted)
+
+- In isolated protected folder `.local/qa-chatn-protected-20261218`, local `qwen2.5:0.5b-instruct` returned HTTP 502 because its response did not satisfy the Agent plan JSON schema. No Agent run/action was saved, so the protected-folder confirmation UI could not be exercised. Existing backend regression `test_protected_agent_task_export_requires_separate_consent_and_audit` covers the server-side gate; it is not browser confirmation evidence.
+- Removed the synthetic protected Chat and folder. Isolated SQLite integrity: `ok`; FK violations: **0**; zero records, messages, folders, folder keys, runs or steps. This failed model-plan attempt does not count toward CHAT-N acceptance. CHAT-N remains Partial.

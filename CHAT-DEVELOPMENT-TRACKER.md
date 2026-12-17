@@ -2375,3 +2375,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Added a pure protected-folder decision helper and tests confirming only configured key protection or a protected ancestor triggers the additional export confirmation. The previous full Web browser flow remains the interaction evidence.
 - Re-ran `web/npm test`: **250 passed**; `web/npm run build`: TypeScript and Vite passed (**657.75 KB JS / 191.56 KB gzip**, existing advisory). No new backend or desktop behavior changed.
+
+# 2026-12-18 CHAT-N protected-folder browser attempt (not accepted)
+
+- The local protected-chat Agent plan returned HTTP 502 because the configured `qwen2.5:0.5b-instruct` output failed AgentPlan JSON validation. No run or action was saved; therefore no protected-folder confirmation interaction is claimed. The existing backend regression covers the server-side export-consent gate, not this missing UI branch.
+- The isolated QA Chat/folder were purged; database integrity `ok`, FK violations **0**, and all synthetic record/message/folder/key/Agent run/step counts **0**. CHAT-N remains Partial.
