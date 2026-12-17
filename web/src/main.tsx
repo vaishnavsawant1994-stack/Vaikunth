@@ -51,7 +51,7 @@ import {clearSplitDraftRecoveryId} from './split-draft-recovery';
 import {eligibleOpenSplitChatIds} from './workspace-split-selection';
 import type {WorkspaceCommand} from './workspace-command-state';
 import {calculateVirtualWindow,offsetForStableId,scrollTopForStableAnchor,scrollTopForStableId,sliceVirtualWindow} from './virtual-window';
-import {canApplyAutoTitleToTab} from './chat-title-state';
+import {canApplyAutoTitleToTab,canGenerateLocalTitle} from './chat-title-state';
 import {canSaveGeneratedResponse,generatedAttachmentScope,generatedResponseFilename} from './generated-file-state';
 import {isChatNavigationBlocked} from './chat-navigation-state';
 import {chatInferencePolicy,requiresLocalInference} from './chat-request-policy';
@@ -823,8 +823,8 @@ function App() {
     // auto-title endpoint. Detect that scope first so an optional title
     // request does not generate a predictable 409 after a successful save.
     if(saved.meta.folder&&await isProtectedFolderForRestore(saved.meta.folder))return;
+    if(!canGenerateLocalTitle(saved.title,saved.messages))return;
     const expected=saved.messages.find(m=>m.role==='user')?.content.replace(/\s+/g,' ').trim().slice(0,160)||'Conversation';
-    if(saved.title!==expected)return;
     try{
       const titled=await chatApi<ChatDocument>('/chats/'+saved.id+'/auto-title','POST',{revision:saved.revision,expected_title:expected,model});
       const tab=tabsRef.current.find(item=>item.id===tabId);
@@ -833,7 +833,12 @@ function App() {
       if(canApply&&tab){updateWorkspaceTab(tabId,{chat:{...(tab.chat||saved),...titled,messages:tab.chat?.messages||saved.messages},title:titled.title,savedNotice:'Conversation saved with an AI-generated title.'});}
       if(activeTabIdRef.current===tabId&&canApply){setActiveChat(current=>!current||current.id===saved.id&&current.revision===saved.revision?{...(current||saved),...titled,messages:current?.messages||saved.messages}:current);setSavedNotice('Conversation saved with an AI-generated title.');}
       setChatRefresh(x=>x+1);
-    }catch{/* Title generation is optional; the saved conversation remains intact. */}
+    }catch{
+      const notice='Conversation saved. Local title generation failed; select Save to retry.';
+      const tab=tabsRef.current.find(item=>item.id===tabId);
+      if(tab?.chat?.id===saved.id&&tab.chat.revision===saved.revision)updateWorkspaceTab(tabId,{savedNotice:notice});
+      if(activeTabIdRef.current===tabId)setSavedNotice(notice);
+    }
   }
   async function runQueuedInference(job:QueuedInference){
     const controlStartedAt=Date.now();busy.current=true;runningTab.current=job.tabId;runningRequestId.current=job.requestId;const requestController=new AbortController();runningController.current=requestController;runningSnapshot.current={tabId:job.tabId,requestId:job.requestId,chatId:job.chat?.id||'',before:job.before,draft:job.text,model:job.model||job.meta.preferred_model||'Default model (runtime selection pending)',provider:job.localOnly||job.meta.provider_preference==='local'?'local':health?.provider||'Provider selection pending',startedAt:controlStartedAt};if(activeTabIdRef.current===job.tabId)setPending(true);
@@ -1119,7 +1124,7 @@ function App() {
     }catch(error){setSavedNotice(error instanceof Error?error.message:'Could not save the generated file.');}
     finally{generatedFileBusy.current=false;setGeneratedFileMessageId('');}
   }
-  async function saveChat(){if(savingChat||busy.current||temporary||!messages.length)return;const isNew=!activeChat;const saved=await persistChat(messages);if(isNew&&saved&&messages.some(message=>message.role==='assistant'&&message.provider==='local'))void maybeGenerateLocalTitle(saved,activeTabId,currentMeta.preferred_model);}
+  async function saveChat(){if(savingChat||busy.current||temporary||!messages.length)return;const saved=await persistChat(messages);const current=saved||activeChat;if(current&&canGenerateLocalTitle(current.title,current.messages))void maybeGenerateLocalTitle(current,activeTabId,currentMeta.preferred_model);}
   function saveDetails(m:Meta){if(navBlocked||temporary||!messages.length)return;void persistChat(messages,m);setUseContext(false);setContextPreview('');}
   async function bookmark(absoluteIndex:number){if(navBlocked||temporary)return;const localIndex=absoluteIndex-historyOffset;const message=messages[localIndex];if(!message)return;const ident=message.id||crypto.randomUUID();const bookmark_ids=currentMeta.bookmark_ids.includes(ident)?currentMeta.bookmark_ids.filter(x=>x!==ident):[...currentMeta.bookmark_ids,ident];const next={...currentMeta,bookmark_ids};if(activeChat){try{const updated=await chatApi<ChatDocument>('/chats/'+activeChat.id+'/organize?include_messages=false','PUT',{title:activeChat.title,tags:activeChat.tags,revision:activeChat.revision,meta:next});setNewMeta(updated.meta);setActiveChat({...activeChat,...updated,messages});setChatRefresh(x=>x+1);setSavedNotice('Bookmark saved.');}catch(e){setSavedNotice(e instanceof Error?e.message:'Could not save bookmark.');}return;}const updatedMessages=messages.map((m,i)=>i===localIndex?{...m,id:ident}:m);setMessages(updatedMessages);void persistChat(updatedMessages,next);}
   async function editMessage(i:number){if(navBlocked||!editText.trim())return;const message=messages[i];if(!message||message.role!=='user')return;if(activeChat&&!temporary&&message.id){if(!window.confirm('Save this edit as a new active branch? The original response branch will remain available in conversation versions.'))return;try{const content=editText.trim(),prior=editRequest.current,key=prior?.messageId===message.id&&prior.content===content?prior.key:crypto.randomUUID();editRequest.current={messageId:message.id,content,key};setHistoryLoading(true);const result=await chatApi<{revision:string;message_count:number;offset:number;messages:Message[];meta:Meta}>(`/chats/${activeChat.id}/messages/${encodeURIComponent(message.id)}`,'PATCH',{revision:activeChat.revision,content,idempotency_key:key});editRequest.current=null;historySnapshot.current=result.messages;setMessages(result.messages);setHistoryOffset(result.offset);setHistoryTotal(result.message_count);setActiveChat({...activeChat,revision:result.revision,message_count:result.message_count,meta:result.meta,messages:result.messages});setNewMeta(result.meta);setDraft('');setEditIndex(null);setChatRefresh(x=>x+1);setSavedNotice('Edit saved. Generate a response to continue this branch; the prior response is preserved in Versions.');}catch(e){setSavedNotice(e instanceof Error?e.message:'Could not save message edit.');}finally{setHistoryLoading(false);}return;}if(!window.confirm('Use this edited question as a draft and remove following messages from the active view?'))return;setMessages(messages.slice(0,i));setDraft(editText.trim());setNewMeta({...currentMeta,bookmarks:currentMeta.bookmarks.filter(n=>n<historyOffset+i),provenance:Object.fromEntries(Object.entries(currentMeta.provenance).filter(([n])=>Number(n)<historyOffset+i))});setEditIndex(null);input.current?.focus();}
