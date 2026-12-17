@@ -25,3 +25,8 @@ export function privateTranscriptionSupported(mediaType:string):boolean{
 export function privateOcrSupported(mediaType:string):boolean{
  return ['image/png','image/jpeg','image/webp','image/gif','application/pdf'].includes(mediaType.trim().toLowerCase().split(';',1)[0]);
 }
+
+/** Keep protected PDF OCR requests within the Vision endpoint's bounded page range. */
+export function privatePdfPageValid(page:number):boolean{
+ return Number.isInteger(page)&&page>=1&&page<=1000;
+}

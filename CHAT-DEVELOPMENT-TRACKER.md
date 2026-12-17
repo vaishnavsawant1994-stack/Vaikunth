@@ -1,3 +1,10 @@
+# 2026-12-18 CHAT-J protected PDF page selection in isolated browser QA
+
+- Replaced protected PDF OCR's hard-coded first-page request with a bounded page selector (integral page numbers 1?1000). Each local OCR action names its page and continues to send only the selected page to the existing local Vision endpoint; extracted text remains view-only and is not indexed or added to Knowledge.
+- Actual current-source browser acceptance used a synthetic two-page PDF in a passphrase-protected Chat. Local Tesseract extracted `VAIKUNTH SYNTHETIC OCR PAGE ONE 4172` from page 1 and `VAIKUNTH SYNTHETIC OCR PAGE TWO 9513` from page 2. API scopes explicitly reported `PDF page 1 (not entire document)` and `PDF page 2 (not entire document)`. Attachment metadata remained encrypted and non-searchable; browser console/page errors: **0**.
+- The PDF, attachment, synthetic Chat and folder were removed. Isolated SQLite integrity: `ok`; FK violations: **0**; Chat metadata/messages/folders/folder keys/private attachments/drafts/inference requests: **0**. Evidence is in ignored `.local/qa-chatj-pdf-select-20261218/`.
+- Frontend regression suite: **249 passed**; TypeScript and Vite build passed (**657.56 KB JS / 191.31 KB gzip**, existing chunk-size warning). This acceptance covers current-source browser PDF page selection only; packaged Windows PDF OCR, archive/backup restoration and broader attachment lifecycle gates remain open. CHAT-J remains **Partial** and CHAT-P/v0.8 remains unqualified.
+
 # 2026-12-18 CHAT-J protected audio/PDF OCR in native Tauri development window
 
 # 2026-12-18 CHAT-J protected video preview in native Tauri development window

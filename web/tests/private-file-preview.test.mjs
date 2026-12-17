@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isActivePrivateFileRequest,privateOcrSupported,privatePreviewKind,privateTranscriptionSupported} from '../src/private-file-preview.ts';
+import {isActivePrivateFileRequest,privateOcrSupported,privatePdfPageValid,privatePreviewKind,privateTranscriptionSupported} from '../src/private-file-preview.ts';
 
 test('protected preview supports safe browser image, audio, video, PDF and text viewers',()=>{
   for(const [mime,kind] of [
@@ -24,6 +24,11 @@ test('protected transcription is offered only for locally supported audio format
 test('protected local OCR is offered only for raster images',()=>{
   for(const mime of ['image/png','image/jpeg','image/webp','image/gif','application/pdf'])assert.equal(privateOcrSupported(mime),true,mime);
   for(const mime of ['audio/wav','video/mp4','application/octet-stream',''])assert.equal(privateOcrSupported(mime),false,mime);
+});
+
+test('protected PDF OCR page selection is bounded to integral pages 1 through 1000',()=>{
+  for(const page of [1,2,1000])assert.equal(privatePdfPageValid(page),true,String(page));
+  for(const page of [0,-1,1.5,1001,Number.NaN,Number.POSITIVE_INFINITY])assert.equal(privatePdfPageValid(page),false,String(page));
 });
 
 test('protected file results are discarded after switching chats or cancelling access',()=>{
