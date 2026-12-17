@@ -49,6 +49,46 @@ def test_action_desk_interprets_everyday_phrasing_as_reviewable_typed_previews(m
     assert c.post('/api/actions/preview',json={'instruction':'Please execute this shell command: delete all files'}).status_code==422
     assert c.get('/api/setup/status').json()['counts']==before
 
+def test_compound_action_preview_requires_complete_supported_sequence_and_writes_nothing(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    before=c.get('/api/setup/status').json()['counts']
+    response=c.post('/api/actions/compound/preview',json={'instruction':'create task: Prepare build then create note: QA passed'})
+    assert response.status_code==200,response.text
+    body=response.json()
+    assert body['confirmation_required'] is True and body['execution_mode']=='ordered-resumable'
+    assert [item['action'] for item in body['actions']]==['task.create','note.create']
+    assert [item['title'] for item in body['actions']]==['Prepare build','QA passed']
+    assert c.get('/api/setup/status').json()['counts']==before
+    assert c.post('/api/actions/compound/preview',json={'instruction':'create task: Prepare build then run PowerShell'}).status_code==422
+    assert c.post('/api/actions/compound/preview',json={'instruction':'open Notepad then create task: Prepare build'}).status_code==422
+    assert c.get('/api/setup/status').json()['counts']==before
+
+def test_compound_action_execution_resumes_without_duplicate_records(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    plan=c.post('/api/actions/compound/preview',json={'instruction':'create task: Prepare build then create note: QA passed'}).json()['actions']
+    key=str(uuid.uuid4());body={'actions':plan,'idempotency_key':key,'approved':False}
+    assert c.post('/api/actions/compound/execute',json=body).status_code==403
+    body['approved']=True
+    original=universal_actions.execute;calls={'n':0}
+    def fail_second_once(action,http_request):
+        calls['n']+=1
+        if calls['n']==2:raise universal_actions.HTTPException(503,'Synthetic transient interruption.')
+        return original(action,http_request)
+    monkeypatch.setattr(universal_actions,'execute',fail_second_once)
+    first=c.post('/api/actions/compound/execute',json=body)
+    assert first.status_code==200,first.text
+    result=first.json()
+    assert result['status']=='partial' and result['failed_index']==1 and result['retryable'] is True
+    assert len(result['completed'])==1 and result['completed'][0]['record']['title']=='Prepare build'
+    monkeypatch.setattr(universal_actions,'execute',original)
+    retry=c.post('/api/actions/compound/execute',json=body)
+    assert retry.status_code==200,retry.text
+    completed=retry.json()
+    assert completed['status']=='completed' and completed['failed_index'] is None
+    assert len(completed['completed'])==2 and completed['completed'][0]['replayed'] is True
+    records=c.get('/api/setup/records',params={'module':'workspace'}).json()['records']+c.get('/api/setup/records',params={'module':'knowledge'}).json()['records']
+    assert sorted(record['title'] for record in records)==['Prepare build','QA passed']
+
 def test_action_desk_creates_canonical_list_with_approval_retry_and_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     before=c.get('/api/setup/status').json()['counts']

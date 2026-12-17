@@ -52,6 +52,21 @@ class ExecuteActionRequest(ActionPreview):
         try:return str(uuid.UUID(value))
         except ValueError as exc:raise ValueError('Action idempotency key must be a UUID.') from exc
 
+class CompoundPreviewRequest(ActionPreviewRequest):
+    pass
+
+class CompoundExecuteRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    actions:list[ActionPreview]=Field(min_length=2,max_length=5)
+    idempotency_key:str=Field(min_length=36,max_length=36)
+    approved:bool=False
+
+    @field_validator('idempotency_key')
+    @classmethod
+    def compound_uuid_key(cls,value):
+        try:return str(uuid.UUID(value))
+        except ValueError as exc:raise ValueError('Action idempotency key must be a UUID.') from exc
+
 REGISTRY={
     'task.create':{'module':'workspace','kind':'task','due_required':False},
     'task.complete':{'module':'workspace','kind':'task','due_required':False,'update':True},
@@ -244,6 +259,14 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
     raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create list: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., set alarm for 2026-12-20T09:00+05:30 called Wake up, remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
 
+def split_compound_instruction(instruction:str)->list[str]:
+    """Split only explicit sequencing words; each part is parsed independently."""
+    parts=re.split(r'\s+(?:and\s+then|then)\s+',instruction.strip(),flags=re.I)
+    if len(parts)<2:raise HTTPException(422,'Use “then” between two or more supported actions.')
+    if len(parts)>5:raise HTTPException(422,'A compound request can contain at most five actions.')
+    if any(not part.strip() for part in parts):raise HTTPException(422,'Each part of a compound request must contain one complete action.')
+    return [part.strip() for part in parts]
+
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
     voice.guard(http_request)
@@ -284,6 +307,33 @@ def preview(request:ActionPreviewRequest,http_request:Request):
             project_record=sp.Record(module='workspace',kind='milestone' if plan.action=='milestone.create' else 'task',title=plan.title,content=plan.content,due=plan.due,project_id=plan.project_id)
             sp.validate_task_parent(c,project_record)
     return plan.model_dump()
+
+@router.post('/compound/preview')
+def compound_preview(request:CompoundPreviewRequest,http_request:Request):
+    voice.guard(http_request)
+    actions=[]
+    for instruction in split_compound_instruction(request.instruction):
+        item=preview(ActionPreviewRequest(instruction=instruction,timezone=request.timezone),http_request)
+        if item['action']=='application.open':
+            raise HTTPException(422,'Opening an application must be approved as a separate action.')
+        actions.append(item)
+    return {'actions':actions,'confirmation_required':True,'execution_mode':'ordered-resumable'}
+
+@router.post('/compound/execute')
+def compound_execute(request:CompoundExecuteRequest,http_request:Request):
+    voice.guard(http_request)
+    if request.approved is not True:raise HTTPException(403,'Review the complete compound plan and approve it before execution.')
+    root=uuid.UUID(request.idempotency_key)
+    results=[]
+    for index,action in enumerate(request.actions):
+        action_key=str(uuid.uuid5(root,str(index)))
+        try:
+            result=execute(ExecuteActionRequest(**action.model_dump(),idempotency_key=action_key,approved=True),http_request)
+        except HTTPException as exc:
+            if not results:raise
+            return {'status':'partial','completed':results,'failed_index':index,'error':exc.detail,'retryable':exc.status_code in (408,409,429,500,502,503,504)}
+        results.append(result)
+    return {'status':'completed','completed':results,'failed_index':None,'error':'','retryable':False}
 
 @router.post('/execute',status_code=201)
 def execute(request:ExecuteActionRequest,http_request:Request):
