@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-17 Installed Windows due-alarm notification exercise
+
+- Using the installed unsigned Windows package from CI artifact/source commit `31071fcc77ef40415edbece6bc05a6694237371a` and isolated profile `.local/qa-chat-j-packaged-20261217`, created and approved a synthetic alarm through the packaged Action Desk. The canonical event became due; the packaged reminder scheduler claimed it, the native notification plugin call resolved, and the scheduler persisted `delivered_at`. Screenshot `packaged-reminder-toast.png` shows the actual packaged Chat with the due item. Frontend console/page errors: **0**.
+- Used the Action Desk's approved Undo; synthetic alarm, event claim and canonical record were removed. SQLite integrity was `ok`, foreign-key violations **0**, automation rows **0**. The only retained receipt is the expected `alarm.create / undone` audit record in the disposable profile. No owner data was used.
+- This is packaged delivery-path evidence, not visual evidence of a Windows toast appearing in the notification center. VUAE-03-05 moved from Pending to Partial; VUAE-10-02 stays Partial because tray-resident packaged delivery and restart behavior are not covered by this foreground-window run. CI `50073415469` for application source `a5a68bb171e54929f29758437877870ef4d195ad` had passed backend, frontend, Rust, and desktop-runtime steps and was building the NSIS installer at the time of this entry.
+
 ## 2026-12-16 Notepad session-restore disclosure correction
 
 - An isolated Tauri development-window approval of the fixed `open Notepad` action returned a durable launch receipt. Windows restored a pre-existing Notepad session instead of visibly presenting a blank document. I did not inspect the document body, edit, save, or close the restored session. This disproved the earlier preview's claim that the action always opened a blank window and that no file would be read.
