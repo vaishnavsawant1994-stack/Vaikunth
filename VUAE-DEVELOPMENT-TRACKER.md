@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-18 exact-target Workspace task rename action
+
+- Added `task.rename` to the existing typed action registry and deterministic instruction parser. The preview resolves one active/review task by exact title; duplicate matches are rejected. Execution requires approval and the unchanged record revision, updates the same canonical record ID, and stores an idempotent receipt. The approved Undo restores the old title only while the task remains unchanged since the action. This uses the existing Workspace record and receipt service; it creates no parallel task store.
+- Focused `backend/tests/test_universal_actions.py`: **34 passed**. Full `scripts/test-all.ps1`: **493 backend tests**, **252 frontend tests**, TypeScript passed, Vite production build passed (**659.07 KB JS / 191.90 KB gzip**, existing >500 KB chunk advisory). `scripts/test-desktop.ps1`: Rust **24/24**, Cargo check passed, desktop runtime/security **3/3**. Actual isolated browser Action Desk acceptance previewed, renamed and undid a synthetic task. The description, status and task ID were preserved; duplicate/stale/conflicting Undo cases are in regression tests. The synthetic record was deleted; SQLite integrity `ok`, foreign-key violations **0**, matching record count **0**.
+- VUAE-02-11 is Accepted for this exact Web workflow in `VUAE-ACCEPTANCE-REGISTER.md`. VUAE-02 and the overall Action Engine remain partial; native and installed-package acceptance for this operation is still part of CHAT-O/P and is not implied. This change has not yet been committed or passed exact-source Windows CI.
+
 ## 2026-12-18 privacy-minimized reminder delivery claims
 
 - The reminder scheduler claim API now returns only its opaque event ID and generic reminder/timer/alarm kind. It no longer sends reminder titles, bodies, canonical record IDs or due timestamps to the WebView; these fields were unused by the notification client.

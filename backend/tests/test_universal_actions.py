@@ -264,6 +264,58 @@ def test_action_desk_reschedule_rejects_stale_task_and_changed_undo(monkeypatch,
     final=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
     assert final['due']==updated['due'] and final['content']=='Edited after schedule'
 
+def test_action_desk_renames_exact_task_with_revision_protection_retry_and_safe_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Draft report','content':'Keep this description','status':'review'}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':'rename task: Draft report to: Finalize quarterly report'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json()
+    assert plan['action']=='task.rename' and plan['target_id']==task['id']
+    assert plan['target_title']==task['title'] and plan['content']=='Finalize quarterly report'
+    unchanged=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert unchanged['title']=='Draft report' and unchanged['content']=='Keep this description'
+    key=str(uuid.uuid4());request={**plan,'idempotency_key':key,'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True
+    result=c.post('/api/actions/execute',json=request)
+    assert result.status_code==201,result.text
+    updated=result.json()['record']
+    assert updated['id']==task['id'] and updated['title']=='Finalize quarterly report'
+    assert updated['content']=='Keep this description' and updated['status']=='review'
+    retry=c.post('/api/actions/execute',json=request)
+    assert retry.status_code==201 and retry.json()['replayed'] is True
+    assert retry.json()['record']['id']==task['id']
+    receipt=result.json()['receipt_id']
+    undone=c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True})
+    assert undone.status_code==200 and undone.json()['replayed'] is False
+    restored=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert restored['title']=='Draft report' and restored['content']=='Keep this description'
+    assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
+
+def test_action_desk_rename_rejects_stale_ambiguous_and_changed_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Draft report','content':'Original'}).json()
+    assert c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Draft report','content':'Duplicate'}).status_code==201
+    ambiguous=c.post('/api/actions/preview',json={'instruction':'rename task: Draft report to: Finalize report'})
+    assert ambiguous.status_code==409
+    duplicate=c.get('/api/setup/records',params={'module':'workspace'}).json()['records']
+    duplicate=next(row for row in duplicate if row['id']!=task['id'])
+    c.delete('/api/setup/records/'+duplicate['id'])
+    plan=c.post('/api/actions/preview',json={'instruction':'rename task: Draft report to: Finalize report'}).json()
+    edited={key:value for key,value in task.items() if key in sp.Record.model_fields};edited['content']='Changed after preview'
+    assert c.put('/api/setup/records/'+task['id'],json=edited).status_code==200
+    stale=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert stale.status_code==409
+    refreshed=c.post('/api/actions/preview',json={'instruction':'rename task: Draft report to: Finalize report'}).json()
+    applied=c.post('/api/actions/execute',json={**refreshed,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert applied.status_code==201,applied.text
+    record=applied.json()['record'];changed={key:value for key,value in record.items() if key in sp.Record.model_fields};changed['content']='Later edit'
+    assert c.put('/api/setup/records/'+task['id'],json=changed).status_code==200
+    undo=c.post('/api/actions/receipts/'+applied.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undo.status_code==409
+    final=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert final['title']=='Finalize report' and final['content']=='Later edit'
+
 def test_action_desk_creates_task_with_timezone_normalized_due_time(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     local_due=(datetime.now(timezone.utc)+timedelta(days=2)).astimezone(timezone(timedelta(hours=5,minutes=30)))
@@ -544,8 +596,12 @@ def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'task.reschedule','payload_hash':'c'*64,
         'result_json':json.dumps({'record_id':scheduled_id,'previous_due':'','applied_due':scheduled.due,'applied_hash':scheduled_hash},separators=(',',':')),
         'status':'completed','created':now,'updated':now})
+    renamed=task.model_copy(update={'title':'Renamed restored task'});renamed_hash=__import__('hashlib').sha256(renamed.model_dump_json().encode()).hexdigest();renamed_id=str(uuid.uuid4());record_map[renamed_id]=renamed
+    rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'task.rename','payload_hash':'d'*64,
+        'result_json':json.dumps({'record_id':renamed_id,'previous_title':'Restored done task','applied_title':renamed.title,'applied_hash':renamed_hash},separators=(',',':')),
+        'status':'completed','created':now,'updated':now})
     restored=sp.validate_backup_action_receipts(rows,record_map)
-    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule'])
+    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename'])
     app_receipt=next(row for row in restored if row['action']=='application.open')
     launch=json.loads(app_receipt['result_json'])['native_launch']
     assert launch['status']=='interrupted'
