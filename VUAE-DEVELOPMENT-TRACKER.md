@@ -1,5 +1,11 @@
 # Universal Action Engine development tracker
 
+## 2026-12-17 Installed-package tray-resident reminder acceptance
+
+- Repeated the installed Windows check with exactly one desktop process, one backend process and one WebView in the disposable `.local/qa-chat-j-packaged-20261217` profile. Enabled the opt-in tray setting, scheduled a synthetic alarm through the Action Desk, and closed the main window with Alt+F4. The sole packaged WebView endpoint remained present; while the main window was closed, the scheduler claimed the due event and persisted delivery acknowledgement at `2026-12-17T14:44:36.400340Z`. No console errors were recorded.
+- Reopened the hidden WebView through its loopback QA endpoint, used the approved Undo action, disabled tray mode, and verified no synthetic automation record or delivery claim remained. SQLite integrity: `ok`; foreign-key violations: **0**. No owner data was used. Runtime screenshot: `.local/qa-chat-j-packaged-20261217/tray-reminder-enabled-single.png`; evidence JSON: `tray-reminder-single-result.json` (ignored local QA profile).
+- This accepts VUAE-10-02's opt-in, tray-resident closed-main-window delivery behavior in the installed package. It does not claim startup-at-login, delivery while Windows is shut down, detached-window delivery, or visual toast-center confirmation. VUAE-03-05 remains Partial until the Windows toast itself is observed. The older 2026-12-17 foreground-only entry below predates this test's tray acceptance.
+
 ## 2026-12-17 Installed Windows due-alarm notification exercise
 
 - Using the installed unsigned Windows package from CI artifact/source commit `31071fcc77ef40415edbece6bc05a6694237371a` and isolated profile `.local/qa-chat-j-packaged-20261217`, created and approved a synthetic alarm through the packaged Action Desk. The canonical event became due; the packaged reminder scheduler claimed it, the native notification plugin call resolved, and the scheduler persisted `delivered_at`. Screenshot `packaged-reminder-toast.png` shows the actual packaged Chat with the due item. Frontend console/page errors: **0**.
