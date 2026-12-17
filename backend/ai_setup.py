@@ -45,6 +45,13 @@ def credential(p):
 def headers(p,key):
     return {'x-api-key':key,'anthropic-version':'2023-06-01'} if p=='anthropic' else {'Authorization':'Bearer '+key}
 
+def google_chat_model(name):
+    """Keep model discovery focused on ordinary text chat, not specialized media/tools."""
+    model=name.removeprefix('models/').casefold()
+    if not model.startswith(('gemini-','gemma-')): return False
+    specialized=('-image','-tts','-transcribe','-audio','-live','-robotics','computer-use','embedding','nano-banana')
+    return not any(kind in model for kind in specialized)
+
 def models(p,key):
     if p not in PROVIDERS: raise HTTPException(404,'Unknown provider.')
     try:
@@ -66,7 +73,7 @@ def models(p,key):
                     for item in rows:
                         if not isinstance(item,dict): continue
                         name=item.get('name'); methods=item.get('supportedGenerationMethods')
-                        if isinstance(name,str) and isinstance(methods,list) and 'generateContent' in methods:
+                        if isinstance(name,str) and google_chat_model(name) and isinstance(methods,list) and 'generateContent' in methods:
                             found.add(name.removeprefix('models/'))
                     next_token=payload.get('nextPageToken','') if isinstance(payload,dict) else ''
                     if not isinstance(next_token,str) or not next_token or next_token in seen_tokens:

@@ -25,6 +25,14 @@ def test_gemini_discovery_paginates_and_returns_only_chat_capable_ids(monkeypatc
     pages = [
         {'models': [
             {'name': 'models/gemini-flash', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-flash-latest', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-flash-image', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-flash-preview-tts', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-4-live', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-computer-use-preview', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-nano-banana-3', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/lyria-3.5', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemma-4-31b-it', 'supportedGenerationMethods': ['generateContent']},
             {'name': 'models/gemini-audio', 'supportedGenerationMethods': ['generateAudio']},
             {'name': 'models/gemini-embed', 'supportedGenerationMethods': ['embedContent']},
             {'name': 'models/gemini-no-methods'},
@@ -50,7 +58,7 @@ def test_gemini_discovery_paginates_and_returns_only_chat_capable_ids(monkeypatc
             return ModelListResponse(pages[len(calls) - 1])
 
     monkeypatch.setattr(ai_setup.httpx, 'Client', Client)
-    assert ai_setup.models('google', 'fixture-secret') == ['gemini-flash', 'gemini-pro']
+    assert ai_setup.models('google', 'fixture-secret') == ['gemini-flash', 'gemini-flash-latest', 'gemini-pro', 'gemma-4-31b-it']
     assert len(calls) == 2
     assert calls[0][0] == 'https://generativelanguage.googleapis.com/v1beta/models'
     assert calls[0][1] == {'x-goog-api-key': 'fixture-secret'}
