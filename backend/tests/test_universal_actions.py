@@ -154,6 +154,68 @@ def test_action_desk_list_rename_rejects_ambiguous_stale_and_changed_undo(monkey
     final=c.get('/api/setup/records',params={'module':'workspace','record_id':listing['id']}).json()['records'][0]
     assert final['title']=='Release Queue' and final['content']=='Later edit'
 
+def test_action_desk_appends_to_exact_note_idempotently_and_undo_restores_content(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    note=c.post('/api/setup/records',json={'module':'knowledge','kind':'note','title':'Release log','content':'Initial entry'}).json()
+    before=c.get('/api/setup/status').json()['counts']
+    preview=c.post('/api/actions/preview',json={'instruction':'Append to note: Release log with content: QA passed.'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json()
+    assert plan['action']=='note.append' and plan['target_id']==note['id'] and plan['target_title']=='Release log'
+    assert plan['title']=='Release log' and plan['content']=='QA passed.'
+    assert c.get('/api/setup/status').json()['counts']==before
+    request={**plan,'idempotency_key':str(uuid.uuid4()),'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True
+    result=c.post('/api/actions/execute',json=request)
+    assert result.status_code==201,result.text
+    updated=result.json()['record']
+    assert updated['id']==note['id'] and updated['content']=='Initial entry\nQA passed.'
+    replay=c.post('/api/actions/execute',json=request)
+    assert replay.status_code==201 and replay.json()['replayed'] is True
+    with sp.db() as db:
+        stored=db.execute('SELECT result_json FROM action_receipts WHERE id=?',(result.json()['receipt_id'],)).fetchone()[0]
+    assert 'Initial entry' not in stored and 'QA passed.' not in stored
+    undone=c.post('/api/actions/receipts/'+result.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undone.status_code==200
+    restored=c.get('/api/setup/records',params={'module':'knowledge','record_id':note['id']}).json()['records'][0]
+    assert restored['content']=='Initial entry'
+    assert c.post('/api/actions/execute',json=request).json()['status']=='undone'
+
+def test_action_desk_note_append_rejects_ambiguous_stale_and_changed_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    note=c.post('/api/setup/records',json={'module':'knowledge','kind':'note','title':'Release log','content':'Initial'}).json()
+    duplicate=c.post('/api/setup/records',json={'module':'knowledge','kind':'note','title':'Release log','content':'Other'}).json()
+    instruction='Append to note: Release log with content: Second entry'
+    assert c.post('/api/actions/preview',json={'instruction':instruction}).status_code==409
+    assert c.delete('/api/setup/records/'+duplicate['id']).status_code==200
+    plan=c.post('/api/actions/preview',json={'instruction':instruction}).json()
+    edited={key:value for key,value in note.items() if key in sp.Record.model_fields};edited['content']='Changed before approval'
+    assert c.put('/api/setup/records/'+note['id'],json=edited).status_code==200
+    stale=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert stale.status_code==409
+    fresh=c.post('/api/actions/preview',json={'instruction':instruction}).json()
+    applied=c.post('/api/actions/execute',json={**fresh,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert applied.status_code==201,applied.text
+    current=applied.json()['record'];later={key:value for key,value in current.items() if key in sp.Record.model_fields};later['content']=current['content']+'\nExternal edit'
+    assert c.put('/api/setup/records/'+note['id'],json=later).status_code==200
+    undo=c.post('/api/actions/receipts/'+applied.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undo.status_code==409
+    final=c.get('/api/setup/records',params={'module':'knowledge','record_id':note['id']}).json()['records'][0]
+    assert final['content']=='Changed before approval\nSecond entry\nExternal edit'
+
+def test_action_desk_note_append_enforces_canonical_content_limit(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    note=c.post('/api/setup/records',json={'module':'knowledge','kind':'note','title':'Full note','content':'x'*50000})
+    assert note.status_code==201,note.text
+    plan=c.post('/api/actions/preview',json={'instruction':'Append to note: Full note with content: y'})
+    assert plan.status_code==200,plan.text
+    result=c.post('/api/actions/execute',json={**plan.json(),'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert result.status_code==422
+    saved=c.get('/api/setup/records',params={'module':'knowledge','record_id':note.json()['id']}).json()['records'][0]
+    assert len(saved['content'])==50000 and saved['content']=='x'*50000
+    with sp.db() as db:assert db.execute("SELECT COUNT(*) FROM action_receipts WHERE action='note.append'").fetchone()[0]==0
+
 def test_action_desk_can_target_an_exact_list_or_top_level_task(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     listing=c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'Release list','content':'Synthetic parent list'}).json()
@@ -651,8 +713,14 @@ def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'list.rename','payload_hash':'e'*64,
         'result_json':json.dumps({'record_id':renamed_list_id,'previous_title':previous_list_title,'applied_title':renamed_list.title,'applied_hash':renamed_list_hash},separators=(',',':')),
         'status':'completed','created':now,'updated':now})
+    appended_note=sp.Record(module='knowledge',kind='note',title='Restored append note',content='Old entry\nNew entry');appended_hash=__import__('hashlib').sha256(appended_note.model_dump_json().encode()).hexdigest();appended_id=str(uuid.uuid4());record_map[appended_id]=appended_note
+    rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'note.append','payload_hash':'f'*64,
+        'result_json':json.dumps({'record_id':appended_id,'previous_length':len('Old entry'),'applied_hash':appended_hash},separators=(',',':')),
+        'status':'completed','created':now,'updated':now})
     restored=sp.validate_backup_action_receipts(rows,record_map)
-    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename','list.rename'])
+    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename','list.rename','note.append'])
+    bad_append=next(row.copy() for row in rows if row['action']=='note.append');bad_append['result_json']=json.dumps({'record_id':appended_id,'previous_length':len(appended_note.content),'applied_hash':appended_hash})
+    with __import__('pytest').raises(ValueError):sp.validate_backup_action_receipts([bad_append],record_map)
     app_receipt=next(row for row in restored if row['action']=='application.open')
     launch=json.loads(app_receipt['result_json'])['native_launch']
     assert launch['status']=='interrupted'
