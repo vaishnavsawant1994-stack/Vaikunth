@@ -1,3 +1,10 @@
+# 2026-12-18 CHAT-J protected attachment Setup Backup v3 browser round-trip
+
+- In the current-source web app's Settings > Setup Vaikunth > Backup & Recovery UI, exported an encrypted v3 backup containing one synthetic passphrase-protected Chat and private TXT attachment. The plaintext marker and private filename were absent from the envelope. Deleted the original Chat/folder, then selected the backup in the UI, previewed the merge, and explicitly confirmed restore.
+- Restore returned HTTP 200 with one private attachment restored and preserved the canonical Chat ID. After unlocking the restored folder using its original passphrase, the attachment was encrypted at rest, remained non-searchable, and decrypted byte-for-byte to the original synthetic content. Browser console/page errors: **0**.
+- Removed the restored synthetic Chat/folder/attachment. Isolated SQLite integrity: `ok`; FK violations: **0**; records/messages/folders/folder keys/private attachments/drafts/inference requests all **0**. Evidence (ignored): `.local/qa-chatj-backup-20261218/protected-backup-restore-result-mxs0pjro.json` and `protected-backup-restore-accepted.png`.
+- This accepts the protected attachment path for current-source web Setup Backup v3 export/preview/restore. Installed-package backup UI, upgrade/reinstall preservation, and other CHAT-J lifecycle gates remain open; CHAT-J remains **Partial** and CHAT-P/v0.8 remains unqualified.
+
 # 2026-12-18 CHAT-J protected attachment archive round-trip in browser QA
 
 - The actual current-source browser workflow created a passphrase-encrypted Chat archive from a synthetic protected folder, downloaded it, previewed it before import, and confirmed import with a separate destination-folder passphrase. Preview reported 1 Chat and 1 private attachment. Import returned HTTP 201 with 1 Chat, 1 protected folder, and 1 private attachment; source and destination folder IDs differed.
