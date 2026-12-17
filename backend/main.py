@@ -782,7 +782,12 @@ async def chat(request: ChatRequest, http_request: Request):
             raise HTTPException(409,'No installed local model is currently available for Auto. Choose an installed model or free system memory.')
         model=selection.model
         selected=ai_setup.Selection(provider='local',model=model)
-    elif request.local_model:
+    elif request.local_model and (
+        selected.provider == "local"
+        or request.local_only
+        or request.use_local_context
+        or request.provider_preference == "local"
+    ):
         if urlsplit(OLLAMA_URL).hostname not in ("localhost","127.0.0.1","::1"):raise HTTPException(403,"Model override requires loopback Ollama.")
         model=ai_setup.valid_model(request.local_model)
         try:

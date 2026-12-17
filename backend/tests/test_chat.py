@@ -67,6 +67,24 @@ def test_chat_routes_configured_gemini_when_explicit_consent_is_present(monkeypa
     assert response.json()['model']=='gemini-test'
     assert calls==[('google','gemini-test','Synthetic prompt.')]
 
+def test_stale_local_model_preference_does_not_override_configured_air_ai(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='google',model='gemini-test',cloud_allowed=True))
+    async def cloud(selection,messages,system):
+        calls.append((selection.provider,selection.model))
+        return 'Air AI response'
+    async def local(*args,**kwargs):
+        pytest.fail('A stale local model must not replace the configured Air AI source.')
+    monkeypatch.setattr(main.ai_setup,'cloud_chat',cloud)
+    monkeypatch.setattr(main,'ollama_request',local)
+
+    response=client.post('/api/chat',json={'provider_preference':'default','local_model':'qwen2.5:0.5b-instruct','messages':[{'role':'user','content':'Synthetic Air AI routing check.'}]})
+
+    assert response.status_code==200
+    assert response.json()['provider']=='google'
+    assert response.json()['model']=='gemini-test'
+    assert calls==[('google','gemini-test')]
+
 def test_chat_provider_preference_rejects_unknown_values():
     response=client.post('/api/chat',json={'provider_preference':'automatic-magic','messages':[{'role':'user','content':'hello'}]})
     assert response.status_code==422
