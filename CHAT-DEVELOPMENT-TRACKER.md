@@ -1,3 +1,9 @@
+# 2026-12-17 CHAT-J installed-package managed attachment acceptance
+
+- Exercised the installed unsigned Windows package from CI artifact/source commit `31071fcc77ef40415edbece6bc05a6694237371a` with a disposable profile and a synthetic TXT attachment. In the actual packaged WebView, upload succeeded, the UI showed its encrypted-at-rest status, preview rendered the synthetic marker, downloaded bytes exactly matched the uploaded file, and removal deleted it from the list.
+- Browser console/page errors: **0**. The isolated SQLite database reported `integrity_check=ok`, **0 foreign-key violations**, and **0 attachment rows** after removal. No owner files or conversations were used. Sanitized-runtime evidence is under ignored `.local/qa-chat-j-packaged-20261217/`; no screenshot or test data is committed.
+- This accepts only the installed-package ordinary TXT managed attachment lifecycle. CHAT-J remains **Partial**: protected/generated attachment lifecycle, installed-package media playback/OCR/transcription and broader recovery/archive acceptance remain open. CHAT-O installer upgrade/reinstall and device acceptance are also open. Exact-current-source CI `50073415469` for `a5a68bb171e54929f29758437877870ef4d195ad` was still in progress at the time of this entry; v0.8 remains unqualified.
+
 # 2026-12-17 CHAT-I Auto and custom local model acceptance; cloud override guard
 
 - Current-source browser acceptance used isolated dev profile `.local/qa-chat-i-model-picker` and the existing Chat model picker (Default, Auto, installed Ollama models). Verified `qwen2.5:0.5b-instruct` was offered, could be pinned, then Auto selected, and a synthetic prompt returned with `provider=local`, `model=qwen2.5:0.5b-instruct`, and `auto_selected=true`. No cloud request or chat context was sent; browser console errors: **0**. Screenshot: `.local/qa-chat-i-model-picker/auto-local-chat.png` (local QA artifact only).
