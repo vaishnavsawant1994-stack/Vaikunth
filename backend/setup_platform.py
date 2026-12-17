@@ -1192,13 +1192,13 @@ def _backup_datetime(value):
 
 def validate_backup_action_receipts(items,record_map=None):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
-    allowed={'task.create','task.complete','task.reschedule','task.rename','list.create','note.create','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
+    allowed={'task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
         ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))
         if ident in ids or key in keys or item['action'] not in allowed or item['status'] not in ('completed','undone'):raise ValueError()
         if not isinstance(item['payload_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',item['payload_hash']):raise ValueError()
-        if not isinstance(item['result_json'],str) or len(item['result_json'])>256:raise ValueError()
+        if not isinstance(item['result_json'],str) or len(item['result_json'])>512:raise ValueError()
         result_payload=json.loads(item['result_json'])
         if not isinstance(result_payload,dict):raise ValueError()
         if item['action']=='application.open':
@@ -1229,11 +1229,12 @@ def validate_backup_action_receipts(items,record_map=None):
                 task=(record_map or {}).get(record_id)
                 if not task or task.module!='workspace' or task.kind!='task' or task.due!=applied_due or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
             normalized_result={'record_id':record_id,'previous_due':result_payload['previous_due'],'applied_due':applied_due,'applied_hash':result_payload['applied_hash']}
-        elif item['action']=='task.rename':
+        elif item['action'] in ('task.rename','list.rename'):
             if set(result_payload)!={'record_id','previous_title','applied_title','applied_hash'} or not isinstance(result_payload['previous_title'],str) or not result_payload['previous_title'] or len(result_payload['previous_title'])>160 or not isinstance(result_payload['applied_title'],str) or not result_payload['applied_title'] or len(result_payload['applied_title'])>160 or result_payload['previous_title']==result_payload['applied_title'] or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
             if item['status']=='completed':
                 task=(record_map or {}).get(record_id)
-                if not task or task.module!='workspace' or task.kind!='task' or task.title!=result_payload['applied_title'] or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
+                expected_kind='list' if item['action']=='list.rename' else 'task'
+                if not task or task.module!='workspace' or task.kind!=expected_kind or task.title!=result_payload['applied_title'] or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
             normalized_result={'record_id':record_id,'previous_title':result_payload['previous_title'],'applied_title':result_payload['applied_title'],'applied_hash':result_payload['applied_hash']}
         elif item['action']!='application.open':
             if set(result_payload)!={'record_id'}:raise ValueError()

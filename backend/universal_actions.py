@@ -28,7 +28,7 @@ class ActionPreviewRequest(BaseModel):
         return value
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','task.complete','task.reschedule','task.rename','list.create','note.create','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
+    action:Literal['task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -73,6 +73,7 @@ REGISTRY={
     'task.reschedule':{'module':'workspace','kind':'task','due_required':True,'update':True},
     'task.rename':{'module':'workspace','kind':'task','due_required':False,'update':True},
     'list.create':{'module':'workspace','kind':'list','due_required':False},
+    'list.rename':{'module':'workspace','kind':'list','due_required':False,'update':True},
     'note.create':{'module':'knowledge','kind':'note','due_required':False},
     'document.create':{'module':'knowledge','kind':'document','due_required':False},
     'preference.remember':{'module':'memory','kind':'preference','due_required':False},
@@ -141,6 +142,11 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
         old_title=match.group(1).strip();new_title=match.group(2).strip()
         if not old_title or not new_title:raise HTTPException(422,'Provide both the exact current task title and the new title.')
         return ActionPreview(action='task.rename',title=old_title,content=new_title,target_title=old_title)
+    match=re.fullmatch(r'(?:rename|retitle|update\s+title\s+of)\s+(?:the\s+)?(?:to\-?do\s+)?list\s*[:\-]\s*(.{1,160}?)\s+(?:to|as)\s*[:\-]?\s*(.{3,160})',text,re.I)
+    if match:
+        old_title=match.group(1).strip();new_title=match.group(2).strip()
+        if not old_title or not new_title:raise HTTPException(422,'Provide both the exact current list title and the new title.')
+        return ActionPreview(action='list.rename',title=old_title,content=new_title,target_title=old_title)
     if re.fullmatch(r'(?:open|launch)\s+(?:the\s+)?notepad',text,re.I):
         return ActionPreview(action='application.open',title='Notepad',content=NOTEPAD_PREVIEW_CONTENT)
     match=re.fullmatch(r'(?:reschedule|move|postpone)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160}?)\s+(?:to|due\s+at)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
@@ -277,14 +283,17 @@ def split_compound_instruction(instruction:str)->list[str]:
 def preview(request:ActionPreviewRequest,http_request:Request):
     voice.guard(http_request)
     plan=interpret_instruction(request.instruction,request.timezone)
-    if plan.action in ('task.complete','task.reschedule','task.rename'):
+    if plan.action in ('task.complete','task.reschedule','task.rename','list.rename'):
         with sp.db() as c:
             candidates=[]
             for row in c.execute("SELECT id,payload,updated FROM records WHERE module='workspace'"):
                 record=sp.Record.model_validate_json(row['payload'])
-                if record.kind=='task' and record.status in ('active','review') and record.title.casefold()==plan.target_title.casefold():candidates.append((row['id'],record,row['updated']))
-            if not candidates:raise HTTPException(422,'No active task has that exact title. Review the Workspace title and try again.')
-            if len(candidates)>1:raise HTTPException(409,'More than one active task has that title. Rename one so the Action target is unambiguous.')
+                kind='list' if plan.action=='list.rename' else 'task'
+                statuses=('active',) if kind=='list' else ('active','review')
+                if record.kind==kind and record.status in statuses and record.title.casefold()==plan.target_title.casefold():candidates.append((row['id'],record,row['updated']))
+            noun='list' if plan.action=='list.rename' else 'task'
+            if not candidates:raise HTTPException(422,f'No active {noun} has that exact title. Review the Workspace title and try again.')
+            if len(candidates)>1:raise HTTPException(409,f'More than one active {noun} has that title. Rename one so the Action target is unambiguous.')
             ident,record,updated=candidates[0]
             plan.title=record.title;plan.target_id=ident;plan.target_title=record.title;plan.expected_updated=updated
     if plan.parent_title:
@@ -353,9 +362,10 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     if request.action not in ('task.create','milestone.create') and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks and milestones accept a project association.')
     if request.action=='milestone.create' and (not request.project_id or not request.project_title):raise HTTPException(422,'Preview and select an active project before creating a milestone.')
-    if request.action in ('task.complete','task.reschedule','task.rename'):
-        if not request.target_id or not request.target_title or not request.expected_updated:raise HTTPException(422,'Preview the exact task before approving completion.')
-        if request.title!=request.target_title or request.parent_id or request.project_id or request.project_title or (request.action in ('task.complete','task.rename') and request.due) or (request.action=='task.reschedule' and not request.due) or (request.action=='task.rename' and (request.repeat_days or not request.content.strip() or len(request.content.strip())>160 or request.content.strip()==request.target_title.strip())):raise HTTPException(422,'Task update accepts only the previewed task and its supported change.')
+    if request.action in ('task.complete','task.reschedule','task.rename','list.rename'):
+        noun='list' if request.action=='list.rename' else 'task'
+        if not request.target_id or not request.target_title or not request.expected_updated:raise HTTPException(422,f'Preview the exact {noun} before approving its update.')
+        if request.title!=request.target_title or request.parent_id or request.project_id or request.project_title or (request.action in ('task.complete','task.rename','list.rename') and request.due) or (request.action=='task.reschedule' and not request.due) or (request.action in ('task.rename','list.rename') and (request.repeat_days or not request.content.strip() or len(request.content.strip())>160 or request.content.strip()==request.target_title.strip())):raise HTTPException(422,f'{noun.title()} update accepts only the previewed record and its supported change.')
         record=None
     else:
         if request.target_id or request.target_title or request.expected_updated:raise HTTPException(422,'Only task completion accepts a task target.')
@@ -365,7 +375,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             record=None
         else:
             record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,repeat_days=request.repeat_days,parent_id=request.parent_id,project_id=request.project_id))
-    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action=='task.reschedule' else '', 'new_title':request.content if request.action=='task.rename' else ''},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action=='task.reschedule' else '', 'new_title':request.content if request.action in ('task.rename','list.rename') else ''},sort_keys=True,separators=(',',':')).encode()).hexdigest()
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
         prior=c.execute('SELECT id,action,payload_hash,result_json,status FROM action_receipts WHERE idempotency_key=?',(request.idempotency_key,)).fetchone()
@@ -385,10 +395,12 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
             if new_due.tzinfo is None or new_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
             if new_due.astimezone(timezone.utc)<=datetime.now(timezone.utc):raise HTTPException(422,'Task due time must be in the future.')
-        if request.action in ('task.complete','task.reschedule','task.rename'):
+        if request.action in ('task.complete','task.reschedule','task.rename','list.rename'):
             target=sp.get_record(c,request.target_id)
-            if target['module']!='workspace' or target['kind']!='task' or target['status'] not in ('active','review') or target['title']!=request.target_title or target['updated']!=request.expected_updated:
-                raise HTTPException(409,'The selected task changed after preview. Preview the task again.')
+            expected_kind='list' if request.action=='list.rename' else 'task'
+            valid_status=('active',) if expected_kind=='list' else ('active','review')
+            if target['module']!='workspace' or target['kind']!=expected_kind or target['status'] not in valid_status or target['title']!=request.target_title or target['updated']!=request.expected_updated:
+                raise HTTPException(409,f'The selected {expected_kind} changed after preview. Preview it again.')
         elif request.action=='application.open':
             record_id=''
             receipt_data={'record_id':'','native_launch':{'app_id':'notepad','status':'pending'}}
@@ -417,11 +429,12 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(updated.model_dump_json(),at,request.target_id))
             sp.audit(c,'action_rescheduled_task','workspace',request.target_id)
             record_id=request.target_id;receipt_data={'record_id':record_id,'previous_due':before.due,'applied_due':updated.due,'applied_hash':hashlib.sha256(updated.model_dump_json().encode()).hexdigest()}
-        elif request.action=='task.rename':
+        elif request.action in ('task.rename','list.rename'):
             before=sp.Record.model_validate_json(c.execute('SELECT payload FROM records WHERE id=?',(request.target_id,)).fetchone()['payload'])
             updated=sp.validate_record(before.model_copy(update={'title':request.content.strip()}))
             c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(updated.model_dump_json(),at,request.target_id))
-            sp.audit(c,'action_renamed_task','workspace',request.target_id)
+            noun='list' if request.action=='list.rename' else 'task'
+            sp.audit(c,f'action_renamed_{noun}','workspace',request.target_id)
             record_id=request.target_id;receipt_data={'record_id':record_id,'previous_title':before.title,'applied_title':updated.title,'applied_hash':hashlib.sha256(updated.model_dump_json().encode()).hexdigest()}
         elif request.action=='application.open':
             record_id=''
@@ -507,19 +520,21 @@ def undo(receipt_id:str,request:UndoActionRequest,http_request:Request):
         if row['status']=='undone':return {'receipt_id':receipt_id,'status':'undone','replayed':True}
         if row['action']=='application.open':raise HTTPException(409,'Opening an external application cannot be undone. Close Notepad directly.')
         result=json.loads(row['result_json']);record_id=result.get('record_id','')
-        if row['action'] in ('task.complete','task.reschedule','task.rename'):
+        if row['action'] in ('task.complete','task.reschedule','task.rename','list.rename'):
             task=c.execute('SELECT payload,updated FROM records WHERE id=?',(record_id,)).fetchone()
-            if not task:raise HTTPException(409,'The completed task was removed after this action.')
+            if not task:raise HTTPException(409,'The task or list was removed after this action.')
             current=sp.Record.model_validate_json(task['payload'])
             current_hash=hashlib.sha256(current.model_dump_json().encode()).hexdigest()
-            if current.kind!='task' or current_hash!=result.get('applied_hash') or (row['action']=='task.complete' and current.status!='done') or (row['action']=='task.reschedule' and current.due!=result.get('applied_due')) or (row['action']=='task.rename' and current.title!=result.get('applied_title')):
-                raise HTTPException(409,'The task changed after this action. Review it before undoing.')
+            expected_kind='list' if row['action']=='list.rename' else 'task'
+            if current.kind!=expected_kind or current_hash!=result.get('applied_hash') or (row['action']=='task.complete' and current.status!='done') or (row['action']=='task.reschedule' and current.due!=result.get('applied_due')) or (row['action'] in ('task.rename','list.rename') and current.title!=result.get('applied_title')):
+                raise HTTPException(409,f'The {expected_kind} changed after this action. Review it before undoing.')
             if row['action']=='task.complete':
                 restored=current.model_copy(update={'status':result.get('previous_status','active')});event='action_undo_task_completion'
             elif row['action']=='task.reschedule':
                 restored=current.model_copy(update={'due':result.get('previous_due','')});event='action_undo_task_reschedule'
-            else:
+            elif row['action'] in ('task.rename','list.rename'):
                 restored=current.model_copy(update={'title':result.get('previous_title','')});event='action_undo_task_rename'
+                if row['action']=='list.rename':event='action_undo_list_rename'
             at=sp.now();c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(restored.model_dump_json(),at,record_id));sp.audit(c,event,'workspace',record_id)
             c.execute('UPDATE action_receipts SET status=?,updated=? WHERE id=?',('undone',at,receipt_id))
             return {'receipt_id':receipt_id,'status':'undone','replayed':False}

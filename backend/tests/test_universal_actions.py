@@ -108,6 +108,52 @@ def test_action_desk_creates_canonical_list_with_approval_retry_and_undo(monkeyp
     assert undo.status_code==200
     assert c.get('/api/setup/records',params={'module':'workspace'}).json()['records']==[]
 
+def test_action_desk_renames_list_without_changing_linked_task_identity_and_supports_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    listing=c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'QA Queue','content':'Synthetic list'}).json()
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Run browser checks','content':'Synthetic child','parent_id':listing['id']}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':'rename to-do list: QA Queue to: Release QA Queue'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json()
+    assert plan['action']=='list.rename' and plan['target_id']==listing['id'] and plan['content']=='Release QA Queue'
+    request={**plan,'idempotency_key':str(uuid.uuid4()),'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True
+    result=c.post('/api/actions/execute',json=request)
+    assert result.status_code==201,result.text
+    updated=result.json()['record']
+    assert updated['id']==listing['id'] and updated['title']=='Release QA Queue'
+    child=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert child['parent_id']==listing['id']
+    replay=c.post('/api/actions/execute',json=request)
+    assert replay.status_code==201 and replay.json()['replayed'] is True
+    receipt=result.json()['receipt_id']
+    undone=c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True})
+    assert undone.status_code==200
+    restored=c.get('/api/setup/records',params={'module':'workspace','record_id':listing['id']}).json()['records'][0]
+    child=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert restored['title']=='QA Queue' and child['parent_id']==listing['id']
+
+def test_action_desk_list_rename_rejects_ambiguous_stale_and_changed_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    listing=c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'QA Queue','content':'Original'}).json()
+    duplicate=c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'QA Queue','content':'Duplicate'}).json()
+    assert c.post('/api/actions/preview',json={'instruction':'rename list: QA Queue to: Release Queue'}).status_code==409
+    assert c.delete('/api/setup/records/'+duplicate['id']).status_code==200
+    plan=c.post('/api/actions/preview',json={'instruction':'rename list: QA Queue to: Release Queue'}).json()
+    changed={key:value for key,value in listing.items() if key in sp.Record.model_fields};changed['content']='Changed after preview'
+    assert c.put('/api/setup/records/'+listing['id'],json=changed).status_code==200
+    stale=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert stale.status_code==409
+    refreshed=c.post('/api/actions/preview',json={'instruction':'rename list: QA Queue to: Release Queue'}).json()
+    applied=c.post('/api/actions/execute',json={**refreshed,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert applied.status_code==201,applied.text
+    record=applied.json()['record'];later={key:value for key,value in record.items() if key in sp.Record.model_fields};later['content']='Later edit'
+    assert c.put('/api/setup/records/'+listing['id'],json=later).status_code==200
+    assert c.post('/api/actions/receipts/'+applied.json()['receipt_id']+'/undo',json={'approved':True}).status_code==409
+    final=c.get('/api/setup/records',params={'module':'workspace','record_id':listing['id']}).json()['records'][0]
+    assert final['title']=='Release Queue' and final['content']=='Later edit'
+
 def test_action_desk_can_target_an_exact_list_or_top_level_task(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     listing=c.post('/api/setup/records',json={'module':'workspace','kind':'list','title':'Release list','content':'Synthetic parent list'}).json()
@@ -600,8 +646,13 @@ def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'task.rename','payload_hash':'d'*64,
         'result_json':json.dumps({'record_id':renamed_id,'previous_title':'Restored done task','applied_title':renamed.title,'applied_hash':renamed_hash},separators=(',',':')),
         'status':'completed','created':now,'updated':now})
+    previous_list_title='Old '+'l'*156;applied_list_title='New '+'n'*156
+    renamed_list=sp.Record(module='workspace',kind='list',title=applied_list_title,content='Synthetic');renamed_list_hash=__import__('hashlib').sha256(renamed_list.model_dump_json().encode()).hexdigest();renamed_list_id=str(uuid.uuid4());record_map[renamed_list_id]=renamed_list
+    rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'list.rename','payload_hash':'e'*64,
+        'result_json':json.dumps({'record_id':renamed_list_id,'previous_title':previous_list_title,'applied_title':renamed_list.title,'applied_hash':renamed_list_hash},separators=(',',':')),
+        'status':'completed','created':now,'updated':now})
     restored=sp.validate_backup_action_receipts(rows,record_map)
-    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename'])
+    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename','list.rename'])
     app_receipt=next(row for row in restored if row['action']=='application.open')
     launch=json.loads(app_receipt['result_json'])['native_launch']
     assert launch['status']=='interrupted'
