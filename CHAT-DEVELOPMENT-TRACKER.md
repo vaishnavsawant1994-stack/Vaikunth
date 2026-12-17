@@ -1,3 +1,9 @@
+# 2026-12-17 CHAT-I Gemini native API route correction
+
+- Replaced Google's OpenAI-compatible generation endpoint with the native stateless Gemini `generateContent` request, retaining explicit cloud consent, the configured model, request timeout, sanitized errors and no-fallback behavior. The request maps assistant turns to Gemini `model` turns, keeps user turns separate, places system instructions in `systemInstruction`, and extracts only returned text parts. Gemini API key is sent in the `x-goog-api-key` header and is not logged or placed in the URL.
+- Added deterministic tests for the native request shape, turn mapping, model URL, key header, response parsing, and unavailable-model errors without fallback or provider-body leakage. Focused CHAT tests passed **63/63**. Full `scripts/test-all.ps1` passed **486 backend / 242 frontend tests**, TypeScript and Vite (**649.79 KB JS / 189.32 KB gzip**, existing chunk-size warning). `scripts/test-desktop.ps1` passed **24 Rust tests**, Cargo check and **3 runtime/security tests**. `git diff --check` passed.
+- Three previously authorized synthetic calls against the old OpenAI-compatible route returned two model-unavailable errors and one timeout; no owner chat context was sent. Those failures motivated this route correction. No live request has yet verified the new route. Exact-source Windows CI is pending this source commit. CHAT-I remains **Partial**; CHAT-P/v0.8 remains unqualified.
+
 # 2026-12-17 CHAT-J current-source installed Windows acceptance
 
 - Downloaded the unsigned installer artifact from successful Windows CI run `50076619476` (application source commit `d9ddb87c9d97abbad7021d5b9ab5f9df8accc5d6`; current `main` application files are unchanged since that source commit). Verified the artifact SHA-256 against GitHub's artifact digest, then installed per-user into disposable `.local/qa-chat-j-current-20261217/installed-app`.

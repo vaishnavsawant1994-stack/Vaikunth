@@ -377,6 +377,54 @@ def test_cloud_chat_classifies_provider_status_without_leaking_response_body(mon
     assert error.value.status_code==(429 if status==429 else 502)
     assert error.value.detail==expected and 'synthetic-secret-provider-body' not in error.value.detail
 
+def test_gemini_uses_native_stateless_generate_content(monkeypatch):
+    from backend import ai_setup
+    calls=[]
+    class Client:
+        def __init__(self,**kwargs):
+            assert kwargs=={'timeout':120,'trust_env':False}
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):return None
+        async def post(self,url,*,headers,json):
+            calls.append((url,headers,json))
+            request=httpx.Request('POST',url)
+            return httpx.Response(200,request=request,json={'candidates':[{'content':{'parts':[{'text':'Synthetic Gemini reply.'}]}}]})
+    monkeypatch.setattr(ai_setup,'credential',lambda provider:'fixture-secret')
+    monkeypatch.setattr(ai_setup.httpx,'AsyncClient',Client)
+    reply=asyncio.run(ai_setup.cloud_chat(ai_setup.Selection(provider='google',model='gemini-4-hydrogen',cloud_allowed=True),[
+        {'role':'user','content':'Synthetic first turn.'},
+        {'role':'assistant','content':'Synthetic answer.'},
+        {'role':'assistant','content':'Synthetic continuation.'},
+        {'role':'user','content':'Synthetic current turn.'},
+    ],'Synthetic system instruction.'))
+    assert reply=='Synthetic Gemini reply.'
+    assert calls==[('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent',
+        {'x-goog-api-key':'fixture-secret'},
+        {'contents':[{'role':'user','parts':[{'text':'Synthetic first turn.'}]},
+            {'role':'model','parts':[{'text':'Synthetic answer.\nSynthetic continuation.'}]},
+            {'role':'user','parts':[{'text':'Synthetic current turn.'}]}],
+         'systemInstruction':{'parts':[{'text':'Synthetic system instruction.'}]},
+         'generationConfig':{'maxOutputTokens':2048}})]
+
+def test_gemini_unavailable_model_error_is_sanitized_without_fallback(monkeypatch):
+    from backend import ai_setup
+    calls=[]
+    class Client:
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):return None
+        async def post(self,url,**kwargs):
+            calls.append(url)
+            request=httpx.Request('POST',url)
+            return httpx.Response(404,request=request,json={'error':'synthetic provider detail and private marker'})
+    monkeypatch.setattr(ai_setup,'credential',lambda provider:'fixture-secret')
+    monkeypatch.setattr(ai_setup.httpx,'AsyncClient',lambda **kwargs:Client())
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(ai_setup.cloud_chat(ai_setup.Selection(provider='google',model='unavailable-model',cloud_allowed=True),[{'role':'user','content':'synthetic'}],'system'))
+    assert error.value.status_code==502
+    assert error.value.detail=='The selected cloud model is unavailable to this provider account. No fallback was used.'
+    assert calls==['https://generativelanguage.googleapis.com/v1beta/models/unavailable-model:generateContent']
+    assert 'private marker' not in error.value.detail
+
 def test_cloud_chat_classifies_timeout_without_fallback(monkeypatch):
     from backend import ai_setup
     class Client:

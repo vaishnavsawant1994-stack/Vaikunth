@@ -1,6 +1,7 @@
 """Local-only model administration and explicit cloud routing. No automatic fallback."""
 import json, os, platform, re, shutil, threading
 from pathlib import Path
+from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
@@ -216,6 +217,43 @@ async def cloud_chat(s,messages,system):
     if not s.cloud_allowed or s.provider not in PROVIDERS: raise HTTPException(403,'Cloud chat is not permitted.')
     key=credential(s.provider)
     if not key: raise HTTPException(503,'Cloud credential unavailable.')
+    if s.provider=='google':
+        contents=[]
+        for message in messages:
+            role=message.get('role')
+            content=message.get('content')
+            if role not in ('user','assistant') or not isinstance(content,str) or not content.strip():
+                raise HTTPException(422,'The Gemini request contains an unsupported message.')
+            google_role='model' if role=='assistant' else 'user'
+            if contents and contents[-1]['role']==google_role:
+                contents[-1]['parts'][0]['text']+='\n'+content
+            else:
+                contents.append({'role':google_role,'parts':[{'text':content}]})
+        if not contents or contents[-1]['role']!='user':
+            raise HTTPException(422,'The Gemini request must end with a user message.')
+        url=f"https://generativelanguage.googleapis.com/v1beta/models/{quote(s.model,safe='-._')}:generateContent"
+        body={'contents':contents,'systemInstruction':{'parts':[{'text':system}]},'generationConfig':{'maxOutputTokens':2048}}
+        try:
+            async with httpx.AsyncClient(timeout=120,trust_env=False) as c:
+                r=await c.post(url,headers={'x-goog-api-key':key},json=body);r.raise_for_status();data=r.json()
+            parts=data['candidates'][0]['content']['parts']
+            reply=''.join(part.get('text','') for part in parts if isinstance(part,dict) and isinstance(part.get('text'),str))
+            if not reply.strip(): raise ValueError()
+            return reply
+        except httpx.TimeoutException as exc:
+            raise HTTPException(504,'Cloud provider timed out. No fallback was used.') from exc
+        except httpx.HTTPStatusError as exc:
+            status=exc.response.status_code
+            if status in (401,403): detail='Cloud provider rejected its credential or access. No fallback was used.'
+            elif status==404: detail='The selected cloud model is unavailable to this provider account. No fallback was used.'
+            elif status==429: detail='Cloud provider request limit was reached. No fallback was used.'
+            elif status>=500: detail='Cloud provider is temporarily unavailable. No fallback was used.'
+            else: detail='Cloud provider rejected the request. Check the selected model and request settings. No fallback was used.'
+            raise HTTPException(429 if status==429 else 502,detail) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(502,'Cloud chat failed. No fallback was used.') from exc
+        except (ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
+            raise HTTPException(502,'Cloud provider returned an invalid response. No fallback was used.') from exc
     anthropic=s.provider=='anthropic'
     body={'model':s.model,'messages':messages,'system':system,'max_tokens':2048} if anthropic else {'model':s.model,'messages':[{'role':'system','content':system}]+messages}
     try:
