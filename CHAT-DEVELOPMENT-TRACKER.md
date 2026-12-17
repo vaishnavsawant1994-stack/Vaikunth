@@ -1,3 +1,9 @@
+# 2026-12-18 CHAT-J protected audio/PDF OCR in native Tauri development window
+
+- Reused the isolated protected WAV and PDF fixtures in the actual Tauri development window with a separate app-data and WebView profile. Local Whisper Tiny returned `This is a test of local transmission.` (the synthetic phrase was “local transcription”; the `test` marker was recognized, so this is a routing/workflow check, not an accuracy qualification). Local Tesseract returned `VAIKUNTH SYNTHETIC OCR 7421` for PDF page 1. Both paths stayed local; browser-console errors: **0**. The acceptance script removed its synthetic Chat, protected folder and attachments. Disposable SQLite integrity: `ok`; FK violations: **0**; Chat records/messages/folders/keys/private attachments/drafts/inference requests: **0**.
+- Evidence is under ignored `.local/qa-native-chatj-20261218/`, including `native-protected-audio-pdf-accepted.png` and `native-protected-media-result.json`. This was the Tauri **development** window, not the installed package; it does not close the packaged Windows CHAT-J gate.
+- Source commit `984a7ee` Windows CI run `50137450319` was still in progress when this entry was written. The preceding `912b638` run `50134750531` completed successfully.
+
 # 2026-12-18 CHAT-J protected image/PDF OCR closeout in Web
 
 - Added a local OCR action for protected PNG/JPEG/WebP/GIF and PDF attachments. Image extraction uses the existing local Vision OCR route; PDFs explicitly extract **page 1 only** and identify that scope. Both paths decrypt through the authenticated protected-file endpoint, require the folder to be unlocked before and after processing, use local Tesseract, abort and clear results on Chat change/lock/unmount, and retain extracted text only in the current Files view. No Knowledge or Chat write is made.
