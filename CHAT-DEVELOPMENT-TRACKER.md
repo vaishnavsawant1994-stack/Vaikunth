@@ -1,5 +1,12 @@
 # 2026-12-18 CHAT-J protected audio/PDF OCR in native Tauri development window
 
+# 2026-12-18 CHAT-J protected video preview in native Tauri development window
+
+- In the isolated native Tauri development window, uploaded a synthetic MP4 to a passphrase-protected Chat. The attachment was stored as encrypted and non-searchable; its native WebView video element reached `readyState=4`, decoded duration `4.519592s`, and advanced to `0.371541s` during muted playback. Console/page errors: **0**. Removed the synthetic Chat, attachment, and folder. SQLite integrity: `ok`; FK violations: **0**; Chat records/messages/folders/keys/private attachments/drafts/inference requests: **0**.
+- Evidence: ignored `.local/qa-native-chatj-20261218/native-protected-video-result.json` and `native-protected-video-accepted.png`. This is a Tauri development-window acceptance, not installed-package playback. CHAT-J stays **Partial** for installed-package protected media, archive/backup restoration and broader supported formats; CHAT-P remains unqualified.
+
+# 2026-12-18 CHAT-J protected audio/PDF OCR in native Tauri development window
+
 - Reused the isolated protected WAV and PDF fixtures in the actual Tauri development window with a separate app-data and WebView profile. Local Whisper Tiny returned `This is a test of local transmission.` (the synthetic phrase was “local transcription”; the `test` marker was recognized, so this is a routing/workflow check, not an accuracy qualification). Local Tesseract returned `VAIKUNTH SYNTHETIC OCR 7421` for PDF page 1. Both paths stayed local; browser-console errors: **0**. The acceptance script removed its synthetic Chat, protected folder and attachments. Disposable SQLite integrity: `ok`; FK violations: **0**; Chat records/messages/folders/keys/private attachments/drafts/inference requests: **0**.
 - Evidence is under ignored `.local/qa-native-chatj-20261218/`, including `native-protected-audio-pdf-accepted.png` and `native-protected-media-result.json`. This was the Tauri **development** window, not the installed package; it does not close the packaged Windows CHAT-J gate.
 - Source commit `984a7ee` Windows CI run `50137450319` was still in progress when this entry was written. The preceding `912b638` run `50134750531` completed successfully.
