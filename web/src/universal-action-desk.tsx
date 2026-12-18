@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {canResumeNativeApplicationFromHistory,canRetryNativeApplicationClaim,isNativeApplicationReceipt,nativeApplicationStatusLabel} from './action-native-launch';
+import {normalizeActionDictation} from './action-desk-state';
 
 type Plan={action:'task.create'|'task.complete'|'task.reschedule'|'task.rename'|'list.create'|'list.rename'|'note.create'|'note.append'|'document.create'|'preference.remember'|'reminder.create'|'reminder.cancel'|'reminder.reschedule'|'alarm.create'|'project.create'|'milestone.create'|'timer.create'|'calendar_event.create'|'application.open';title:string;content:string;due:string;repeat_days:number;parent_id:string;parent_title:string;project_id:string;project_title:string;target_id:string;target_title:string;expected_updated:string;confirmation_required:true};
 type Receipt={receipt_id:string;action:string;status:string;record:{id:string;title:string;module:string;kind:string;due?:string};native_launch?:{app_id:string;status:'pending'|'launching'|'launched'|'failed'|'interrupted';process_id?:number};replayed?:boolean};
@@ -53,7 +54,7 @@ export function UniversalActionDesk({open,onClose,onDictate,voiceRecording=false
   }catch(e){setError(e instanceof Error?e.message:'Action status is unknown. Retry safely using this same approval.');}finally{setBusy(false);}
  }
  async function undo(receipt:Receipt){setBusy(true);setError('');try{await api(`/receipts/${receipt.receipt_id}/undo`,{method:'POST',body:JSON.stringify({approved:true})});setReceipts(current=>current.map(item=>item.receipt_id===receipt.receipt_id?{...item,status:'undone'}:item));window.dispatchEvent(new Event('vaikunth:records-changed'));await refresh();}catch(e){setError(e instanceof Error?e.message:'Could not undo the action.');}finally{setBusy(false);}}
- function applyDictation(text:string){setInstruction(text.slice(0,1000));setPlans([]);setKey('');setReceipts([]);setError('');}
+ function applyDictation(text:string){const normalized=normalizeActionDictation(text);if(!normalized){setError('No speech recognized. Your existing instruction was kept; try dictating again or enter it manually.');return;}setInstruction(normalized);setPlans([]);setKey('');setReceipts([]);setError('');}
  if(!open)return null;
  return <div className="workspace-source-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!busy&&!voiceRecording)onClose();}}>
   <section className="workspace-source-dialog universal-action-desk" role="dialog" aria-modal="true" aria-labelledby="universal-action-title">
