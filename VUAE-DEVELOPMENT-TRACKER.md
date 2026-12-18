@@ -490,3 +490,7 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 - Added frontend routing regressions for rename, retitle, project-title update, note append and reminder cancellation compound steps. Focused frontend Action Desk state tests: **6 passed**. `npm run build` passed TypeScript and Vite (**667.66 KB JS / 194.36 KB gzip**, existing chunk-size advisory). The backend Action Engine regression from the preceding commit remains **49 passed**.
 - Current integrated local verification on source `8a34b36b3d2e68c38f277a6e00f296fd9fac39dd`: `scripts/test-all.ps1` passed **526 backend tests**, **266 frontend tests**, TypeScript and Vite production build (**667.66 KB JS / 194.36 KB gzip**, existing chunk advisory); `scripts/test-desktop.ps1` passed **24 Rust tests**, Cargo check and **3 runtime/security tests**. Exact-source Windows CI run `50362984038` was still running its backend step when recorded. VUAE-01 and VUAE overall remain partial; v0.8 is unqualified.
 
+
+## 2026-12-19 - floating Chat Action Desk Web acceptance
+
+- Opened the Action Desk from floating synthetic Chat A while the Today module remained active. The UI previewed a synthetic note, required explicit approval, returned a canonical record ID and execution receipt, and Undo changed the receipt status to `undone`. The Action Desk stated that Chat history was not included. This accepts only the floating Chat to Action Desk Web scenario; VUAE-12-03 remains partial. No code changed in this acceptance slice.
