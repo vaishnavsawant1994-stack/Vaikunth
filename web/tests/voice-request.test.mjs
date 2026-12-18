@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applyIfCurrentVoiceRequest,canStartVoiceCapture,discardFailedVoiceRecording,isCurrentVoiceRequest} from '../src/voice-request.ts';
+import {applyIfCurrentVoiceRequest,canStartVoiceCapture,discardFailedVoiceRecording,discardVoiceRecording,isCurrentVoiceRequest} from '../src/voice-request.ts';
 
 test('local-only dictation is blocked before microphone capture unless its local model is ready',()=>{
  assert.equal(canStartVoiceCapture('transcribe',true,false),false);
@@ -30,4 +30,14 @@ test('a failed microphone recorder discards trailing stop/data events and releas
  assert.equal(recorder.onstop,null);
  assert.equal(recorder.ondataavailable,null);
  assert.equal(stops,2);
+});
+
+test('cancelling after recorder stop still discards the queued stop event and releases tracks',()=>{
+ let stopCalls=0,trackStops=0;
+ const recorder={state:'inactive',onstop:()=>{},ondataavailable:()=>{},stop(){stopCalls++;}};
+ discardVoiceRecording(recorder,{getTracks:()=>[{stop:()=>trackStops++}]});
+ assert.equal(recorder.onstop,null);
+ assert.equal(recorder.ondataavailable,null);
+ assert.equal(stopCalls,0);
+ assert.equal(trackStops,1);
 });

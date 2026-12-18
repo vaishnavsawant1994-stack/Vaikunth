@@ -27,3 +27,14 @@ export function discardFailedVoiceRecording(
   recorder.ondataavailable=null;
   stream?.getTracks().forEach(track=>track.stop());
 }
+
+/** Clear recorder callbacks even when stop() has made it inactive but onstop is queued. */
+export function discardVoiceRecording(
+ recorder:Pick<MediaRecorder,'state'|'stop'|'onstop'|'ondataavailable'>,
+ stream:Pick<MediaStream,'getTracks'>|null,
+):void{
+ recorder.onstop=null;
+ recorder.ondataavailable=null;
+ if(recorder.state!=='inactive')recorder.stop();
+ stream?.getTracks().forEach(track=>track.stop());
+}
