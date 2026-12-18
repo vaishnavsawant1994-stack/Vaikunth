@@ -15,6 +15,9 @@ test('speech playback does not lock chat navigation while saving and capture sti
 test('workspace tab controls remain navigable during cancellable speech playback',()=>{
   const main=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
   assert.match(main,/draggable=\{!savingChat&&!voice\.recording&&!voice\.busy\}/);
-  assert.match(main,/disabled=\{savingChat\|\|voice\.recording\|\|voice\.busy\} title=\{title\}/);
+  assert.match(main,/disabled=\{savingChat\|\|voice\.recording\|\|voice\.busy\} title=\{tabAccessibleName\}/);
+  assert.match(main,/workspace-tab-state-draft/);
+  assert.match(main,/workspace-tab-state-running/);
+  assert.match(main,/workspace-tab-state-unread/);
   assert.match(main,/aria-label=\{'Close '\+title\} disabled=\{savingChat\|\|voice\.recording\|\|voice\.busy\}/);
 });
