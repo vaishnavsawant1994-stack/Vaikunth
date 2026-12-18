@@ -520,3 +520,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 - On current application source `d04b849`, an isolated Web profile opened nine separate synthetic canonical conversations and rendered them together in a 3×3 grid at 1920×1300. Each pane displayed its own title, unique synthetic message, loaded/saved count, and composer. No model request was sent.
 - At 640×900, the app fell back to the active single conversation, with its composer and controls usable; all nine conversations remained in the workspace. Returning to 1920×1300 restored the same 3×3 arrangement and conversation IDs. Screenshots: `output/playwright/vuwe-nine-pane-web-2026-12-18.png` and `output/playwright/vuwe-nine-pane-mobile-2026-12-18.png`.
 - Updated `VUWE-R014` to **Partial** for the Web scenarios. Native Windows nine-pane, narrow fallback, and restoration evidence is still required before acceptance. WM-03 and VUWE remain partial; v0.8 remains unqualified. This was acceptance-only work; no application source changed.
+
+# 2026-12-18 WM-03 five-to-eight-pane Web acceptance
+
+- On current application source `d04b849`, an isolated Web session opened eight separate synthetic saved conversations through the Chat search UI. The actual 5-, 6-, 7-, and 8-pane presets were exercised in sequence at 1920×1300. Each preset showed the requested number of unique conversation identities; unshown conversations remained open in tabs and became visible again as pane count increased. No inference requests were sent.
+- Screenshot of the eight-pane state: `output/playwright/vuwe-five-to-eight-pane-web-2026-12-18.png`.
+- Updated `VUWE-R013` to **Partial** for the Web scenarios. Native Windows evidence is still required. WM-03 and VUWE remain partial; v0.8 remains unqualified.
