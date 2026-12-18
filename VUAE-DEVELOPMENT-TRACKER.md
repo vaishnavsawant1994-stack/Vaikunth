@@ -1,3 +1,9 @@
+## 2026-12-18 installed-package due-alarm notification dispatch
+
+- Used the isolated unsigned installed package from exact CI source `a64e20bedaf0a1f90e4124ca06ed91a02a8e238d` (Windows CI run `50184346254`); no Tauri notification source changes exist between that artifact and current `HEAD`.
+- The native Settings test button returned `Windows notification sent.` A separately previewed and explicitly approved synthetic alarm became due in the packaged app. The scheduler claimed its event and SQLite recorded `delivered_at`; the local database passed `integrity_check` and `foreign_key_check` was empty. The synthetic alarm and its delivery claim were removed after the run.
+- This verifies that the installed runtime reaches the Windows notification plugin and completes its delivery-ack path. It does **not** prove that Windows rendered the due-alarm toast: notification-center UI was clipped in this session, and a plugin/ack success is not visual evidence. Keep VUAE-03-05 Partial pending readable OS-level toast confirmation and installed tray/restart coverage. Exact-source CI run `50228415472` for `3f24e0bcce5900310cfaa2a833890c857e8a8972` was still in progress at recording time.
+
 ## 2026-12-18 Action Desk empty-dictation safety
 
 - A real Action Desk dictation attempt returned no recognized speech. Inspection found that the empty transcript callback replaced any text already entered in the instruction box.
