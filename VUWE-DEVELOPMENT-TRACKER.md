@@ -1,6 +1,6 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **9 Accepted, 3 Partial, and 81 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R016, R026, and R056. Partial rows: R010, R017, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **9 Accepted, 5 Partial, and 79 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R016, R026, and R056. Partial rows: R010, R017-R019, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
@@ -572,3 +572,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 - In the current-source Tauri development window and isolated native profile, saved a three-pane primary-stack snapshot with a 70% divider, changed the live workspace to two panes with rows, and restored the snapshot.
 - Measured the primary and two split pane bounding rectangles before and after. Coordinates and dimensions matched exactly; the three-pane count and the same synthetic conversation identities returned, and the divider returned to 70%. The test snapshot was deleted afterward.
 - Screenshot: `output/playwright/vuwe-native-snapshot-restore-2026-12-18.png`. VUWE-R017 is now Partial: native dev-window restoration is accepted; Web snapshot restoration, default reset, and installed-package acceptance remain open.
+
+# 2026-12-18 WM-04 native Focus Mode acceptance
+
+- In the current-source Tauri development window, entered Focus pane with distinct synthetic drafts in two split Chats. The primary pane and nonfocused split were hidden; both draft values remained intact. Exiting focus restored both drafts. Screenshot: `output/playwright/vuwe-native-focus-mode-2026-12-18.png`.
+- Set the live Chat layout to a three-pane primary-stack and measured each Chat rectangle. Ctrl+Alt+Shift+F hid the primary and nonfocused split; pressing it again restored the same pane rectangles and identities exactly. The visible Focus pane / Show primary controls were also used.
+- VUWE-R018 and R019 are Partial for native development-window evidence. There was no pending inference request; Web, installed-package and request-completion acceptance remain open. WM-04 is not qualified as a package.
