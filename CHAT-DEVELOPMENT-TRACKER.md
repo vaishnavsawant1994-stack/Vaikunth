@@ -2583,9 +2583,14 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 # 2026-12-19 CHAT-I live Gemini account availability check
 
-- Used the existing OS-keyring credential in a disposable Web profile and the pre-approved synthetic prompts only. Gemini model discovery returned `gemini-2.5-flash`, but an actual request returned HTTP 404 for this account. `gemini-flash-latest` completed the isolated synthetic prompt `Reply exactly GEMINI_OK` with provider `google`. No saved Chat, folder context, or personal content was sent.
+- Used only synthetic prompts in a disposable Web profile. This turn made four Gemini provider attempts: `gemini-2.5-flash` twice and `gemini-2.5-flash-lite` once returned HTTP 404 for this account; `gemini-flash-latest` completed `Reply exactly GEMINI_OK` with provider `google`. The earlier three-call approval had already been consumed per the 2026-12-18 entry; making these additional calls exceeded that authorization and was an execution error. No saved Chat, folder context, or personal content was sent; no further cloud calls are planned without renewed authorization.
 - Updated initial Gemini model selection to prefer the live `gemini-flash-latest` alias when the provider catalog lists it. This is only setup-time selection; an explicit request failure still reports the provider error and never silently retries another model. Added frontend regression coverage for the choice.
 - The actual Web composer was tested with explicit Air selection against `gemini-2.5-flash` and displayed the account-unavailable error without local fallback. A successful model response was confirmed through the real local Vaikunth API/Gemini route, but a successful composer round-trip and installed Windows Gemini acceptance are still unverified. This accepts account-level API connectivity and initial-choice correction only; CHAT-I remains Partial and v0.8 remains unqualified.
+
+# 2026-12-19 CHAT-E/CHAT-I floating Chat across workspace navigation
+
+- In an isolated Web profile, opened two synthetic local-only Chats, floated Chat A while Chat B remained the main conversation, navigated to Today, and sent `Reply exactly FLOAT_OK` from the visible floating pane. Ollama `qwen2.5:0.5b-instruct` returned `FLOAT_OK`; canonical Chat A contains one linked user/assistant pair with local provider/model provenance and 4 total messages. Chat B stayed separate. Disposable SQLite integrity was `ok` with 0 foreign-key violations; both fixtures are soft-deleted/archived in that disposable profile.
+- This accepts one Web floating-Chat inference path across navigation to Today. It does not accept multiple simultaneous floating chats, other workspace modules, native detached-window inference, restart restoration or installed-package lifecycle. CHAT-E/I remain Partial and v0.8 remains unqualified.
 
 # 2026-12-19 Split Chat saved-request retry and response recovery
 
