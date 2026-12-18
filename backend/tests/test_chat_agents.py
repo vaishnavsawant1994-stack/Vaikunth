@@ -89,6 +89,32 @@ def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkey
     assert second.json()['completed_steps'] == 2
 
 
+def test_agent_planner_sends_the_strict_plan_schema_to_ollama(api, monkeypatch):
+    captured=[]
+
+    async def ollama(method,path,**kwargs):
+        if path=='/api/tags':
+            return {'models':[{'name':'synthetic-local:latest'}]}
+        captured.append(kwargs['json'])
+        return {'message':{'content':json.dumps({
+            'summary':'Review the synthetic plan schema.',
+            'tasks':[{'title':'Review schema acceptance','description':'Record the local schema validation result.'}],
+        })}}
+
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    monkeypatch.setattr(main,'ollama_request',ollama)
+    chat=saved(api)
+    response=plan(api,chat)
+    assert response.status_code==200,response.text
+    schema=captured[0]['format']
+    assert schema['type']=='object'
+    assert set(schema['required'])=={'summary','tasks'}
+    assert schema['additionalProperties'] is False
+    task_schema=schema['$defs']['ProposedTask']
+    assert set(task_schema['required'])=={'title','description'}
+    assert task_schema['additionalProperties'] is False
+
+
 def test_agent_planning_decrypts_protected_chat_messages_before_local_inference(api, monkeypatch):
     folder = api.post(P + '/folders', json={'name': 'Synthetic protected agent scope'}).json()
     phrase = 'synthetic protected agent folder passphrase'

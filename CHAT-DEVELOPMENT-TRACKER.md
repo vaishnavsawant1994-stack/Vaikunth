@@ -1,3 +1,8 @@
+# 2026-12-18 CHAT-N schema-constrained local plan generation
+
+- The Agent planner now sends `AgentPlan.model_json_schema()` to Ollama's `format` parameter rather than generic JSON mode. Server-side Pydantic validation, prohibited-action checks, local-only routing, protected-content handling and per-task explicit approval remain unchanged. Added a focused regression that inspects the exact strict schema passed to the model.
+- Actual isolated FastAPI acceptance used the installed local `qwen2.5:0.5b-instruct` model and one synthetic Agent conversation. It produced a valid two-step plan; both steps remained `awaiting_approval`, and the isolated database contained zero Workspace tasks, integrity `ok`, and no foreign-key violations. The API response and schema path passed; this did not exercise the browser or packaged native Agent UI.
+- `backend/tests/test_chat_agents.py`: **23 passed**. `scripts/test-all.ps1`: **503 backend / 262 frontend tests passed**, TypeScript and Vite passed (**663.97 KB JS / 193.25 KB gzip**, existing >500 KB advisory). `scripts/test-desktop.ps1`: **24 Rust tests**, Cargo check, and **3 runtime/security tests** passed. CHAT-N remains Partial; broader action workflow and native/installed acceptance remain open.
 # 2026-12-18 CHAT-J protected attachment Setup Backup v3 browser round-trip
 
 - In the current-source web app's Settings > Setup Vaikunth > Backup & Recovery UI, exported an encrypted v3 backup containing one synthetic passphrase-protected Chat and private TXT attachment. The plaintext marker and private filename were absent from the envelope. Deleted the original Chat/folder, then selected the backup in the UI, previewed the merge, and explicitly confirmed restore.
