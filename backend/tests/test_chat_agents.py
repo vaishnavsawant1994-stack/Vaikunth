@@ -66,9 +66,9 @@ def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkey
     assert all(step['tool'] == 'create_workspace_task' and step['status'] == 'awaiting_approval' for step in run['steps'])
     assert api.get(P + '/agents/tools').json()['tools'] == [{
         'name': 'create_workspace_task',
-        'description': 'Create one local Workspace task after explicit approval.',
+        'description': 'Create one local Workspace task through the shared Action Engine after explicit per-step approval.',
         'approval_required': True,
-        'side_effects': 'Creates one local task record.',
+        'side_effects': 'Creates one canonical task and durable Action Engine receipt.',
     }]
     with sp.db() as c:
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0

@@ -264,7 +264,7 @@ def existing_plan(chat_id, request_id, revision, model):
 @router.get('/agents/tools')
 def tools(request: Request):
     voice.guard(request)
-    return {'tools': [{'name': 'create_workspace_task', 'description': 'Create one local Workspace task after explicit approval.', 'approval_required': True, 'side_effects': 'Creates one local task record.'}]}
+    return {'tools': [{'name': 'create_workspace_task', 'description': 'Create one local Workspace task through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical task and durable Action Engine receipt.'}]}
 
 
 @router.get('/chats/{chat_id}/agent-runs')
