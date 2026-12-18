@@ -6,6 +6,11 @@ The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently re
 
 - At current source commit `702df0b`, the actual isolated Web app opened two saved synthetic conversations in separate primary and split panes, selected `Top-to-bottom rows`, and visually confirmed each pane retained its own title, message marker, and 1/1 loaded count. Screenshot: `output/playwright/vuwe-stacked-web-2026-12-18.png`. Browser errors/warnings: 0.
 - Both synthetic Chats were soft-deleted and permanently purged through the Chat API. Isolated SQLite integrity was `ok`, foreign-key violations were 0, and QA chat/message counts were 0. This adds Web top-to-bottom evidence to VUWE-R006 only. Nested splits and Native top-to-bottom/nested interaction remain open; no package or release qualification is implied.
+
+# 2026-12-18 WM-02 three-pane nested Web acceptance
+
+- At current source commit `a0d1162`, opened three saved synthetic Chats as tabs in the isolated Web app. The primary conversation stayed in the left pane; two split conversations occupied separate top/bottom panes on the right under the balanced nested arrangement. All panes showed their own title, distinct marker, and 1/1 loaded message. Screenshot: `output/playwright/vuwe-nested-web-2026-12-18.png`. Browser errors/warnings: 0.
+- All three chats were soft-deleted and permanently purged through the Chat API. Isolated SQLite integrity was `ok`, FK violations 0, and QA chat/message counts 0. This adds three-pane nested Web evidence to VUWE-R006; Native nested/top-to-bottom interaction remains unaccepted.
 # 2026-12-18 WM-05 floating Chat visibility on Today
 
 - Launched current-source Web from commit `b905013` on isolated ports and database. Created two synthetic saved conversations through the local Chat API, opened both in the workspace, split them, and floated one pane.
