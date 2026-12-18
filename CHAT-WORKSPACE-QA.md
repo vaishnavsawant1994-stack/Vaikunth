@@ -1,7 +1,7 @@
-## 2026-12-18 CHAT-J installed Windows encrypted archive addendum
+## 2026-12-18 CHAT-J installed Windows protected archive addendum
 
-- The isolated installed package from Windows CI run `50234524293` exported one synthetic saved folder/Chat to a 1,654-byte encrypted archive, then imported it through the packaged UI after explicit local passphrase entry. The UI confirmed one folder, one Chat and two messages; imported Chat/folder IDs were distinct, the exact message pair and local-model provenance were restored, and the plaintext marker did not occur in the downloaded archive. Screenshot: `output/playwright/chatj-installed-encrypted-archive-import-2026-12-18.png`.
-- Both synthetic Chats and empty folders were purged through the UI. SQLite integrity passed, foreign-key violations **0**, and remaining Chat/folder/attachment/draft/request counts **0**. This is ordinary folder archive acceptance only; protected attachment archive and packaged Setup Backup restore remain open.
+- The isolated installed package from Windows CI run `50234524293` exported and imported one synthetic Chat in a folder protected by passphrase plus current-account DPAPI, including a private TXT attachment. Import preview showed one folder, one Chat, two messages and one private attachment; canonical IDs were remapped. In the imported Chat's Files UI, Preview showed the exact fixture marker and Download matched the source SHA-256 and 48-byte length. Neither the encrypted archive nor either private attachment blob contained the plaintext markers. Screenshot: `output/playwright/chatj-installed-protected-archive-import-2026-12-18.png`.
+- Both synthetic Chats and protected folders were purged through the installed UI. SQLite integrity passed, foreign-key violations **0**, and remaining Chat/folder/key/attachment/draft/request counts and managed attachment files were **0**. Packaged Setup Backup v3 restore and installer upgrade/reinstall remain open.
 
 ## 2026-12-18 CHAT-J installed Windows package OCR addendum
 
