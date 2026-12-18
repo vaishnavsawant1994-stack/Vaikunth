@@ -28,7 +28,7 @@ class ActionPreviewRequest(BaseModel):
         return value
 
 class ActionPreview(BaseModel):
-    action:Literal['task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','note.append','document.create','preference.remember','reminder.create','reminder.cancel','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
+    action:Literal['task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','note.append','document.create','preference.remember','reminder.create','reminder.cancel','reminder.reschedule','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
     due:str=''
@@ -80,6 +80,7 @@ REGISTRY={
     'preference.remember':{'module':'memory','kind':'preference','due_required':False},
     'reminder.create':{'module':'automation','kind':'reminder','due_required':True},
     'reminder.cancel':{'module':'automation','kind':'reminder','due_required':False,'update':True},
+    'reminder.reschedule':{'module':'automation','kind':'reminder','due_required':True,'update':True},
     'alarm.create':{'module':'automation','kind':'alarm','due_required':True},
     'project.create':{'module':'workspace','kind':'project','due_required':False},
     'milestone.create':{'module':'workspace','kind':'milestone','due_required':False},
@@ -175,6 +176,15 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
     if match:
         title=match.group(1).strip()
         return ActionPreview(action='reminder.cancel',title=title,content='Archive this scheduled reminder so it will no longer be delivered.',target_title=title)
+    match=re.fullmatch(r'(?:reschedule|move|postpone)\s+(?:the\s+)?reminder\s*[:\-]\s*(.{1,160}?)\s+(?:to|due\s+at)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
+    if match:
+        title=match.group(1).strip()
+        try:local_due=datetime.fromisoformat(match.group(2).replace('Z','+00:00'))
+        except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
+        if local_due.tzinfo is None or local_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
+        due=local_due.astimezone(timezone.utc).isoformat()
+        if datetime.fromisoformat(due)<=datetime.now(timezone.utc):raise HTTPException(422,'Reminder due time must be in the future.')
+        return ActionPreview(action='reminder.reschedule',title=title,content='Change the scheduled time for this reminder.',due=due,target_title=title)
     match=re.fullmatch(r'(?:create|start)\s+(?:a\s+)?project\s*[:\-]\s*(.{3,160})',text,re.I)
     if match:
         title=match.group(1).strip()
@@ -296,16 +306,16 @@ def split_compound_instruction(instruction:str)->list[str]:
 def preview(request:ActionPreviewRequest,http_request:Request):
     voice.guard(http_request)
     plan=interpret_instruction(request.instruction,request.timezone)
-    if plan.action in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel'):
+    if plan.action in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel','reminder.reschedule'):
         with sp.db() as c:
             candidates=[]
-            module='knowledge' if plan.action=='note.append' else 'automation' if plan.action=='reminder.cancel' else 'workspace'
+            module='knowledge' if plan.action=='note.append' else 'automation' if plan.action in ('reminder.cancel','reminder.reschedule') else 'workspace'
             for row in c.execute('SELECT id,payload,updated FROM records WHERE module=?',(module,)):
                 record=sp.Record.model_validate_json(row['payload'])
-                kind='list' if plan.action=='list.rename' else 'note' if plan.action=='note.append' else 'reminder' if plan.action=='reminder.cancel' else 'task'
+                kind='list' if plan.action=='list.rename' else 'note' if plan.action=='note.append' else 'reminder' if plan.action in ('reminder.cancel','reminder.reschedule') else 'task'
                 statuses=('active',) if kind in ('list','note','reminder') else ('active','review')
                 if record.kind==kind and record.status in statuses and record.title.casefold()==plan.target_title.casefold():candidates.append((row['id'],record,row['updated']))
-            noun='list' if plan.action=='list.rename' else 'note' if plan.action=='note.append' else 'reminder' if plan.action=='reminder.cancel' else 'task'
+            noun='list' if plan.action=='list.rename' else 'note' if plan.action=='note.append' else 'reminder' if plan.action in ('reminder.cancel','reminder.reschedule') else 'task'
             if not candidates:raise HTTPException(422,f'No active {noun} has that exact title. Review the saved record and try again.')
             if len(candidates)>1:raise HTTPException(409,f'More than one active {noun} has that title. Rename one so the Action target is unambiguous.')
             ident,record,updated=candidates[0]
@@ -372,14 +382,14 @@ def execute(request:ExecuteActionRequest,http_request:Request):
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
     if request.action!='reminder.create' and request.repeat_days:raise HTTPException(422,'Only reminders accept a repeat interval.')
-    if request.action not in ('task.create','task.reschedule','milestone.create','reminder.create','alarm.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
+    if request.action not in ('task.create','task.reschedule','milestone.create','reminder.create','reminder.reschedule','alarm.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
     if request.action not in ('task.create','milestone.create') and (request.project_id or request.project_title):raise HTTPException(422,'Only Workspace tasks and milestones accept a project association.')
     if request.action=='milestone.create' and (not request.project_id or not request.project_title):raise HTTPException(422,'Preview and select an active project before creating a milestone.')
-    if request.action in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel'):
-        noun='list' if request.action=='list.rename' else 'note' if request.action=='note.append' else 'reminder' if request.action=='reminder.cancel' else 'task'
+    if request.action in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel','reminder.reschedule'):
+        noun='list' if request.action=='list.rename' else 'note' if request.action=='note.append' else 'reminder' if request.action in ('reminder.cancel','reminder.reschedule') else 'task'
         if not request.target_id or not request.target_title or not request.expected_updated:raise HTTPException(422,f'Preview the exact {noun} before approving its update.')
-        if request.title!=request.target_title or request.parent_id or request.project_id or request.project_title or (request.action in ('task.complete','task.rename','list.rename','note.append','reminder.cancel') and request.due) or (request.action=='task.reschedule' and not request.due) or (request.action in ('task.rename','list.rename') and (request.repeat_days or not request.content.strip() or len(request.content.strip())>160 or request.content.strip()==request.target_title.strip())) or (request.action=='note.append' and (request.repeat_days or not request.content.strip() or len(request.content.strip())>900)) or (request.action=='reminder.cancel' and (request.repeat_days or request.content!='Archive this scheduled reminder so it will no longer be delivered.')):raise HTTPException(422,f'{noun.title()} update accepts only the previewed record and its supported change.')
+        if request.title!=request.target_title or request.parent_id or request.project_id or request.project_title or (request.action in ('task.complete','task.rename','list.rename','note.append','reminder.cancel') and request.due) or (request.action in ('task.reschedule','reminder.reschedule') and not request.due) or (request.action in ('task.rename','list.rename') and (request.repeat_days or not request.content.strip() or len(request.content.strip())>160 or request.content.strip()==request.target_title.strip())) or (request.action=='note.append' and (request.repeat_days or not request.content.strip() or len(request.content.strip())>900)) or (request.action=='reminder.cancel' and (request.repeat_days or request.content!='Archive this scheduled reminder so it will no longer be delivered.')) or (request.action=='reminder.reschedule' and (request.repeat_days or request.content!='Change the scheduled time for this reminder.')):raise HTTPException(422,f'{noun.title()} update accepts only the previewed record and its supported change.')
         record=None
     else:
         if request.target_id or request.target_title or request.expected_updated:raise HTTPException(422,'Only task completion accepts a task target.')
@@ -389,7 +399,7 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             record=None
         else:
             record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,repeat_days=request.repeat_days,parent_id=request.parent_id,project_id=request.project_id))
-    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action=='task.reschedule' else '', 'new_title':request.content if request.action in ('task.rename','list.rename') else '', 'appended_content':request.content if request.action=='note.append' else ''},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action in ('task.reschedule','reminder.reschedule') else '', 'new_title':request.content if request.action in ('task.rename','list.rename') else '', 'appended_content':request.content if request.action=='note.append' else ''},sort_keys=True,separators=(',',':')).encode()).hexdigest()
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
         prior=c.execute('SELECT id,action,payload_hash,result_json,status FROM action_receipts WHERE idempotency_key=?',(request.idempotency_key,)).fetchone()
@@ -404,15 +414,15 @@ def execute(request:ExecuteActionRequest,http_request:Request):
                 if exc.status_code==404:raise HTTPException(409,'This action already ran, but its record was later removed. Use a new action request.') from exc
                 raise
             return {'receipt_id':prior['id'],'action':prior['action'],'status':'completed','record':record_result,'replayed':True}
-        if request.action=='task.reschedule':
+        if request.action in ('task.reschedule','reminder.reschedule'):
             try:new_due=datetime.fromisoformat(request.due.replace('Z','+00:00'))
             except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
             if new_due.tzinfo is None or new_due.utcoffset() is None:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.')
-            if new_due.astimezone(timezone.utc)<=datetime.now(timezone.utc):raise HTTPException(422,'Task due time must be in the future.')
-        if request.action in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel'):
+            if new_due.astimezone(timezone.utc)<=datetime.now(timezone.utc):raise HTTPException(422,'Due time must be in the future.')
+        if request.action in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel','reminder.reschedule'):
             target=sp.get_record(c,request.target_id)
-            expected_module='knowledge' if request.action=='note.append' else 'automation' if request.action=='reminder.cancel' else 'workspace'
-            expected_kind='note' if request.action=='note.append' else 'list' if request.action=='list.rename' else 'reminder' if request.action=='reminder.cancel' else 'task'
+            expected_module='knowledge' if request.action=='note.append' else 'automation' if request.action in ('reminder.cancel','reminder.reschedule') else 'workspace'
+            expected_kind='note' if request.action=='note.append' else 'list' if request.action=='list.rename' else 'reminder' if request.action in ('reminder.cancel','reminder.reschedule') else 'task'
             valid_status=('active',) if expected_kind in ('list','note','reminder') else ('active','review')
             if target['module']!=expected_module or target['kind']!=expected_kind or target['status'] not in valid_status or target['title']!=request.target_title or target['updated']!=request.expected_updated:
                 raise HTTPException(409,f'The selected {expected_kind} changed after preview. Preview it again.')
@@ -443,12 +453,13 @@ def execute(request:ExecuteActionRequest,http_request:Request):
             c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(updated.model_dump_json(),at,request.target_id))
             sp.audit(c,'action_completed_task','workspace',request.target_id)
             record_id=request.target_id;receipt_data={'record_id':record_id,'previous_status':before.status,'applied_hash':hashlib.sha256(updated.model_dump_json().encode()).hexdigest()}
-        elif request.action=='task.reschedule':
+        elif request.action in ('task.reschedule','reminder.reschedule'):
             before=sp.Record.model_validate_json(c.execute('SELECT payload FROM records WHERE id=?',(request.target_id,)).fetchone()['payload'])
             updated=before.model_copy(update={'due':request.due})
             updated=sp.validate_record(updated)
             c.execute('UPDATE records SET payload=?, updated=? WHERE id=?',(updated.model_dump_json(),at,request.target_id))
-            sp.audit(c,'action_rescheduled_task','workspace',request.target_id)
+            module='automation' if request.action=='reminder.reschedule' else 'workspace';noun='reminder' if request.action=='reminder.reschedule' else 'task'
+            sp.audit(c,f'action_rescheduled_{noun}',module,request.target_id)
             record_id=request.target_id;receipt_data={'record_id':record_id,'previous_due':before.due,'applied_due':updated.due,'applied_hash':hashlib.sha256(updated.model_dump_json().encode()).hexdigest()}
         elif request.action in ('task.rename','list.rename'):
             before=sp.Record.model_validate_json(c.execute('SELECT payload FROM records WHERE id=?',(request.target_id,)).fetchone()['payload'])
@@ -550,13 +561,13 @@ def undo(receipt_id:str,request:UndoActionRequest,http_request:Request):
         if row['status']=='undone':return {'receipt_id':receipt_id,'status':'undone','replayed':True}
         if row['action']=='application.open':raise HTTPException(409,'Opening an external application cannot be undone. Close Notepad directly.')
         result=json.loads(row['result_json']);record_id=result.get('record_id','')
-        if row['action'] in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel'):
+        if row['action'] in ('task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel','reminder.reschedule'):
             task=c.execute('SELECT payload,updated FROM records WHERE id=?',(record_id,)).fetchone()
             if not task:raise HTTPException(409,'The task or list was removed after this action.')
             current=sp.Record.model_validate_json(task['payload'])
             current_hash=hashlib.sha256(current.model_dump_json().encode()).hexdigest()
-            expected_kind='note' if row['action']=='note.append' else 'list' if row['action']=='list.rename' else 'reminder' if row['action']=='reminder.cancel' else 'task'
-            if current.kind!=expected_kind or current_hash!=result.get('applied_hash') or (row['action']=='task.complete' and current.status!='done') or (row['action']=='task.reschedule' and current.due!=result.get('applied_due')) or (row['action'] in ('task.rename','list.rename') and current.title!=result.get('applied_title')) or (row['action']=='reminder.cancel' and current.status!='archived'):
+            expected_kind='note' if row['action']=='note.append' else 'list' if row['action']=='list.rename' else 'reminder' if row['action'] in ('reminder.cancel','reminder.reschedule') else 'task'
+            if current.kind!=expected_kind or current_hash!=result.get('applied_hash') or (row['action']=='task.complete' and current.status!='done') or (row['action'] in ('task.reschedule','reminder.reschedule') and current.due!=result.get('applied_due')) or (row['action'] in ('task.rename','list.rename') and current.title!=result.get('applied_title')) or (row['action']=='reminder.cancel' and current.status!='archived'):
                 raise HTTPException(409,f'The {expected_kind} changed after this action. Review it before undoing.')
             audit_module='workspace'
             if row['action']=='reminder.cancel':
@@ -564,6 +575,8 @@ def undo(receipt_id:str,request:UndoActionRequest,http_request:Request):
                 restored=current.model_copy(update={'status':result['previous_status']});event='action_undo_reminder_cancellation';audit_module='automation'
             elif row['action']=='task.complete':
                 restored=current.model_copy(update={'status':result.get('previous_status','active')});event='action_undo_task_completion'
+            elif row['action']=='reminder.reschedule':
+                restored=sp.validate_record(current.model_copy(update={'due':result.get('previous_due','')}));event='action_undo_reminder_reschedule';audit_module='automation'
             elif row['action']=='task.reschedule':
                 restored=current.model_copy(update={'due':result.get('previous_due','')});event='action_undo_task_reschedule'
             elif row['action'] in ('task.rename','list.rename'):

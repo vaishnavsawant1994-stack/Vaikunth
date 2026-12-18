@@ -369,6 +369,42 @@ def test_action_desk_cancellation_requires_unique_exact_current_reminder(monkeyp
     assert result.status_code==409
     assert c.get('/api/setup/records',params={'module':'automation','record_id':first['id']}).json()['records'][0]['status']=='active'
 
+def test_action_desk_reschedules_exact_reminder_with_retry_and_safe_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    old_due=(datetime.now(timezone.utc)+timedelta(days=3)).isoformat();new_due=(datetime.now(timezone.utc)+timedelta(days=9)).isoformat()
+    reminder=c.post('/api/setup/records',json={'module':'automation','kind':'reminder','title':'Take medication','content':'Synthetic reminder','due':old_due,'repeat_days':7}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':f'reschedule reminder: Take medication to {new_due}'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='reminder.reschedule' and plan['target_id']==reminder['id'] and plan['target_title']==reminder['title']
+    assert plan['due']==datetime.fromisoformat(new_due).astimezone(timezone.utc).isoformat()
+    assert c.get('/api/setup/records',params={'module':'automation','record_id':reminder['id']}).json()['records'][0]['due']==old_due
+    key=str(uuid.uuid4());request={**plan,'idempotency_key':key,'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True;result=c.post('/api/actions/execute',json=request)
+    assert result.status_code==201,result.text
+    updated=result.json()['record'];assert updated['id']==reminder['id'] and updated['due']==plan['due'] and updated['repeat_days']==7
+    retry=c.post('/api/actions/execute',json=request)
+    assert retry.status_code==201 and retry.json()['replayed'] and retry.json()['record']['id']==reminder['id']
+    receipt=result.json()['receipt_id'];undo=c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True})
+    assert undo.status_code==200 and undo.json()['status']=='undone'
+    restored=c.get('/api/setup/records',params={'module':'automation','record_id':reminder['id']}).json()['records'][0]
+    assert restored['due']==old_due and restored['repeat_days']==7 and restored['status']=='active'
+
+def test_action_desk_reschedule_rejects_ambiguous_and_stale_reminders(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path);due=(datetime.now(timezone.utc)+timedelta(days=3)).isoformat();new_due=(datetime.now(timezone.utc)+timedelta(days=6)).isoformat()
+    first=c.post('/api/setup/records',json={'module':'automation','kind':'reminder','title':'Water plants','content':'Synthetic reminder','due':due}).json()
+    second=c.post('/api/setup/records',json={'module':'automation','kind':'reminder','title':'Water plants','content':'Other synthetic reminder','due':due}).json()
+    instruction=f'reschedule reminder: Water plants to {new_due}'
+    assert c.post('/api/actions/preview',json={'instruction':instruction}).status_code==409
+    assert c.delete('/api/setup/records/'+second['id']).status_code==200
+    plan=c.post('/api/actions/preview',json={'instruction':instruction}).json()
+    edited={key:value for key,value in first.items() if key in sp.Record.model_fields};edited['content']='Changed after preview'
+    assert c.put('/api/setup/records/'+first['id'],json=edited).status_code==200
+    result=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert result.status_code==409
+    current=c.get('/api/setup/records',params={'module':'automation','record_id':first['id']}).json()['records'][0]
+    assert current['due']==due and current['content']=='Changed after preview'
+
 def test_action_desk_reschedules_exact_task_with_revision_check_retry_and_safe_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Prepare release','content':'Synthetic task'}).json()
@@ -762,8 +798,13 @@ def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'reminder.cancel','payload_hash':'1'*64,
         'result_json':json.dumps({'record_id':cancelled_id,'previous_status':'active','applied_hash':cancelled_hash},separators=(',',':')),
         'status':'completed','created':now,'updated':now})
+    rescheduled_reminder=sp.Record(module='automation',kind='reminder',title='Rescheduled reminder',content='Synthetic reminder',due=(datetime.now(timezone.utc)+timedelta(days=5)).isoformat(),repeat_days=7)
+    reminder_before=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat();rescheduled_hash=__import__('hashlib').sha256(rescheduled_reminder.model_dump_json().encode()).hexdigest();rescheduled_id=str(uuid.uuid4());record_map[rescheduled_id]=rescheduled_reminder
+    rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'reminder.reschedule','payload_hash':'2'*64,
+        'result_json':json.dumps({'record_id':rescheduled_id,'previous_due':reminder_before,'applied_due':rescheduled_reminder.due,'applied_hash':rescheduled_hash},separators=(',',':')),
+        'status':'completed','created':now,'updated':now})
     restored=sp.validate_backup_action_receipts(rows,record_map)
-    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel'])
+    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel','reminder.reschedule'])
     bad_append=next(row.copy() for row in rows if row['action']=='note.append');bad_append['result_json']=json.dumps({'record_id':appended_id,'previous_length':len(appended_note.content),'applied_hash':appended_hash})
     with __import__('pytest').raises(ValueError):sp.validate_backup_action_receipts([bad_append],record_map)
     app_receipt=next(row for row in restored if row['action']=='application.open')

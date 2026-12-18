@@ -1192,7 +1192,7 @@ def _backup_datetime(value):
 
 def validate_backup_action_receipts(items,record_map=None):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
-    allowed={'task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','note.append','document.create','preference.remember','reminder.create','reminder.cancel','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
+    allowed={'task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','note.append','document.create','preference.remember','reminder.create','reminder.cancel','reminder.reschedule','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
         ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))
@@ -1225,7 +1225,7 @@ def validate_backup_action_receipts(items,record_map=None):
                 task=(record_map or {}).get(record_id)
                 if not task or task.module!='workspace' or task.kind!='task' or task.status!='done' or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
             normalized_result={'record_id':record_id,'previous_status':result_payload['previous_status'],'applied_hash':result_payload['applied_hash']}
-        elif item['action']=='task.reschedule':
+        elif item['action'] in ('task.reschedule','reminder.reschedule'):
             if set(result_payload)!={'record_id','previous_due','applied_due','applied_hash'} or not isinstance(result_payload['previous_due'],str) or not isinstance(result_payload['applied_due'],str) or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
             try:
                 if result_payload['previous_due']:_backup_datetime(result_payload['previous_due'])
@@ -1233,7 +1233,8 @@ def validate_backup_action_receipts(items,record_map=None):
             except Exception as exc:raise ValueError() from exc
             if item['status']=='completed':
                 task=(record_map or {}).get(record_id)
-                if not task or task.module!='workspace' or task.kind!='task' or task.due!=applied_due or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
+                expected_module='automation' if item['action']=='reminder.reschedule' else 'workspace';expected_kind='reminder' if item['action']=='reminder.reschedule' else 'task'
+                if not task or task.module!=expected_module or task.kind!=expected_kind or task.due!=applied_due or (item['action']=='reminder.reschedule' and task.status!='active') or hashlib.sha256(task.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
             normalized_result={'record_id':record_id,'previous_due':result_payload['previous_due'],'applied_due':applied_due,'applied_hash':result_payload['applied_hash']}
         elif item['action'] in ('task.rename','list.rename'):
             if set(result_payload)!={'record_id','previous_title','applied_title','applied_hash'} or not isinstance(result_payload['previous_title'],str) or not result_payload['previous_title'] or len(result_payload['previous_title'])>160 or not isinstance(result_payload['applied_title'],str) or not result_payload['applied_title'] or len(result_payload['applied_title'])>160 or result_payload['previous_title']==result_payload['applied_title'] or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
