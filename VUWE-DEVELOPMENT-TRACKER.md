@@ -1,3 +1,6 @@
+# Current reconstructed acceptance count — 2026-12-18
+
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **2 Accepted, 3 Partial, and 88 Not accepted** out of 93 requirements. The accepted rows are VUWE-R026 (native Dock to main) and VUWE-R056 (Web and Native Control Centre workspace inventory); partial rows are R006, R010, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
 # 2026-12-18 WM-05 floating Chat visibility on Today
 
 - Launched current-source Web from commit `b905013` on isolated ports and database. Created two synthetic saved conversations through the local Chat API, opened both in the workspace, split them, and floated one pane.
