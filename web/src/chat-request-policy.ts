@@ -12,6 +12,6 @@ export function chatInferencePolicy(meta:Pick<Meta,'local_only'|'auto_model'|'pr
 }
 
 export function airContextConflict(meta:Pick<Meta,'local_only'|'auto_model'|'provider_preference'>,temporary:boolean,protectedChat:boolean,includeLocalContext:boolean,hasSourceChats:boolean):boolean{
- if(meta.provider_preference!=='air'||temporary||protectedChat||meta.local_only)return false;
- return meta.auto_model||includeLocalContext||hasSourceChats;
+ if(meta.provider_preference!=='air')return false;
+ return temporary||protectedChat||meta.local_only||meta.auto_model||includeLocalContext||hasSourceChats;
 }

@@ -54,5 +54,6 @@ test('Air AI refuses local context rather than silently switching providers',()=
   assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},false,false,false,true),true);
   assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},false,false,false,false),false);
   assert.equal(airContextConflict({local_only:false,auto_model:true,provider_preference:'air'},false,false,false,false),true);
-  assert.equal(airContextConflict({local_only:true,auto_model:false,provider_preference:'air'},false,false,true,false),false);
+  assert.equal(airContextConflict({local_only:true,auto_model:false,provider_preference:'air'},false,false,false,false),true);
+  assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},true,false,false,false),true);
 });

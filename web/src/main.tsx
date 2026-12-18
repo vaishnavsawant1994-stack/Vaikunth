@@ -927,7 +927,7 @@ function App() {
     event?.preventDefault();
     const text = draft.trim();
     if(collaborationSourceIds.length&&!platformPrefs.context_enabled){setError('Enable local context in Setup Memory before using selected chat sources.');return;}
-    if(airContextConflict(currentMeta,temporary,protectedChat,useContext,collaborationSourceIds.length>0)){setError('Air AI uses Gemini with conversation messages only. Turn off Auto Local and local context/source chats, or choose Local AI.');return;}
+    if(airContextConflict(currentMeta,temporary,protectedChat,useContext,collaborationSourceIds.length>0)){setError('Air AI cannot be used with Temporary/Local-only, Auto Local, or local-context settings. Adjust those settings or choose Local AI.');return;}
     if ((!regenerate&&!continueEdited&&!text)||savingChat||voice.recording||voice.busy||activeChat?.meta.deleted||activeChat?.meta.archived) return;
     if(continueEdited&&(!activeChat||messages.at(-1)?.role!=='user'))return;
     if(regenerate&&(messages.at(-1)?.role!=='assistant'||messages.at(-2)?.role!=='user'))return;
