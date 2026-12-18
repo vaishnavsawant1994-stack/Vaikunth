@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {readSplitPanePreferences,shouldClearSplitPaneDraft,splitPaneHasUnsavedChanges,writeSplitPanePreferences} from '../src/split-pane-state.ts';
+import {findRetryableSplitRequest} from '../src/split-request-recovery.ts';
 import {isSplitHistoryRevisionCurrent,SplitHistoryGate} from '../src/split-history.ts';
 
 test('split-pane model and context preferences persist independently per conversation',()=>{
@@ -33,6 +34,21 @@ test('split pane sends its independent provider preference and keeps local model
   assert.match(source,/chatInferencePolicy\(\{\.\.\.chat\.meta,provider_preference:providerPreference\}/);
   assert.match(source,/aria-label="Split Chat AI source"/);
   assert.match(source,/disabled=\{pending\|\|providerPreference!==\x27local\x27\}/);
+});
+
+test('split request retry requires the same retained request ID and never retries unrecoverable history',()=>{
+  const requests=[
+    {request_id:'failed-one',provider:'local',model:'qwen2.5:0.5b',retryable:true},
+    {request_id:'manual-save',provider:'local',model:'qwen2.5:0.5b',retryable:false},
+    {request_id:'providerless',provider:'',model:'',retryable:true},
+  ];
+  assert.equal(findRetryableSplitRequest(requests,'failed-one'),requests[0]);
+  assert.equal(findRetryableSplitRequest(requests,'manual-save'),null);
+  assert.equal(findRetryableSplitRequest(requests,'providerless'),null);
+  assert.equal(findRetryableSplitRequest(requests,'different-id'),null);
+  const source=readFileSync(new URL('../src/split-chat-pane.tsx',import.meta.url),'utf8');
+  assert.ok(source.includes("fetch('/api/chat/requests/'+encodeURIComponent(target.requestId)+'/retry'"));
+  assert.ok(source.includes("'/requests/'+encodeURIComponent(target.requestId)+'/recover'"));
 });
 
 test('split history gate rejects duplicate paging and ignores a response from a replaced conversation',()=>{
