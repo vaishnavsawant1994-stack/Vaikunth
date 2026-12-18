@@ -96,13 +96,15 @@ def acknowledge(request: DeliveryRequest, http_request: Request):
     voice.guard(http_request)
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        row = c.execute('SELECT claimed_by,delivered_at FROM reminder_delivery_claims WHERE event_id=?', (request.event_id,)).fetchone()
+        row = c.execute('SELECT claimed_by,lease_until,delivered_at FROM reminder_delivery_claims WHERE event_id=?', (request.event_id,)).fetchone()
         if not row:
             raise HTTPException(404, 'Reminder delivery claim has expired or was not found.')
         if row['delivered_at']:
             return {'event_id': request.event_id, 'delivered': True, 'replayed': True}
         if row['claimed_by'] != request.owner_id:
             raise HTTPException(409, 'This reminder delivery is leased to another window.')
+        if not row['lease_until'] or row['lease_until'] <= datetime.now(timezone.utc).isoformat():
+            raise HTTPException(409, 'This reminder delivery lease has expired; claim it again before acknowledging.')
         c.execute('UPDATE reminder_delivery_claims SET delivered_at=?,lease_until=\'\' WHERE event_id=?', (sp.now(), request.event_id))
     return {'event_id': request.event_id, 'delivered': True, 'replayed': False}
 
@@ -113,12 +115,14 @@ def release(request: DeliveryRequest, http_request: Request):
     voice.guard(http_request)
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        row = c.execute('SELECT claimed_by,delivered_at FROM reminder_delivery_claims WHERE event_id=?', (request.event_id,)).fetchone()
+        row = c.execute('SELECT claimed_by,lease_until,delivered_at FROM reminder_delivery_claims WHERE event_id=?', (request.event_id,)).fetchone()
         if not row:
             raise HTTPException(404, 'Reminder delivery claim has expired or was not found.')
         if row['delivered_at']:
             return {'event_id': request.event_id, 'released': False, 'delivered': True}
         if row['claimed_by'] != request.owner_id:
             raise HTTPException(409, 'This reminder delivery is leased to another window.')
+        if not row['lease_until'] or row['lease_until'] <= datetime.now(timezone.utc).isoformat():
+            raise HTTPException(409, 'This reminder delivery lease has expired; claim it again before releasing.')
         c.execute('UPDATE reminder_delivery_claims SET claimed_by=\'\',lease_until=\'\' WHERE event_id=?', (request.event_id,))
     return {'event_id': request.event_id, 'released': True, 'delivered': False}

@@ -138,6 +138,32 @@ def test_failed_notification_can_be_released_and_claimed_by_another_window(monke
     assert client.post('/api/scheduler/reminders/ack', json=body).status_code == 409
 
 
+def test_expired_delivery_owner_cannot_ack_or_release_after_restart(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
+    class FixedDateTime(datetime):
+        current = datetime(2027, 1, 15, 10, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz) if tz else cls.current.replace(tzinfo=None)
+
+    monkeypatch.setattr(reminder_scheduler, 'datetime', FixedDateTime)
+    client = TestClient(main.app)
+    reminder_id = add_reminder(client, 'Lease recovery', '2027-01-15T09:00:00+00:00')
+    owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
+    claim_a = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner_a}).json()['claims'][0]
+    body_a = {'owner_id': owner_a, 'event_id': claim_a['event_id']}
+
+    FixedDateTime.current += timedelta(seconds=91)
+    assert client.post('/api/scheduler/reminders/ack', json=body_a).status_code == 409
+    assert client.post('/api/scheduler/reminders/release', json=body_a).status_code == 409
+    claim_b = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner_b}).json()['claims']
+    assert claim_b == [claim_a]
+    body_b = {'owner_id': owner_b, 'event_id': claim_a['event_id']}
+    assert client.post('/api/scheduler/reminders/ack', json=body_b).status_code == 200
+    assert client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())}).json()['claims'] == []
+
+
 def test_future_and_completed_reminders_are_not_claimed(monkeypatch, tmp_path):
     monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
     client = TestClient(main.app)

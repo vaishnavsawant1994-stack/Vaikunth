@@ -1,3 +1,9 @@
+## 2026-12-18 reminder delivery lease-expiry recovery
+
+- Hardened the persistent reminder scheduler so a window cannot acknowledge or release a delivery after its 90-second lease expires. The client must reclaim the due occurrence; a new owner can then acknowledge it exactly once. This closes the stale-owner window after restart or long UI suspension without changing the canonical reminder record.
+- Added `test_expired_delivery_owner_cannot_ack_or_release_after_restart`, covering stale ack/release rejection, reclaim by a second owner, successful acknowledgement, and suppression of subsequent claims. Focused `backend/tests/test_reminder_scheduler.py -q`: **9 passed**; `git diff --check` passed.
+- This tightens recovery correctness; it does not establish Windows toast visibility or delivery while Windows is shut down. VUAE-03 remains partial for packaged OS notification and installed background-runtime gates.
+
 ## 2026-12-18 installed-package due-alarm notification dispatch
 
 - Used the isolated unsigned installed package from exact CI source `a64e20bedaf0a1f90e4124ca06ed91a02a8e238d` (Windows CI run `50184346254`); no Tauri notification source changes exist between that artifact and current `HEAD`.
