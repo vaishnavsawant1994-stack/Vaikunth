@@ -63,6 +63,17 @@ def test_compound_action_preview_requires_complete_supported_sequence_and_writes
     assert c.post('/api/actions/compound/preview',json={'instruction':'open Notepad then create task: Prepare build'}).status_code==422
     assert c.get('/api/setup/status').json()['counts']==before
 
+def test_compound_action_preview_rejects_repeated_update_target_before_approval(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Compound target','content':'Keep unchanged'}).json()
+    before=c.get('/api/setup/status').json()['counts']
+    response=c.post('/api/actions/compound/preview',json={'instruction':'complete task: Compound target then rename task: Compound target to: New target'})
+    assert response.status_code==422
+    assert 'same existing record more than once' in response.json()['detail']
+    stored=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert stored['title']=='Compound target' and stored['status']=='active'
+    assert c.get('/api/setup/status').json()['counts']==before
+
 def test_compound_action_execution_resumes_without_duplicate_records(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     plan=c.post('/api/actions/compound/preview',json={'instruction':'create task: Prepare build then create note: QA passed'}).json()['actions']

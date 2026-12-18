@@ -359,10 +359,15 @@ def preview(request:ActionPreviewRequest,http_request:Request):
 def compound_preview(request:CompoundPreviewRequest,http_request:Request):
     voice.guard(http_request)
     actions=[]
+    update_targets=set()
     for instruction in split_compound_instruction(request.instruction):
         item=preview(ActionPreviewRequest(instruction=instruction,timezone=request.timezone),http_request)
         if item['action']=='application.open':
             raise HTTPException(422,'Opening an application must be approved as a separate action.')
+        target_id=item.get('target_id')
+        if target_id and target_id in update_targets:
+            raise HTTPException(422,'A compound plan cannot update the same existing record more than once; preview each change separately.')
+        if target_id:update_targets.add(target_id)
         actions.append(item)
     return {'actions':actions,'confirmation_required':True,'execution_mode':'ordered-resumable'}
 
