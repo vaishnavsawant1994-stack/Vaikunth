@@ -15,6 +15,7 @@ The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently re
 - The before/after measurements matched exactly for all three canonical Chat identities, hidden states, grid placements, and pane rectangles. The Web browser localStorage was restored, and no canonical messages or records changed. Screenshot: `output/playwright/vuwe-web-focus-mode-r019-2026-12-18.png`.
 - Existing native Tauri development-window acceptance on `d04b849` verified the same shortcut and three-pane restoration. `git diff d04b849 HEAD` contained no Focus Mode or layout-geometry logic changes, so that native evidence remains applicable.
 - VUWE-R019 is Accepted. VUWE acceptance count is 14 Accepted, 1 Partial, and 78 Not accepted (93 total). WM-04 remains partial for R010; workspace completion and v0.8 qualification remain open.
+- Added current-source native R010 evidence: a completed local response was held while switching tabs, then verified in its originating split pane; cancellation restored the draft without adding an assistant response. The isolated browser API revision race returned one 200 and one 409. A simultaneous-two-local-inference browser attempt was stopped because the configured one-at-a-time scheduler did not start the second request; its synthetic chats were deleted through the API. R010 remains Partial because full Web + Native concurrent/delayed coverage is not demonstrated.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
