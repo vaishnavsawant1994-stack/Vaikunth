@@ -1,3 +1,9 @@
+## 2026-12-18 CHAT-J installed Windows Setup Backup v3 protected restore addendum
+
+- The isolated installed package from Windows CI run `50234524293` exported Setup Backup v3 containing a synthetic two-message local-only Chat, passphrase-plus-DPAPI protected folder, and 47-byte encrypted private TXT attachment. The 5,828-byte encrypted backup's SHA-256 was `f05912564d9564e302000d933c210ad9f09ac5cb168d33c2618bb30d73a00cf3`; neither synthetic plaintext marker appeared in its bytes.
+- After the Chat/folder were deleted through the installed UI, backup preview showed **1 new / 0 existing** and restore completed. The recovered conversation, private attachment listing, exact preview marker and byte-identical download were verified in the installed UI. SQLite integrity passed with **0** FK violations. The restored Chat/folder/attachment were then deleted through the UI; final Chat/folder/key/attachment/draft/request counts and attachment files were **0**. Screenshot: `output/playwright/chatj-installed-setup-backup-restored-2026-12-18.png`.
+- This accepts the protected-file Setup Backup v3 restore path in the installed package. Installer upgrade/reinstall and other CHAT-J formats remain separate gates.
+
 ## 2026-12-18 CHAT-J installed Windows protected archive addendum
 
 - The isolated installed package from Windows CI run `50234524293` exported and imported one synthetic Chat in a folder protected by passphrase plus current-account DPAPI, including a private TXT attachment. Import preview showed one folder, one Chat, two messages and one private attachment; canonical IDs were remapped. In the imported Chat's Files UI, Preview showed the exact fixture marker and Download matched the source SHA-256 and 48-byte length. Neither the encrypted archive nor either private attachment blob contained the plaintext markers. Screenshot: `output/playwright/chatj-installed-protected-archive-import-2026-12-18.png`.
