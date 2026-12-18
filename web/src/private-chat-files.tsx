@@ -30,7 +30,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
  useEffect(()=>{
   let alive=true;cancelFileRequest();cancelPrivateProcessing();privateScope.current=false;setFiles([]);setPdfPages({});setAvailable(false);setError('');setNotice('');setPreview(null);
   onProtectedChange(false);
-  if(!active)return;
+  if(!active||!active.meta.folder)return;
   setLoading(true);
   void request<PrivateFilesResult>('/chats/'+encodeURIComponent(active.id)+'/files').then(value=>{if(alive){privateScope.current=true;setFiles(value.files);setAvailable(true);onProtectedChange(true);}}).catch(e=>{
    if(!alive)return;
