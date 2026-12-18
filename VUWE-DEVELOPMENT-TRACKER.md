@@ -1,6 +1,6 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **8 Accepted, 2 Partial, and 83 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R015, R026, and R056. Partial rows: R010 and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **9 Accepted, 2 Partial, and 82 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R016, R026, and R056. Partial rows: R010 and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
@@ -560,3 +560,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Native layouts exercised: one pane; two columns; two rows; three columns; three-pane primary stack; four-pane grid; and 5-, 6-, 7-, 8-, and 9-pane grids. At each step the visible pane count and distinct conversation identities matched the selection, visible panes had composers and loaded history, and the nine conversation tabs stayed open. ArrowRight on the focused last tab wrapped to the first.
 - At the actual 720x650 native window size, split panes fell back to the active single pane without discarding tabs; resizing to 1280x844 restored the same nine-pane arrangement and IDs. Separate browser and native process restarts restored eligible tabs, pane structure, independent drafts, and model preferences. A real local Qwen response remained routed to its originating split conversation.
 - Evidence screenshots are listed in WM-03 rows R011-R015 of `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`. The native dev window was tested; installed-package acceptance remains separate. The WM-03 item rows R011-R015 are accepted for the recorded Web and Tauri development-window criteria. This does not qualify WM-03 as an entire package or satisfy the separate installer gate.
+
+# 2026-12-18 WM-04 custom layout preset acceptance
+
+- In the current-source Web browser and native Tauri development window, used three independent synthetic conversations; selected a primary-stack arrangement, changed a divider to 70%, saved the preset, changed to a grid, applied the preset, and verified the asymmetric 70% ratio returned. Renamed and deleted the preset in both runtimes.
+- In both runtimes, a whitespace-only preset name left the saved-preset list unchanged. The isolated QA profiles ended with no test presets remaining.
+- Screenshots: `output/playwright/vuwe-web-custom-layout-2026-12-18.png` and `output/playwright/vuwe-native-custom-layout-2026-12-18.png`. Item VUWE-R016 is Accepted for Web and Tauri development-window criteria. Installed-package acceptance remains open; WM-04 as a whole remains unqualified.
