@@ -16,8 +16,8 @@ test('extra Agent export confirmation follows actual folder key protection',()=>
   assert.equal(requiresProtectedTaskExportConfirmation({key_protection_configured:false,protected:true,protected_by_ancestor:true}),true);
 });
 
-test('deterministic task, note, and reminder plans disclose that no model inference ran',()=>{
-  for(const kind of ['task','note','reminder']){
+test('deterministic task, note, reminder, and calendar-event plans disclose that no model inference ran',()=>{
+  for(const kind of ['task','note','reminder','calendar-event']){
     assert.equal(agentPlanningLabel(`deterministic:explicit-${kind}`),'exact user request (no model inference)');
   }
   assert.equal(agentPlanningLabel('qwen2.5:latest'),'qwen2.5:latest');

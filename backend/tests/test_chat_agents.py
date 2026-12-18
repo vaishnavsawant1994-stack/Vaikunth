@@ -83,6 +83,12 @@ def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkey
             'approval_required': True,
             'side_effects': 'Creates one canonical reminder and durable Action Engine receipt.',
         },
+        {
+            'name': 'create_calendar_event',
+            'description': 'Schedule one local calendar event through the shared Action Engine after explicit per-step approval.',
+            'approval_required': True,
+            'side_effects': 'Creates one canonical calendar event and durable Action Engine receipt.',
+        },
     ]
     with sp.db() as c:
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
@@ -217,6 +223,74 @@ def test_agent_explicit_singular_reminder_requires_explicit_future_zoned_time():
         chat_agents.AgentPlan(summary='Expired reminder',tasks=[{
             'kind':'reminder','title':'Expired test reminder','description':'This is historical test data.','due':expired,
         }])
+
+
+def test_agent_explicit_singular_calendar_event_requires_explicit_future_zoned_time():
+    from datetime import datetime, timedelta, timezone
+    due=(datetime.now(timezone.utc)+timedelta(days=3)).replace(microsecond=0).isoformat()
+    prompt=f'Create one local calendar event: Design review -- Review the synthetic UI changes at {due}'
+    event=chat_agents.explicit_singular_calendar_event([{'role':'user','content':prompt}])
+    assert event is not None and event.kind=='calendar_event'
+    assert event.title=='Design review'
+    assert event.description=='Review the synthetic UI changes'
+    assert event.due.endswith('Z')
+    assert chat_agents.explicit_singular_calendar_event([{'role':'user','content':'Create one event: No time -- Schedule later'}]) is None
+    assert chat_agents.explicit_singular_calendar_event([{'role':'assistant','content':prompt}]) is None
+    expired=(datetime.now(timezone.utc)-timedelta(days=1)).replace(microsecond=0).isoformat()
+    with pytest.raises(ValueError,match='future'):
+        chat_agents.AgentPlan(summary='Expired event',tasks=[{
+            'kind':'calendar_event','title':'Expired synthetic event','description':'Historical only.','due':expired,
+        }])
+
+
+def test_agent_calendar_event_uses_shared_action_engine_backup_and_undo(api,monkeypatch,tmp_path):
+    from datetime import datetime,timedelta,timezone
+    due=(datetime.now(timezone.utc)+timedelta(days=3)).replace(microsecond=0).isoformat().replace('+00:00','Z')
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    async def unexpected_model_call(*args,**kwargs):
+        raise AssertionError('An exact, explicit calendar request must use deterministic parsing.')
+    monkeypatch.setattr(main,'ollama_request',unexpected_model_call)
+    chat=api.post(P+'/chats',json={
+        'title':'Exact calendar event acceptance',
+        'messages':[{'role':'user','content':f'Create one local calendar event: Synthetic planning review -- Discuss the local acceptance result at {due}'}],
+        'meta':{'mode':'agent','local_only':True},
+    }).json()
+    request_id=str(uuid.uuid4())
+    planned=plan(api,chat,request_id)
+    assert planned.status_code==200,planned.text
+    run=planned.json()
+    assert run['model']=='deterministic:explicit-calendar-event'
+    assert run['steps'][0]['tool']=='create_calendar_event'
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='communication' AND json_extract(payload,'$.kind')='calendar_event'").fetchone()[0]==0
+    approved=api.post(P+f"/agent-runs/{run['run_id']}/steps/0/approve",json={'revision':chat['revision']})
+    assert approved.status_code==200,approved.text
+    step=approved.json()['steps'][0]
+    event=step['result']['record'];receipt_id=step['result']['action_receipt_id']
+    assert event['module']=='communication' and event['kind']=='calendar_event'
+    assert event['due']==due.replace('Z','+00:00')
+    with sp.db() as c:
+        receipt=c.execute('SELECT action,status,result_json FROM action_receipts WHERE id=?',(receipt_id,)).fetchone()
+        assert tuple(receipt[:2])==('calendar_event.create','completed')
+        assert json.loads(receipt['result_json'])['record_id']==event['id']
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='communication' AND json_extract(payload,'$.kind')='calendar_event'").fetchone()[0]==1
+    password='synthetic-agent-calendar-backup-passphrase'
+    exported=api.post('/api/setup/backup/export',json={'password':password})
+    assert exported.status_code==200,exported.text
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'restored-agent-calendar')
+    payload={'password':password,'envelope':exported.json()['envelope'],'confirm':False}
+    preview=api.post('/api/setup/backup/restore',json=payload)
+    assert preview.status_code==200,preview.text
+    restored=api.post('/api/setup/backup/restore',json={**payload,'confirm':True})
+    assert restored.status_code==200,restored.text
+    restored_run=api.get(P+f"/agent-runs/{run['run_id']}")
+    assert restored_run.status_code==200,restored_run.text
+    assert restored_run.json()['steps'][0]['tool']=='create_calendar_event'
+    assert restored_run.json()['steps'][0]['result']['record']['id']==event['id']
+    undone=api.post(f'/api/actions/receipts/{receipt_id}/undo',json={'approved':True})
+    assert undone.status_code==200 and undone.json()['status']=='undone'
+    with sp.db() as c:
+        assert c.execute('SELECT 1 FROM records WHERE id=?',(event['id'],)).fetchone() is None
 
 
 def test_agent_approved_reminder_uses_shared_action_engine_and_retries_without_duplicates(api,monkeypatch,tmp_path):
@@ -985,4 +1059,38 @@ def test_agent_step_schema_migrates_existing_run_without_losing_state(api, monke
     fetched = api.get(P + f"/agent-runs/{run['run_id']}")
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()['steps'][0]['status'] == 'awaiting_approval'
+
+
+def test_agent_step_schema_migrates_existing_reminder_version_to_calendar_event_tool(api,monkeypatch):
+    fake_local_planner(monkeypatch,[{
+        'summary':'Preserve an existing reminder plan.',
+        'tasks':[{'kind':'reminder','title':'Migration reminder','description':'Remain available after migration.','due':'2027-01-05T10:00:00Z'}],
+    }])
+    chat=saved(api)
+    run=plan(api,chat).json()
+    with sp.db() as c:
+        c.execute('ALTER TABLE chat_agent_steps RENAME TO chat_agent_steps_next')
+        c.execute('''CREATE TABLE chat_agent_steps(
+            run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note','create_local_reminder')),
+            arguments TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('awaiting_approval','failed','completed','cancelled')),
+            record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count>=0),
+            last_error TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(run_id,step_index)
+        )''')
+        c.execute('''INSERT INTO chat_agent_steps SELECT run_id,step_index,tool,arguments,status,record_id,created,updated,attempt_count,last_error FROM chat_agent_steps_next''')
+        c.execute('DROP TABLE chat_agent_steps_next')
+        chat_agents.ensure_tables(c)
+        definition=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_agent_steps'").fetchone()[0]
+        assert 'create_calendar_event' in definition
+        migrated=c.execute('SELECT tool,status FROM chat_agent_steps WHERE run_id=?',(run['run_id'],)).fetchone()
+        assert tuple(migrated)==('create_local_reminder','awaiting_approval')
+        assert not c.execute('PRAGMA foreign_key_check').fetchall()
+    fetched=api.get(P+f"/agent-runs/{run['run_id']}")
+    assert fetched.status_code==200 and fetched.json()['steps'][0]['tool']=='create_local_reminder'
 
