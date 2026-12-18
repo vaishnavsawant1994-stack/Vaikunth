@@ -5,6 +5,12 @@
 - Combined with the detached native Chat acceptance above, SQLite integrity is `ok`, `foreign_key_check` is empty, there are no synthetic Chat or note records, and the two note-create receipts are `undone`.
 - This accepts only the Mini native and detached native surfaces for VUAE-12-03. Tabs, local voice capture, and cross-surface request ownership are still unaccepted; VUAE-12 and v0.8 remain partial.
 
+## 2026-12-18 built-in Focus Timer web acceptance
+
+- Added Focus Timer controls to Setup Automation with 25-minute focus, 50-minute focus, and five-minute break presets, plus a validated custom duration from 1 to 180 minutes. Starting a session creates the same canonical `automation/timer` record used by the existing timer service; no separate timer store or model polling was added.
+- Actual isolated Web acceptance created a one-minute focus timer, verified its live countdown, restarted the owned backend and confirmed the same timer ID remained active, then let it expire, refreshed due items, and dismissed it. The UI showed `done` and zero due items. The synthetic record was deleted afterward and the isolated app processes were stopped.
+- `npm test`: **255 passed**. TypeScript and Vite production build passed; output JS is **661.16 KB / 192.49 KB gzip**, with the existing >500 KB chunk advisory. This is browser feature evidence only; native packaged UI and OS notification acceptance are not claimed. VUAE-03 remains partial for its outstanding notification and background-delivery gates.
+
 # Universal Action Engine development tracker
 
 ## 2026-12-18 exact-target Workspace task rename action
