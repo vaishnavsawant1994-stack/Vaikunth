@@ -1,3 +1,10 @@
+# 2026-12-18 WM-05 floating Chat visibility on Today
+
+- Launched current-source Web from commit `b905013` on isolated ports and database. Created two synthetic saved conversations through the local Chat API, opened both in the workspace, split them, and floated one pane.
+- Navigated the actual UI from Chat to Today. The floating Chat remained visible with history and an active composer over the Today dashboard. Screenshot: `web/.playwright-cli/page-2026-12-18T01-13-35-078Z.png`. The console contained informational/HTML password-field warnings and no JavaScript errors.
+- Permanently removed both synthetic conversations; the isolated SQLite database returned `integrity_check=ok`, no foreign-key violations and zero QA Chats. The exact process IDs recorded by the isolated dev launcher were stopped.
+- This adds Web dashboard-visibility evidence to VUWE-R021 only. It does not accept dragging, resizing, z-order/minimize/maximize/close, workspace restoration, or native detached windows; WM-05 and the workspace remain partial.
+
 # 2026-12-16 WM-06 native detach, local inference, and dock acceptance
 
 - Fixed detached Chat window validation to use async HTTP in the async Tauri command; the former blocking reqwest client triggered a Tokio panic. Current local regression passed scripts/test-all.ps1 (479 backend / 237 frontend, TypeScript/Vite) and scripts/test-desktop.ps1 (23 Rust, Cargo check, 3 runtime/security).
