@@ -72,3 +72,7 @@ export function closeWorkspaceTabGroup<T extends { groupId?: string }>(tabs: rea
   const closed=tabs.filter(tab=>tab.groupId===groupId);
   return {kept:tabs.filter(tab=>tab.groupId!==groupId),closed};
 }
+
+export function reconcileWorkspaceTabGroup<T extends { groupId?: string }>(tab:T,groups:readonly WorkspaceTabGroup[]):T {
+  return tab.groupId&&groups.some(group=>group.id===tab.groupId)?tab:{...tab,groupId:''};
+}

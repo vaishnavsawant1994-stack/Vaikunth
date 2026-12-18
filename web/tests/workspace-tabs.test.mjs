@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
+import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
@@ -80,4 +80,12 @@ test('groups reorder and close as a unit while keeping the closed tab records av
   const result=closeWorkspaceTabGroup(grouped,'g1');
   assert.deepEqual(result.kept.map(tab=>tab.id),['c']);
   assert.deepEqual(result.closed.map(tab=>tab.id),['a','b']);
+});
+
+test('reopening a tab clears a deleted group reference but preserves a live group assignment',()=>{
+  const groups=[{id:'live',name:'Live',color:'cyan',collapsed:false}];
+  const closed={id:'closed',groupId:'deleted',pinned:false};
+  const live={id:'live-tab',groupId:'live',pinned:false};
+  assert.equal(reconcileWorkspaceTabGroup(closed,groups).groupId,'');
+  assert.equal(reconcileWorkspaceTabGroup(live,groups),live);
 });
