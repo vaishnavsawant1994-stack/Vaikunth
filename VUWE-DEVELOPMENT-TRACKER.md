@@ -1,6 +1,6 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **3 Accepted, 2 Partial, and 88 Not accepted** out of 93 requirements. The accepted rows are VUWE-R006 (Web and native nested/top-to-bottom splits), R026 (native Dock to main), and R056 (Web and Native Control Centre workspace inventory); partial rows are R010 and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **3 Accepted, 6 Partial, and 84 Not accepted** out of 93 requirements. The accepted rows are VUWE-R006 (Web and native nested/top-to-bottom splits), R026 (native Dock to main), and R056 (Web and Native Control Centre workspace inventory); partial rows are R010, R011, R012, R013, R014, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
@@ -526,3 +526,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 - On current application source `d04b849`, an isolated Web session opened eight separate synthetic saved conversations through the Chat search UI. The actual 5-, 6-, 7-, and 8-pane presets were exercised in sequence at 1920×1300. Each preset showed the requested number of unique conversation identities; unshown conversations remained open in tabs and became visible again as pane count increased. No inference requests were sent.
 - Screenshot of the eight-pane state: `output/playwright/vuwe-five-to-eight-pane-web-2026-12-18.png`.
 - Updated `VUWE-R013` to **Partial** for the Web scenarios. Native Windows evidence is still required. WM-03 and VUWE remain partial; v0.8 remains unqualified.
+
+
+# 2026-12-18 WM-03 one-to-four-pane Web acceptance
+
+- On current application source `d04b849`, exercised the actual layout preset control with eight open synthetic conversations. Verified one pane, two side-by-side, two stacked, three columns, asymmetric three-pane primary-plus-stack, and four-pane grid; every state had the expected visible count and unique conversation identities. No inference requests were sent. Screenshots: `output/playwright/vuwe-one-to-three-pane-web-2026-12-18.png` (three-pane state) and `output/playwright/vuwe-four-pane-grid-web-2026-12-18.png` (four-pane state).
+- Updated `VUWE-R011` and `VUWE-R012` to **Partial** for Web scenarios. Keyboard navigation and Native Windows interaction remain unverified. WM-03 and VUWE remain partial; v0.8 remains unqualified.
