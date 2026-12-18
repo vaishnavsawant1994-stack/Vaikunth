@@ -2190,6 +2190,18 @@ def test_incremental_append_is_revision_checked_and_idempotent(api):
     stale={**body,'idempotency_key':str(uuid.uuid4()),'expected_count':4}
     assert api.post(P+f'/chats/{ident}/messages/append',json=stale).status_code==409
 
+def test_incremental_append_persists_assistant_provider_in_row_and_provenance_index(api):
+    chat=create(api);ident=chat['id'];assistant_id=str(uuid.uuid4())
+    meta={**chat['meta'],'provenance':{**chat['meta']['provenance'],'2':{'provider':'local','model':'qwen2.5:0.5b-instruct'}}}
+    appended=api.post(P+f'/chats/{ident}/messages/append',json={
+        'revision':chat['revision'],'expected_count':2,'idempotency_key':str(uuid.uuid4()),'meta':meta,
+        'messages':[{'id':assistant_id,'role':'assistant','content':'Local split response.','parent_id':chat['messages'][0]['id'],'provider':'local','model':'qwen2.5:0.5b-instruct'}],
+    })
+    assert appended.status_code==200,appended.text
+    assert appended.json()['meta']['provenance']['2']=={'provider':'local','model':'qwen2.5:0.5b-instruct'}
+    page=api.get(P+f'/chats/{ident}/messages',params={'offset':2,'limit':2}).json()
+    assert page['messages']==[{'id':assistant_id,'created':page['messages'][0]['created'],'role':'assistant','content':'Local split response.','parent_id':chat['messages'][0]['id'],'provider':'local','model':'qwen2.5:0.5b-instruct'}]
+
 def test_incremental_edit_preserves_older_pages_bookmarks_and_original_branch(api):
     messages=[{'id':str(uuid.uuid4()),'role':'user' if i%2==0 else 'assistant','content':f'message {i}'} for i in range(130)]
     created=api.post(P+'/chats',json={'title':'Edit branch','messages':messages,'meta':{'bookmarks':[5,105]}})

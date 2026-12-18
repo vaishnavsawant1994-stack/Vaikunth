@@ -20,3 +20,8 @@ test('split pane recalculates its virtual window when viewport size changes',()=
   assert.match(source,/observer\.observe\(box\)/);
   assert.match(source,/rowHeights\.current\.clear\(\)/);
 });
+
+test('split pane exposes an accessible jump-to-latest control and respects reduced motion',()=>{
+  assert.match(source,/<button type="button" onClick=\{jumpToLatest\}>Jump to latest<\/button>/);
+  assert.match(source,/scrollTo\(\{top:box\.scrollHeight,behavior:window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches\?'auto':'smooth'\}\)/);
+});
