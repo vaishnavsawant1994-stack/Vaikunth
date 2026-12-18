@@ -665,3 +665,8 @@ Each package must be updated with exact code and acceptance evidence as it close
 
 - In the isolated current-source Web profile, closed one clean saved Chat tab, reopened it through Reopen closed, and verified the same tab ID and canonical conversation ID were restored. Close others removed the clean blank tab while retaining the active saved conversation; Reopen closed remained available. No UI alerts.
 - Screenshot: `output/playwright/vuwe-r003-web-2026-12-19.png`. VUWE-R003 remains Partial: native, dirty-draft and pending-request safeguards, close-unpinned, group close/reopen and their restart cases are not covered by this slice.
+
+# 2026-12-19 WM-01 R003 Native close guard and reopen acceptance slice
+
+- In an isolated Tauri development profile, sent one synthetic request through Local AI (Qwen 2.5 0.5B), saved the conversation, then attempted to close with a synthetic unsaved composer draft. The warning appeared; dismissing retained the draft, saved conversation and tab identity. Cleared the draft, closed the tab, and reopened it; the same tab ID and canonical chat ID returned with both saved messages. A reload restored the eligible saved tab.
+- Pinned that saved Chat, opened a clean blank tab, and used Close unpinned. The blank tab closed while the pinned Chat remained; then unpinned the Chat. UI alerts and browser console errors: 0. Screenshot: `output/playwright/vuwe-r003-native-2026-12-19.png`. Together with the Web slice in the preceding entry, R003 remains Partial: pending-request cancellation/recovery, dirty group/tab confirm/discard, and broader restart/security cases remain open.
