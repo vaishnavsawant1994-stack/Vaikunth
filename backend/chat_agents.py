@@ -35,6 +35,7 @@ class PlanRequest(Strict):
 
 
 class ProposedTask(Strict):
+    kind: Literal['task', 'note'] = 'task'
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(min_length=1, max_length=4000)
 
@@ -75,8 +76,8 @@ class AgentPlan(Strict):
     @model_validator(mode='after')
     def local_tasks_only(self):
         if any(not safe_task(task) for task in self.tasks):
-            raise ValueError('Agent task proposals must stay within local planning and cannot request external access or execution.')
-        normalized={(task.title.casefold(),task.description.casefold()) for task in self.tasks}
+            raise ValueError('Agent proposals must stay within local planning and cannot request external access or execution.')
+        normalized={(task.kind,task.title.casefold(),task.description.casefold()) for task in self.tasks}
         if len(normalized)!=len(self.tasks):
             raise ValueError('Agent task proposals cannot contain duplicate tasks.')
         return self
@@ -114,6 +115,30 @@ def explicit_singular_task(messages):
     return None
 
 
+def explicit_singular_note(messages):
+    """Parse an exact, one-note request without asking a small model to guess JSON."""
+    for message in reversed(messages):
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        match = re.fullmatch(
+            r'\s*(?:please\s+)?(?:create|make|add)\s+(?:one|a|an|single)\s+'
+            r'(?:(?:local)\s+)?(?:knowledge\s+)?note\s*:\s*'
+            r'(.{1,160}?)\s*(?:--|\n)\s*(.{1,4000})\s*',
+            message['content'], re.I | re.S,
+        )
+        if not match:
+            return None
+        title = ' '.join(match.group(1).split()).strip(' .!?')
+        description = match.group(2).strip()
+        if not title or len(title) > 160 or not description:
+            return None
+        try:
+            note = ProposedTask(kind='note', title=title, description=description)
+            return note if safe_task(note) else None
+        except ValueError:
+            return None
+
+
 def plan_response_schema(max_tasks=5):
     schema = AgentPlan.model_json_schema()
     schema['properties']['tasks']['maxItems'] = max(1, min(5, int(max_tasks)))
@@ -122,10 +147,9 @@ def plan_response_schema(max_tasks=5):
 
 class RunDecision(Strict):
     revision: str = Field(min_length=1, max_length=64)
-    # Agent task records are stored in the shared Workspace database. Creating
-    # one from a protected chat is therefore an explicit export out of that
-    # folder's encryption scope and requires a separate per-step confirmation.
+    # Kept for API compatibility with clients that already send this field.
     allow_private_task_export: bool = False
+    allow_private_action_export: bool = False
 
 
 def ensure_tables(c):
@@ -144,7 +168,7 @@ def ensure_tables(c):
     c.execute('''CREATE TABLE IF NOT EXISTS chat_agent_steps(
         run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
         step_index INTEGER NOT NULL,
-        tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task')),
+        tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note')),
         arguments TEXT NOT NULL,
         status TEXT NOT NULL CHECK(status IN ('awaiting_approval','completed','cancelled')),
         record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
@@ -162,7 +186,7 @@ def ensure_tables(c):
         c.execute('''CREATE TABLE chat_agent_steps(
             run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
             step_index INTEGER NOT NULL,
-            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task')),
+            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note')),
             arguments TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('awaiting_approval','failed','completed','cancelled')),
             record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
@@ -180,6 +204,24 @@ def ensure_tables(c):
         c.execute('ALTER TABLE chat_agent_steps ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0')
     if 'last_error' not in columns:
         c.execute("ALTER TABLE chat_agent_steps ADD COLUMN last_error TEXT NOT NULL DEFAULT ''")
+    definition = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_agent_steps'").fetchone()[0]
+    if 'create_knowledge_note' not in definition:
+        c.execute('ALTER TABLE chat_agent_steps RENAME TO chat_agent_steps_previous')
+        c.execute('''CREATE TABLE chat_agent_steps(
+            run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note')),
+            arguments TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('awaiting_approval','failed','completed','cancelled')),
+            record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count>=0),
+            last_error TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(run_id,step_index)
+        )''')
+        c.execute('''INSERT INTO chat_agent_steps SELECT run_id,step_index,tool,arguments,status,record_id,created,updated,attempt_count,last_error FROM chat_agent_steps_previous''')
+        c.execute('DROP TABLE chat_agent_steps_previous')
 
 
 def _run(c, run_id):
@@ -199,7 +241,7 @@ def _run(c, run_id):
             'index': step['step_index'], 'tool': step['tool'],
             'arguments': json.loads(arguments), 'status': step['status'],
             'attempt_count': step['attempt_count'], 'last_error': step['last_error'],
-            'result': ({'task': record, 'action_receipt_id': action_receipt['id'] if action_receipt else ''} if record else None),
+            'result': ({'record': record, 'task': record if step['tool'] == 'create_workspace_task' else None, 'action_receipt_id': action_receipt['id'] if action_receipt else ''} if record else None),
         })
     run_status = row['status']
     statuses = [step['status'] for step in steps]
@@ -239,7 +281,7 @@ def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
             arguments = task.model_dump_json()
             arguments = cw.protect_private_json(c, item['meta']['folder'], f'agent-run:{run_id}:step:{index}', arguments)
             c.execute('INSERT INTO chat_agent_steps(run_id,step_index,tool,arguments,status,record_id,created,updated) VALUES (?,?,?,?,?,?,?,?)', (
-                run_id, index, 'create_workspace_task', arguments,
+                run_id, index, 'create_knowledge_note' if task.kind == 'note' else 'create_workspace_task', arguments,
                 'awaiting_approval', None, now, now,
             ))
         sp.audit(c, 'chat_agent_plan_created', 'workspace', run_id)
@@ -264,7 +306,10 @@ def existing_plan(chat_id, request_id, revision, model):
 @router.get('/agents/tools')
 def tools(request: Request):
     voice.guard(request)
-    return {'tools': [{'name': 'create_workspace_task', 'description': 'Create one local Workspace task through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical task and durable Action Engine receipt.'}]}
+    return {'tools': [
+        {'name': 'create_workspace_task', 'description': 'Create one local Workspace task through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical task and durable Action Engine receipt.'},
+        {'name': 'create_knowledge_note', 'description': 'Create one local Knowledge note through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical Knowledge note and durable Action Engine receipt.'},
+    ]}
 
 
 @router.get('/chats/{chat_id}/agent-runs')
@@ -313,13 +358,14 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             return _run(c, run_id)
         if item['meta']['archived'] or item['meta']['deleted']:
             raise HTTPException(409, 'Restore this conversation before approving an agent action.')
-        if cw.folder_is_key_protected(c, item['meta']['folder']) and not body.allow_private_task_export:
-            raise HTTPException(403, 'This task would copy protected chat content into the shared Workspace. Confirm the private-data export for this step to continue.')
+        if cw.folder_is_key_protected(c, item['meta']['folder']) and not (body.allow_private_task_export or body.allow_private_action_export):
+            message = ('This note would copy protected chat content outside its encryption scope.' if step['tool'] == 'create_knowledge_note' else 'This task would copy protected chat content into the shared Workspace.')
+            raise HTTPException(403, message + ' Confirm the private-data export for this step to continue.')
         if body.revision != run['revision'] or item['revision'] != run['revision']:
             raise HTTPException(409, 'Conversation changed since this plan. Generate a fresh plan before approving actions.')
         if run['status'] not in ('awaiting_approval', 'failed') or step['status'] not in ('awaiting_approval', 'failed'):
             raise HTTPException(409, 'This agent step is no longer awaiting approval.')
-        if step['tool'] != 'create_workspace_task':
+        if step['tool'] not in ('create_workspace_task', 'create_knowledge_note'):
             raise HTTPException(403, 'This tool is not in the restricted local registry.')
         arguments = cw.reveal_private_json(c, item['meta']['folder'], f"agent-run:{run_id}:step:{step_index}", step['arguments'])
         args = ProposedTask.model_validate_json(arguments)
@@ -328,8 +374,11 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
         now = sp.now()
         attempts = step['attempt_count'] + 1
         action_key = str(uuid.uuid5(uuid.UUID(run_id), f"step:{step_index}"))
+        is_note = step['tool'] == 'create_knowledge_note'
+        if is_note != (args.kind == 'note'):
+            raise HTTPException(409, 'Saved Agent action type does not match its proposal.')
         action = ua.ExecuteActionRequest(
-            action='task.create', title=args.title, content=args.description, tags='supervised-agent',
+            action='note.create' if is_note else 'task.create', title=args.title, content=args.description, tags='' if is_note else 'supervised-agent',
             idempotency_key=action_key, approved=True,
         )
         try:
@@ -347,16 +396,16 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             message = message[:500] or 'Local task creation failed.'
             c.execute("UPDATE chat_agent_steps SET status='failed',record_id=NULL,attempt_count=?,last_error=?,updated=? WHERE run_id=? AND step_index=?", (attempts, message, now, run_id, step_index))
             c.execute("UPDATE chat_agent_runs SET status='awaiting_approval',updated=? WHERE run_id=?", (now, run_id))
-            sp.audit(c, 'chat_agent_task_failed', 'workspace', run_id)
+            sp.audit(c, 'chat_agent_action_failed' if is_note else 'chat_agent_task_failed', 'knowledge' if is_note else 'workspace', run_id)
             return _run(c, run_id)
         c.execute("UPDATE chat_agent_steps SET status='completed',record_id=?,attempt_count=?,last_error='',updated=? WHERE run_id=? AND step_index=?", (record_id, attempts, now, run_id, step_index))
         remaining = c.execute("SELECT COUNT(*) FROM chat_agent_steps WHERE run_id=? AND status='awaiting_approval'", (run_id,)).fetchone()[0]
         failed = c.execute("SELECT COUNT(*) FROM chat_agent_steps WHERE run_id=? AND status='failed'", (run_id,)).fetchone()[0]
         run_status = 'completed' if remaining == 0 and failed == 0 else 'awaiting_approval'
         c.execute('UPDATE chat_agent_runs SET status=?,updated=? WHERE run_id=?', (run_status, now, run_id))
-        sp.audit(c, 'chat_agent_task_created', 'workspace', record_id)
+        sp.audit(c, 'chat_agent_action_created' if is_note else 'chat_agent_task_created', 'knowledge' if is_note else 'workspace', record_id)
         if cw.folder_is_key_protected(c, item['meta']['folder']):
-            sp.audit(c, 'chat_agent_private_task_export_approved', 'workspace', run_id)
+            sp.audit(c, 'chat_agent_private_action_export_approved' if is_note else 'chat_agent_private_task_export_approved', 'knowledge' if is_note else 'workspace', run_id)
         return _run(c, run_id)
 
 

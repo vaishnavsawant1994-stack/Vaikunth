@@ -2340,10 +2340,12 @@ def restore_snapshot(c,snapshot,validated,confirm):
             steps=[]
             for index,step in enumerate(raw_steps):
                 step_status=step['status'];attempt_count=step.get('attempt_count',0);last_error=step.get('last_error','')
-                if step['step_index']!=index or step['tool']!='create_workspace_task' or step_status not in ('awaiting_approval','failed','completed','cancelled') or type(attempt_count) is not int or not 0<=attempt_count<=10000 or not isinstance(last_error,str) or len(last_error)>500:raise ValueError()
+                if step['step_index']!=index or step['tool'] not in ('create_workspace_task','create_knowledge_note') or step_status not in ('awaiting_approval','failed','completed','cancelled') or type(attempt_count) is not int or not 0<=attempt_count<=10000 or not isinstance(last_error,str) or len(last_error)>500:raise ValueError()
                 args=chat_agents.ProposedTask.model_validate_json(step['arguments']);record_id=str(uuid.UUID(step['record_id'])) if step['record_id'] else None
+                if (step['tool']=='create_knowledge_note') != (args.kind=='note'):raise ValueError()
                 if (step_status=='completed')!=(record_id is not None) or (step_status=='failed')!=(bool(last_error) and record_id is None) or len(str(step['created']))>64 or len(str(step['updated']))>64:raise ValueError()
-                if record_id and (record_id not in rec or rec[record_id].module!='workspace' or rec[record_id].kind!='task'):raise ValueError()
+                expected=('knowledge','note') if step['tool']=='create_knowledge_note' else ('workspace','task')
+                if record_id and (record_id not in rec or (rec[record_id].module,rec[record_id].kind)!=expected):raise ValueError()
                 steps.append({'step_index':index,'tool':step['tool'],'arguments':args.model_dump_json(),'status':step_status,'record_id':record_id,'created':str(step['created']),'updated':str(step['updated']),'attempt_count':attempt_count,'last_error':last_error})
             statuses=[step['status'] for step in steps]
             if (status=='completed' and any(x!='completed' for x in statuses)) or (status=='cancelled' and ('awaiting_approval' in statuses or 'failed' in statuses or 'cancelled' not in statuses)) or (status=='awaiting_approval' and 'awaiting_approval' not in statuses) or (status=='failed' and ('failed' not in statuses or 'awaiting_approval' in statuses)):raise ValueError()
