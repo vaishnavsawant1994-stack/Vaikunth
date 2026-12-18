@@ -268,6 +268,15 @@ def test_agent_approved_reminder_uses_shared_action_engine_and_retries_without_d
     assert restored_run.status_code==200,restored_run.text
     assert restored_run.json()['steps'][0]['tool']=='create_local_reminder'
     assert restored_run.json()['steps'][0]['result']['record']['id']==record_id
+    undo=api.post(f'/api/actions/receipts/{receipt_id}/undo',json={'approved':True})
+    assert undo.status_code==200 and undo.json()['status']=='undone'
+    replay=api.post(f'/api/actions/receipts/{receipt_id}/undo',json={'approved':True})
+    assert replay.status_code==200 and replay.json()['status']=='undone'
+    undone_run=api.get(P+f"/agent-runs/{run['run_id']}")
+    assert undone_run.status_code==200
+    assert undone_run.json()['steps'][0]['result']['action_receipt_status']=='undone'
+    with sp.db() as c:
+        assert c.execute('SELECT 1 FROM records WHERE id=?',(record_id,)).fetchone() is None
 
 
 def test_agent_exact_singular_task_is_previewed_and_approved_without_model_guessing(api,monkeypatch):

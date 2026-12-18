@@ -281,12 +281,12 @@ def _run(c, run_id):
         arguments = cw.reveal_private_json(c, folder_id, f"agent-run:{run_id}:step:{step['step_index']}", step['arguments'])
         record = sp.get_record(c, step['record_id']) if step['record_id'] else None
         action_key = str(uuid.uuid5(uuid.UUID(run_id), f"step:{step['step_index']}"))
-        action_receipt = c.execute('SELECT id FROM action_receipts WHERE idempotency_key=?', (action_key,)).fetchone()
+        action_receipt = c.execute('SELECT id,status FROM action_receipts WHERE idempotency_key=?', (action_key,)).fetchone()
         steps.append({
             'index': step['step_index'], 'tool': step['tool'],
             'arguments': json.loads(arguments), 'status': step['status'],
             'attempt_count': step['attempt_count'], 'last_error': step['last_error'],
-            'result': ({'record': record, 'task': record if step['tool'] == 'create_workspace_task' else None, 'action_receipt_id': action_receipt['id'] if action_receipt else ''} if record else None),
+            'result': ({'record': record, 'task': record if step['tool'] == 'create_workspace_task' else None, 'action_receipt_id': action_receipt['id'], 'action_receipt_status': action_receipt['status']} if action_receipt else ({'record':record,'task':record if step['tool']=='create_workspace_task' else None,'action_receipt_id':'','action_receipt_status':''} if record else None)),
         })
     run_status = row['status']
     statuses = [step['status'] for step in steps]
