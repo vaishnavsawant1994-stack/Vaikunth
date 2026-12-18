@@ -11,10 +11,16 @@
 - Actual isolated Web acceptance created a one-minute focus timer, verified its live countdown, restarted the owned backend and confirmed the same timer ID remained active, then let it expire, refreshed due items, and dismissed it. The UI showed `done` and zero due items. The synthetic record was deleted afterward and the isolated app processes were stopped.
 - `npm test`: **255 passed**. TypeScript and Vite production build passed; output JS is **661.16 KB / 192.49 KB gzip**, with the existing >500 KB chunk advisory. This is browser feature evidence only; native packaged UI and OS notification acceptance are not claimed. VUAE-03 remains partial for its outstanding notification and background-delivery gates.
 
+## 2026-12-18 current-source native Focus Timer and Stopwatch acceptance
+
+- Ran the current source (`73ca33c`) in an actual Tauri development window with isolated data at `.local/qa-native-focus-stopwatch-20261218/data` and WebView2 profile. Stopwatch Start advanced to 1.3 seconds, then continued across navigation to Today and back to Setup Automation (4.1 seconds), Pause froze it, and Reset returned it to zero.
+- The same native window created a one-minute Focus Timer through Setup Automation. The canonical timer record reached `Timer finished`; Refresh due items surfaced it, Dismiss changed it to `done`, and the synthetic record was deleted. SQLite integrity was `ok`, FK violations **0**, remaining Focus Timer records **0**. Screenshot: `.local/qa-native-focus-stopwatch-20261218/automation-focus-timer.png`.
+- This accepts the exact native development-window workflows only; no installed-package Stopwatch acceptance or closed-app timer delivery is claimed. All Tauri and Vite processes launched for this run were stopped. Exact-source Windows CI for `73ca33c` is still in progress.
+
 ## 2026-12-18 built-in Stopwatch web acceptance
 
 - Added a foreground Stopwatch to Setup Automation with Start, Pause, and Reset. It measures elapsed time against the monotonic browser clock and formats hours, minutes, seconds, and tenths. A module-scoped in-memory session keeps the stopwatch running across Vaikunth page and setup navigation; it resets on reload or app close and has no background-runtime claim.
-- Actual isolated Web interaction observed the counter advance, navigation to Today and back preserve the running timer, Pause freeze its value, and Reset return it to zero; browser console had zero errors and warnings. `npm test`: **258 passed** (including invalid timer-date and non-monotonic stopwatch-clock guards); TypeScript/Vite production build passed (**662.56 KB JS / 192.82 KB gzip**, existing >500 KB chunk advisory). Item VUAE-03-11 is Accepted for this exact Web workflow. VUAE-03 remains partial for packaged notification and background delivery requirements.
+- Actual isolated Web interaction observed the counter advance, navigation to Today and back preserve the running timer, Pause freeze its value, and Reset return it to zero; browser console had zero errors and warnings. `npm test`: **258 passed** (including invalid timer-date and non-monotonic stopwatch-clock guards); TypeScript/Vite production build passed (**662.89 KB JS / 192.92 KB gzip**, existing >500 KB chunk advisory). Item VUAE-03-11 is Accepted for this exact Web workflow. VUAE-03 remains partial for packaged notification and background delivery requirements.
 
 # Universal Action Engine development tracker
 
