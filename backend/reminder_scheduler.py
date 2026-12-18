@@ -51,10 +51,10 @@ def _due_events(c):
             continue
         if record.status != 'active' or due > now:
             continue
-        # Repeating calendar events retain their original local-time cadence.
-        # Deliver only the latest due occurrence after a missed interval rather
-        # than flooding the user with every occurrence missed while offline.
-        if row['module'] == 'communication' and record.repeat_days:
+        # Repeating reminders and calendar events retain their original
+        # cadence. Deliver only the latest due occurrence after a missed
+        # interval rather than flooding the user with every missed occurrence.
+        if record.repeat_days and (record.kind == 'reminder' or row['module'] == 'communication'):
             interval = timedelta(days=record.repeat_days)
             due += ((now - due) // interval) * interval
         due_text = due.astimezone(timezone.utc).isoformat()

@@ -74,6 +74,36 @@ def test_recurring_calendar_event_gets_one_claim_per_latest_occurrence(monkeypat
     assert second == [{'event_id': second_occurrence, 'kind': 'calendar_event'}]
 
 
+def test_recurring_reminder_gets_one_claim_per_latest_occurrence(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
+    class FixedDateTime(datetime):
+        current = datetime(2027, 1, 15, 10, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz) if tz else cls.current.replace(tzinfo=None)
+
+    monkeypatch.setattr(reminder_scheduler, 'datetime', FixedDateTime)
+    client = TestClient(main.app)
+    due = '2027-01-01T09:00:00+00:00'
+    reminder = sp.Record(module='automation', kind='reminder', title='Weekly check-in', content='Private text', due=due, repeat_days=7)
+    reminder_id = str(uuid.uuid4())
+    at = sp.now()
+    with sp.db() as db:
+        db.execute('INSERT INTO records VALUES (?,?,?,?,?)', (reminder_id, reminder.module, reminder.model_dump_json(), at, at))
+
+    owner = str(uuid.uuid4())
+    first = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner}).json()['claims']
+    first_occurrence = hashlib.sha256(f"{reminder_id}\0{datetime(2027, 1, 15, 9, tzinfo=timezone.utc).isoformat()}".encode()).hexdigest()
+    assert first == [{'event_id': first_occurrence, 'kind': 'reminder'}]
+    assert client.post('/api/scheduler/reminders/ack', json={'owner_id': owner, 'event_id': first_occurrence}).status_code == 200
+
+    FixedDateTime.current = datetime(2027, 1, 22, 10, tzinfo=timezone.utc)
+    second = client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())}).json()['claims']
+    second_occurrence = hashlib.sha256(f"{reminder_id}\0{datetime(2027, 1, 22, 9, tzinfo=timezone.utc).isoformat()}".encode()).hexdigest()
+    assert second == [{'event_id': second_occurrence, 'kind': 'reminder'}]
+
+
 def test_reminder_delivery_is_exclusive_and_acknowledgement_is_idempotent(monkeypatch, tmp_path):
     monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
     client = TestClient(main.app)
