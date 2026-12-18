@@ -330,6 +330,13 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 - Exact-source CI is pending for the new implementation commit. No physical-device, installed-package, external-calendar, or powered-off delivery claim is made.
 
 
+## 2026-12-18 installed detached-Chat Action Desk acceptance
+
+- Using the isolated installation of the exact CI-generated unsigned package from source commit `a64e20bedaf0a1f90e4124ca06ed91a02a8e238d` (same package used for installed note-append acceptance), opened a synthetic saved, unscoped Local-only conversation in a native detached Tauri window.
+- In that detached window, previewed a synthetic Knowledge note. The canonical Knowledge query showed no record before approval; after approval, it returned the note by its canonical ID. The Action Desk Undo removed it. No Chat history was included in the action request. The WebView recorded **0 page/console errors**.
+- Removed all synthetic conversations created during this detached-window QA from the isolated profile. SQLite `integrity_check` returned `ok`, `foreign_key_check` returned no rows, and no synthetic conversations or notes remained. The one expected `note.create / undone` receipt is isolated in the QA profile.
+- This accepts only the installed native detached-Chat surface for VUAE-12-03. Tabs, Mini Vaikunth native package, voice capture, and cross-surface request ownership remain open; VUAE-12 and v0.8 remain partial.
+
 ## 2026-12-18 Action Desk append to canonical Knowledge notes
 
 - Added `note.append` to the common deterministic Action Engine registry. Syntax is explicit: `Append to note: <exact title> with content: <text>`. Preview resolves exactly one active canonical Knowledge note; missing, duplicate, stale-revision, malformed and over-bound requests are rejected. Approval is required, retries reuse the idempotency key and canonical note ID, and append preserves the existing content with a newline separator where needed.
