@@ -1,3 +1,8 @@
+# 2026-12-18 CHAT-N honor explicit singular task requests
+
+- Follow-up to schema-constrained planning: `requested_task_limit` detects a clearly singular latest user request and sets the Ollama JSON Schema `tasks.maxItems` to one; multi-task requests retain the five-task bound. The prompt also instructs the model not to invent review/report follow-ups. Strict plan validation and per-task approval remain unchanged.
+- `backend/tests/test_chat_agents.py`: **24 passed**. Actual isolated local API inference with `qwen2.5:0.5b-instruct` returned exactly one task for `Create one local task ...`, with zero tasks before approval, SQLite integrity `ok`, and no FK violations. Actual Web UI on this source showed `awaiting_approval · 0/1 tasks completed`, then cancelled the unapproved step. Isolated DB: one cancelled run/step, zero Workspace records, integrity `ok`, no FK violations. No cloud request or owner data was used.
+- `scripts/test-all.ps1`: **504 backend / 262 frontend tests passed**, TypeScript and Vite passed (**663.97 KB JS / 193.25 KB gzip**, existing >500 KB advisory). CHAT-N remains Partial; native and installed-package Agent acceptance and broader workflows remain open.
 # 2026-12-18 CHAT-N current-source Web Agent plan and cancellation
 
 - On source commit `9e7aa74`, the actual isolated Web UI opened a synthetic saved, Local-only Agent Chat and ran **Plan local tasks** with the installed `qwen2.5:0.5b-instruct` model. Unlike the earlier generic-JSON attempt, the schema-constrained request returned a visible plan and the UI stated that no task was created before approval.

@@ -110,9 +110,18 @@ def test_agent_planner_sends_the_strict_plan_schema_to_ollama(api, monkeypatch):
     assert schema['type']=='object'
     assert set(schema['required'])=={'summary','tasks'}
     assert schema['additionalProperties'] is False
+    task_list=schema['properties']['tasks']
+    assert task_list['maxItems']==1
     task_schema=schema['$defs']['ProposedTask']
     assert set(task_schema['required'])=={'title','description'}
     assert task_schema['additionalProperties'] is False
+
+
+def test_agent_plan_task_limit_tracks_explicit_singular_user_request():
+    assert chat_agents.requested_task_limit([{'role':'user','content':'Create one local task to review this.'}])==1
+    assert chat_agents.requested_task_limit([{'role':'user','content':'Please make a task for this.'}])==1
+    assert chat_agents.requested_task_limit([{'role':'user','content':'Plan several distinct tasks for this project.'}])==5
+    assert chat_agents.requested_task_limit([{'role':'assistant','content':'Create one task.'}])==5
 
 
 def test_agent_planning_decrypts_protected_chat_messages_before_local_inference(api, monkeypatch):

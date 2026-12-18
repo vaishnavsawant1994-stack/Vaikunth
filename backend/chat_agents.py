@@ -82,6 +82,21 @@ class AgentPlan(Strict):
         return self
 
 
+def requested_task_limit(messages):
+    """Bound explicit singular task requests to one reviewable proposal."""
+    singular = re.compile(r'\b(?:one|single|a|an|1)\s+(?:(?:local|workspace|follow[- ]up|concrete)\s+){0,3}tasks?\b', re.I)
+    for message in reversed(messages):
+        if message.get('role') == 'user' and isinstance(message.get('content'), str):
+            return 1 if singular.search(message['content']) else 5
+    return 5
+
+
+def plan_response_schema(max_tasks=5):
+    schema = AgentPlan.model_json_schema()
+    schema['properties']['tasks']['maxItems'] = max(1, min(5, int(max_tasks)))
+    return schema
+
+
 class RunDecision(Strict):
     revision: str = Field(min_length=1, max_length=64)
     # Agent task records are stored in the shared Workspace database. Creating
