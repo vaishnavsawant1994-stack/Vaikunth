@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -31,6 +32,7 @@ class ActionPreview(BaseModel):
     action:Literal['task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','note.append','document.create','preference.remember','reminder.create','reminder.cancel','reminder.reschedule','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open']
     title:str=Field(min_length=1,max_length=160)
     content:str=Field(min_length=1,max_length=50000)
+    tags:str=Field('',max_length=200)
     due:str=''
     repeat_days:int=Field(default=0,ge=0,le=365)
     parent_id:str=Field('',max_length=36)
@@ -376,11 +378,21 @@ def compound_execute(request:CompoundExecuteRequest,http_request:Request):
 
 @router.post('/execute',status_code=201)
 def execute(request:ExecuteActionRequest,http_request:Request):
+    return _execute_action(request, http_request, None)
+
+
+def execute_in_transaction(request:ExecuteActionRequest,http_request:Request,connection):
+    """Execute an approved action inside a caller-owned SQLite transaction."""
+    return _execute_action(request, http_request, connection)
+
+
+def _execute_action(request:ExecuteActionRequest,http_request:Request,connection):
     voice.guard(http_request)
     if request.approved is not True:raise HTTPException(403,'Review the action and approve it before execution.')
     spec=REGISTRY.get(request.action)
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
+    if request.action!='task.create' and request.tags:raise HTTPException(422,'Only task creation accepts tags.')
     if request.action!='reminder.create' and request.repeat_days:raise HTTPException(422,'Only reminders accept a repeat interval.')
     if request.action not in ('task.create','task.reschedule','milestone.create','reminder.create','reminder.reschedule','alarm.create','timer.create','calendar_event.create') and request.due:raise HTTPException(422,'This action does not accept a due time.')
     if request.action!='task.create' and request.parent_id:raise HTTPException(422,'Only Workspace tasks accept a parent list or task.')
@@ -398,10 +410,15 @@ def execute(request:ExecuteActionRequest,http_request:Request):
                 raise HTTPException(422,'The fixed Notepad action does not accept custom application names, paths, arguments, or extra data.')
             record=None
         else:
-            record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,repeat_days=request.repeat_days,parent_id=request.parent_id,project_id=request.project_id))
+            record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,repeat_days=request.repeat_days,parent_id=request.parent_id,project_id=request.project_id,tags=request.tags))
     payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action in ('task.reschedule','reminder.reschedule') else '', 'new_title':request.content if request.action in ('task.rename','list.rename') else '', 'appended_content':request.content if request.action=='note.append' else ''},sort_keys=True,separators=(',',':')).encode()).hexdigest()
-    with sp.db() as c:
-        c.execute('BEGIN IMMEDIATE')
+    # Supervised Agent steps call this with their already-locked SQLite
+    # connection so the canonical record, Action Engine receipt, and Agent
+    # step completion commit or roll back together. HTTP calls keep their own
+    # transaction and authentication path.
+    with (sp.db() if connection is None else nullcontext(connection)) as c:
+        if connection is None:
+            c.execute('BEGIN IMMEDIATE')
         prior=c.execute('SELECT id,action,payload_hash,result_json,status FROM action_receipts WHERE idempotency_key=?',(request.idempotency_key,)).fetchone()
         if prior:
             if prior['payload_hash']!=payload_hash:raise HTTPException(409,'This action idempotency key was already used for different content.')

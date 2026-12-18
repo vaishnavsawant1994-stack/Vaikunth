@@ -77,11 +77,17 @@ def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkey
     result1 = first.json()
     assert result1['completed_steps'] == 1 and result1['status'] == 'awaiting_approval'
     task_id = result1['steps'][0]['result']['task']['id']
+    action_receipt_id = result1['steps'][0]['result']['action_receipt_id']
+    assert action_receipt_id
     retried = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': chat['revision']})
     assert retried.status_code == 200 and retried.json()['steps'][0]['result']['task']['id'] == task_id
     with sp.db() as c:
         tasks = [json.loads(row[0]) for row in c.execute("SELECT payload FROM records WHERE module='workspace'")]
-        assert len(tasks) == 1 and tasks[0]['kind'] == 'task'
+        assert len(tasks) == 1 and tasks[0]['kind'] == 'task' and tasks[0]['tags'] == 'supervised-agent'
+        receipt = c.execute("SELECT id,action,status,result_json FROM action_receipts WHERE id=?", (action_receipt_id,)).fetchone()
+        assert receipt['action'] == 'task.create' and receipt['status'] == 'completed'
+        assert json.loads(receipt['result_json'])['record_id'] == task_id
+        assert c.execute("SELECT COUNT(*) FROM action_receipts WHERE action='task.create'").fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created' AND record_id=?", (task_id,)).fetchone()[0] == 1
 
     second = api.post(P + f"/agent-runs/{run['run_id']}/steps/1/approve", json={'revision': chat['revision']})
@@ -285,12 +291,15 @@ def test_concurrent_duplicate_approvals_create_one_local_task(api, monkeypatch):
         responses = list(pool.map(lambda _: approve(), range(2)))
     assert [response.status_code for response in responses] == [200, 200]
     task_ids = {response.json()['steps'][0]['result']['task']['id'] for response in responses}
+    receipt_ids = {response.json()['steps'][0]['result']['action_receipt_id'] for response in responses}
     assert len(task_ids) == 1
+    assert len(receipt_ids) == 1 and '' not in receipt_ids
     with sp.db() as c:
         tasks = c.execute("SELECT id,payload FROM records WHERE module='workspace'").fetchall()
         assert len(tasks) == 1
         assert tasks[0]['id'] in task_ids
         assert json.loads(tasks[0]['payload'])['kind'] == 'task'
+        assert c.execute("SELECT COUNT(*) FROM action_receipts WHERE action='task.create'").fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created'").fetchone()[0] == 1
 
 
@@ -307,6 +316,8 @@ def test_approval_retry_after_api_restart_returns_the_committed_task(api, monkey
     approved = api.post(endpoint, json={'revision': chat['revision']})
     assert approved.status_code == 200, approved.text
     task_id = approved.json()['steps'][0]['result']['task']['id']
+    action_receipt_id = approved.json()['steps'][0]['result']['action_receipt_id']
+    assert action_receipt_id
     api.close()
 
     # Reopen the API against the same fixture database, then safely retry.
@@ -317,10 +328,12 @@ def test_approval_retry_after_api_restart_returns_the_committed_task(api, monkey
     retried = restarted.post(endpoint, json={'revision': chat['revision']})
     assert retried.status_code == 200, retried.text
     assert retried.json()['steps'][0]['result']['task']['id'] == task_id
+    assert retried.json()['steps'][0]['result']['action_receipt_id'] == action_receipt_id
     with sp.db() as c:
         assert c.execute("SELECT COUNT(*) FROM records WHERE id=? AND module='workspace'", (task_id,)).fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created' AND record_id=?", (task_id,)).fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM action_receipts WHERE id=? AND action='task.create'", (action_receipt_id,)).fetchone()[0] == 1
     restarted.close()
 
 
@@ -623,6 +636,8 @@ def test_agent_plan_and_approved_task_survive_encrypted_backup_restore(api, monk
     run = plan(api, chat).json()
     approved = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': chat['revision']})
     assert approved.status_code == 200, approved.text
+    action_receipt_id = approved.json()['steps'][0]['result']['action_receipt_id']
+    assert action_receipt_id
 
     password = 'synthetic-agent-backup-passphrase'
     exported = api.post('/api/setup/backup/export', json={'password': password})
@@ -640,6 +655,13 @@ def test_agent_plan_and_approved_task_survive_encrypted_backup_restore(api, monk
     assert restored.status_code == 200, restored.text
     assert restored.json()['status'] == 'completed'
     assert restored.json()['steps'][0]['result']['task']['title'] == 'Verify backup continuity'
+    assert restored.json()['steps'][0]['result']['action_receipt_id'] == action_receipt_id
+    retry = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': chat['revision']})
+    assert retry.status_code == 200, retry.text
+    assert retry.json()['steps'][0]['result']['action_receipt_id'] == action_receipt_id
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM action_receipts WHERE id=? AND action='task.create'", (action_receipt_id,)).fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace' AND json_extract(payload,'$.title')='Verify backup continuity'").fetchone()[0] == 1
 
 
 def test_agent_failed_step_is_durable_retryable_and_survives_backup(api, monkeypatch, tmp_path):

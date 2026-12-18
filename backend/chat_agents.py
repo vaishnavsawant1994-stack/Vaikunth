@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from backend import setup_platform as sp, voice
+from backend import setup_platform as sp, voice, universal_actions as ua
 from backend import chat_workspace as cw
 
 router = APIRouter(prefix='/api/chat-workspace')
@@ -193,11 +193,13 @@ def _run(c, run_id):
     for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index', (run_id,)):
         arguments = cw.reveal_private_json(c, folder_id, f"agent-run:{run_id}:step:{step['step_index']}", step['arguments'])
         record = sp.get_record(c, step['record_id']) if step['record_id'] else None
+        action_key = str(uuid.uuid5(uuid.UUID(run_id), f"step:{step['step_index']}"))
+        action_receipt = c.execute('SELECT id FROM action_receipts WHERE idempotency_key=?', (action_key,)).fetchone()
         steps.append({
             'index': step['step_index'], 'tool': step['tool'],
             'arguments': json.loads(arguments), 'status': step['status'],
             'attempt_count': step['attempt_count'], 'last_error': step['last_error'],
-            'result': ({'task': record} if record else None),
+            'result': ({'task': record, 'action_receipt_id': action_receipt['id'] if action_receipt else ''} if record else None),
         })
     run_status = row['status']
     statuses = [step['status'] for step in steps]
@@ -325,14 +327,22 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             raise HTTPException(409, 'This saved plan contains a task requiring external access or execution. Generate a fresh plan before approving actions.')
         now = sp.now()
         attempts = step['attempt_count'] + 1
+        action_key = str(uuid.uuid5(uuid.UUID(run_id), f"step:{step_index}"))
+        action = ua.ExecuteActionRequest(
+            action='task.create', title=args.title, content=args.description, tags='supervised-agent',
+            idempotency_key=action_key, approved=True,
+        )
         try:
-            task = sp.validate_record(sp.Record(
-                module='workspace', kind='task', title=args.title,
-                content=args.description, tags='supervised-agent',
-            ))
-            record_id = str(uuid.uuid4())
-            c.execute('INSERT INTO records VALUES (?,?,?,?,?)', (record_id, task.module, task.model_dump_json(), now, now))
+            # Protect the Agent failure record from any partial action writes.
+            # The receipt and Workspace task are committed atomically with the
+            # step state by this request's existing transaction.
+            c.execute('SAVEPOINT agent_action')
+            result = ua.execute_in_transaction(action, request, c)
+            c.execute('RELEASE SAVEPOINT agent_action')
+            record_id = result['record']['id']
         except (HTTPException, sqlite3.Error) as exc:
+            c.execute('ROLLBACK TO SAVEPOINT agent_action')
+            c.execute('RELEASE SAVEPOINT agent_action')
             message = str(exc.detail) if isinstance(exc, HTTPException) else 'Local task storage failed; review storage and retry.'
             message = message[:500] or 'Local task creation failed.'
             c.execute("UPDATE chat_agent_steps SET status='failed',record_id=NULL,attempt_count=?,last_error=?,updated=? WHERE run_id=? AND step_index=?", (attempts, message, now, run_id, step_index))
