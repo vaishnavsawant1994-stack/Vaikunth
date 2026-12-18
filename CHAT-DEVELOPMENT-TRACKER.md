@@ -1,3 +1,10 @@
+# 2026-12-18 CHAT-I Gemini live connectivity verification
+
+- Using the owner-approved limit of three synthetic checks, the configured Gemini catalog endpoint returned available text models. No key or private chat content was logged or sent.
+- The current `generateContent` route for `gemini-3.8-flash` timed out at 120 seconds. A stateless `interactions` request (`store:false`) returned HTTP 503 `service_unavailable`; a final `generateContent` check with `gemini-3.5-flash` timed out at 40 seconds. No request succeeded, so no live Gemini response is accepted.
+- These calls used only synthetic connectivity strings through the existing credential, with no saved Chat, folder context, or owner content. The code returned explicit provider failure/timeout and made no Local AI fallback. Google's current documentation identifies Interactions as its recommended new API and confirms `store:false` for stateless requests, while `generateContent` remains supported: https://aistudio.google.com/docs/interactions-overview.
+- This is an account/provider availability blocker, not proof of a code defect in the documented request formats. CHAT-I remains Partial pending a successful authorized Air AI response and the separate cancellation, recovery, package, and cross-surface gates. No further Gemini requests are authorized or needed for this finding.
+
 # 2026-12-18 CHAT-N honor explicit singular task requests
 
 - Follow-up to schema-constrained planning: `requested_task_limit` detects a clearly singular latest user request and sets the Ollama JSON Schema `tasks.maxItems` to one; multi-task requests retain the five-task bound. The prompt also instructs the model not to invent review/report follow-ups. Strict plan validation and per-task approval remain unchanged.
