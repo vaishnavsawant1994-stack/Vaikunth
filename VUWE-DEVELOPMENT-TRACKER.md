@@ -1,6 +1,10 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **15 Accepted, 0 Partial, and 78 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R010-R021, R026, and R056. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **16 Accepted, 0 Partial, and 77 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R007, R010-R021, R026, and R056. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+
+# 2026-12-18 WM-02 split resizing, transfer, and pane swap acceptance
+
+- Current-source Web Chromium and native Tauri development-window acceptance for R007 used only synthetic saved conversations. Both runtime surfaces passed pointer and keyboard divider adjustment, pane swap with stable canonical IDs, float/dock transfer with the draft preserved, and dismissed-close cancellation with the pane/draft preserved. Ratios and native workspace layout were restored. The focused `workspace-docking` model regression passed **4/4**; Web page errors 0, native page errors 0. Screenshots: `output/playwright/vuwe-r007-web-split-resize-swap-2026-12-18.png`, `output/playwright/vuwe-r007-web-split-transfer-2026-12-18.png`, `output/playwright/vuwe-r007-native-split-resize-swap-2026-12-18.png`, `output/playwright/vuwe-r007-native-split-transfer-2026-12-18.png`. Isolated Web synthetic records were purged and SQLite integrity/FK checks passed. VUWE-R007 is Accepted for Web + Tauri development-window behavior; installed-package qualification remains separate.
 
 # 2026-12-18 WM-05 floating geometry Web and native viewport acceptance
 
