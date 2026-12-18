@@ -1,6 +1,6 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **3 Accepted, 6 Partial, and 84 Not accepted** out of 93 requirements. The accepted rows are VUWE-R006 (Web and native nested/top-to-bottom splits), R026 (native Dock to main), and R056 (Web and Native Control Centre workspace inventory); partial rows are R010, R011, R012, R013, R014, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **4 Accepted, 5 Partial, and 84 Not accepted** out of 93 requirements. The accepted rows are VUWE-R006 (Web and native nested/top-to-bottom splits), R014 (nine-pane grid with Web and native narrow fallback/restoration), R026 (native Dock to main), and R056 (Web and Native Control Centre workspace inventory); partial rows are R010, R011, R012, R013, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
@@ -532,3 +532,10 @@ Each package must be updated with exact code and acceptance evidence as it close
 
 - On current application source `d04b849`, exercised the actual layout preset control with eight open synthetic conversations. Verified one pane, two side-by-side, two stacked, three columns, asymmetric three-pane primary-plus-stack, and four-pane grid; every state had the expected visible count and unique conversation identities. No inference requests were sent. Screenshots: `output/playwright/vuwe-one-to-three-pane-web-2026-12-18.png` (three-pane state) and `output/playwright/vuwe-four-pane-grid-web-2026-12-18.png` (four-pane state).
 - Updated `VUWE-R011` and `VUWE-R012` to **Partial** for Web scenarios. Keyboard navigation and Native Windows interaction remain unverified. WM-03 and VUWE remain partial; v0.8 remains unqualified.
+
+
+# 2026-12-18 WM-03 native nine-pane, narrow fallback, and restoration acceptance
+
+- On current source `d04b849`, exercised the actual Tauri Windows development window through its isolated WebView2 CDP session and a separate synthetic runtime profile. Created nine canonical synthetic saved Chats, opened each through the Chat search UI, and selected the nine-pane grid. The WebView contained nine panels in three columns by three rows, all eight split conversations had distinct IDs, none were still loading, and page/console errors were zero. Screenshot: `output/playwright/vuwe-nine-pane-native-2026-12-18.png`.
+- Resized the actual Vaikunth window to its supported narrow minimum (outer 720x650; WebView 706x614). The narrow CSS fallback hid the split panes and preserved all nine open conversation tabs. Resized the same window back to 1280x850 (WebView 1266x814); three columns by three rows and the same eight split IDs returned.
+- Web wide/narrow/restore acceptance is recorded above. Updated `VUWE-R014` to **Accepted** for Web and the Tauri development window. Installed-package acceptance remains separate; WM-03 and the broader VUWE scope remain partial, and v0.8 remains unqualified. Synthetic records are confined to `.local/qa-vuwe-ninepane-20261218/native` and are not owner data.
