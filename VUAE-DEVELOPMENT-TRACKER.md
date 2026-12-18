@@ -416,6 +416,6 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 
 ## 2026-12-18 current-source tab-scoped Action Desk Web acceptance
 
-- Fixed a responsive Chat tab-strip layout defect that let the tab list collapse behind workspace/panel controls. At a 1280px browser viewport, two tabs rendered within a 407px hit-testable strip and both switched independently.
+- Fixed a responsive Chat tab-strip layout defect that let the tab list collapse behind workspace/panel controls. At a 1280px browser viewport, two tabs rendered within a 407px hit-testable strip; at a 640px viewport they received a dedicated 628px row. Both tabs were visible, hit-testable, and switched independently at both widths.
 - From a selected Local-only tab, the current Web UI previewed and required approval for a synthetic Knowledge note, displayed its canonical Action Desk receipt, and undid the write. The UI reflected the server's `undone` response. No saved Chat history was sent; no synthetic note remained; SQLite integrity was `ok`, foreign-key violations `0`, and browser page/console errors `0`. Screenshot: `output/playwright/vuae-chat-tabs-responsive-web-2026-12-18.png`.
 - Frontend suite: **262/262 passed**; TypeScript/Vite passed (**664.06 KB JS / 193.33 KB gzip**, existing chunk advisory). This adds current-source Web tab coverage to VUAE-12-03. Packaged tab workflows, local voice capture, and shared request ownership remain open; VUAE-12 and v0.8 remain partial/unqualified.
