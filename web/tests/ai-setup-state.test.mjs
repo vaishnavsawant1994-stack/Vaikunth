@@ -6,8 +6,9 @@ test('Air AI setup starts with Gemini selected',()=>{
   assert.equal(DEFAULT_AIR_PROVIDER,'google');
 });
 
-test('Gemini discovery defaults to the provider latest alias instead of an older alphabetically first model',()=>{
-  assert.equal(preferredCloudModel('google',['gemini-2.5-flash','gemini-flash-latest','gemini-3.8-flash']),'gemini-flash-latest');
+test('Gemini auto choice uses the preferred current stable model from the discovered catalog',()=>{
+  assert.equal(preferredCloudModel('google',['gemini-2.5-flash','gemini-flash-latest','gemini-3.8-flash','gemini-4-hydrogen']),'gemini-4-hydrogen');
+  assert.equal(preferredCloudModel('google',['gemini-2.5-flash','gemini-flash-latest','gemini-3.8-flash']),'gemini-3.8-flash');
 });
 
 test('Gemini fallback prefers newest stable text Flash and excludes preview/media variants',()=>{
