@@ -494,3 +494,10 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 ## 2026-12-19 - floating Chat Action Desk Web acceptance
 
 - Opened the Action Desk from floating synthetic Chat A while the Today module remained active. The UI previewed a synthetic note, required explicit approval, returned a canonical record ID and execution receipt, and Undo changed the receipt status to `undone`. The Action Desk stated that Chat history was not included. This accepts only the floating Chat to Action Desk Web scenario; VUAE-12-03 remains partial. No code changed in this acceptance slice.
+
+
+# 2026-12-19 VUAE compound execution preflight
+
+- Added a server-side preflight that rejects a compound execution payload containing the same existing record target more than once. This protects the execution boundary even if a caller bypasses the normal compound-preview endpoint and submits individually approved previews; rejection occurs before any action writes.
+- Added a regression that creates one task, submits separate completion and rename previews for that same task as an approved compound, expects HTTP 422, and verifies canonical task fields and record counts are unchanged. Focused Action Engine suite passed **50 tests**. Integrated local verification: **533 backend tests**, **273 frontend tests**, TypeScript/Vite build passed (**673.04 KB JS / 195.89 KB gzip**), Rust **24 passed**, runtime/security **3 passed**.
+- This adds a safe execution-boundary requirement to VUAE-01; it does not mark the Action Engine package complete or substitute for live UI acceptance. Exact-source Windows CI is pending.

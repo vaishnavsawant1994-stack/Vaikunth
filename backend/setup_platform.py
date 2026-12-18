@@ -456,8 +456,13 @@ def recover_orphaned_managed_attachments(c):
         now=time.monotonic()
         if row and row['runtime_id']==ATTACHMENT_CLEANUP_RUNTIME_ID and now-row['last_scan']<ATTACHMENT_CLEANUP_RESCAN_SECONDS:
             c.commit();return
-        cleanup_orphaned_managed_attachments(c)
-        c.execute('INSERT INTO attachment_cleanup_runtime(id,runtime_id,last_scan) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET runtime_id=excluded.runtime_id,last_scan=excluded.last_scan',(ATTACHMENT_CLEANUP_RUNTIME_ID,time.monotonic()))
+        complete=cleanup_orphaned_managed_attachments(c)
+        # Do not throttle away a retry after a filesystem failure. The sweep
+        # runs during database initialization; recording a failed scan as
+        # complete would otherwise strand an old orphan for the rest of this
+        # backend runtime.
+        if complete:
+            c.execute('INSERT INTO attachment_cleanup_runtime(id,runtime_id,last_scan) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET runtime_id=excluded.runtime_id,last_scan=excluded.last_scan',(ATTACHMENT_CLEANUP_RUNTIME_ID,time.monotonic()))
         c.commit()
 
 def validate_record(r):

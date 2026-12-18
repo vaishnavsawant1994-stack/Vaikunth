@@ -100,6 +100,19 @@ def test_compound_action_execution_resumes_without_duplicate_records(monkeypatch
     records=c.get('/api/setup/records',params={'module':'workspace'}).json()['records']+c.get('/api/setup/records',params={'module':'knowledge'}).json()['records']
     assert sorted(record['title'] for record in records)==['Prepare build','QA passed']
 
+def test_compound_execution_rejects_tampered_repeated_target_before_any_write(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Execution target','content':'Original description'}).json()
+    complete=c.post('/api/actions/preview',json={'instruction':'complete task: Execution target'}).json()
+    rename=c.post('/api/actions/preview',json={'instruction':'rename task: Execution target to: Changed target'}).json()
+    before=c.get('/api/setup/status').json()['counts']
+    response=c.post('/api/actions/compound/execute',json={'actions':[complete,rename],'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert response.status_code==422
+    assert 'same existing record more than once' in response.json()['detail']
+    stored=c.get('/api/setup/records',params={'module':'workspace','record_id':task['id']}).json()['records'][0]
+    assert stored['title']=='Execution target' and stored['status']=='active'
+    assert c.get('/api/setup/status').json()['counts']==before
+
 def test_action_desk_creates_canonical_list_with_approval_retry_and_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     before=c.get('/api/setup/status').json()['counts']

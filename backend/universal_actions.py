@@ -375,6 +375,11 @@ def compound_preview(request:CompoundPreviewRequest,http_request:Request):
 def compound_execute(request:CompoundExecuteRequest,http_request:Request):
     voice.guard(http_request)
     if request.approved is not True:raise HTTPException(403,'Review the complete compound plan and approve it before execution.')
+    update_targets=set()
+    for action in request.actions:
+        if action.target_id and action.target_id in update_targets:
+            raise HTTPException(422,'A compound plan cannot update the same existing record more than once; preview each change separately.')
+        if action.target_id:update_targets.add(action.target_id)
     root=uuid.UUID(request.idempotency_key)
     results=[]
     for index,action in enumerate(request.actions):

@@ -103,6 +103,30 @@ def test_startup_attachment_recovery_removes_only_unreferenced_managed_blobs(c):
     assert c.get('/api/setup/status').status_code==200
     assert not recent.exists()
 
+def test_failed_orphan_sweep_does_not_mark_cleanup_runtime_scanned(c,monkeypatch):
+    with s.db():pass
+    orphan_id='c5e68fbd-6430-4bbd-8e8a-a88e153e4678'
+    orphan=s.ROOT/'attachments'/(orphan_id+'.txt')
+    orphan.parent.mkdir(parents=True,exist_ok=True)
+    orphan.write_bytes(b'synthetic interrupted attachment write')
+    os.utime(orphan,(1,1))
+    db=sqlite3.connect(s.ROOT/'platform.sqlite3');db.row_factory=sqlite3.Row
+    db.execute("UPDATE attachment_cleanup_runtime SET runtime_id='simulated-previous-process',last_scan=17 WHERE id=1")
+    db.commit()
+    real_unlink=Path.unlink
+    def fail_orphan_once(path,*args,**kwargs):
+        if path==orphan:raise OSError('synthetic transient cleanup failure')
+        return real_unlink(path,*args,**kwargs)
+    monkeypatch.setattr(Path,'unlink',fail_orphan_once)
+    s.recover_orphaned_managed_attachments(db)
+    marker=db.execute('SELECT runtime_id,last_scan FROM attachment_cleanup_runtime WHERE id=1').fetchone()
+    assert marker['runtime_id']=='simulated-previous-process' and marker['last_scan']==17
+    monkeypatch.setattr(Path,'unlink',real_unlink)
+    s.recover_orphaned_managed_attachments(db)
+    assert not orphan.exists()
+    assert db.execute('SELECT runtime_id FROM attachment_cleanup_runtime WHERE id=1').fetchone()['runtime_id']==s.ATTACHMENT_CLEANUP_RUNTIME_ID
+    db.close()
+
 def test_ordinary_upload_respects_shared_private_attachment_storage_quota(c):
     chat=create(c,'memory','conversation',title='Synthetic quota owner',content=json.dumps([
         {'role':'user','content':'Synthetic quota fixture.'},
