@@ -1,3 +1,8 @@
+# 2026-12-18 CHAT-N current-source Web Agent plan and cancellation
+
+- On source commit `9e7aa74`, the actual isolated Web UI opened a synthetic saved, Local-only Agent Chat and ran **Plan local tasks** with the installed `qwen2.5:0.5b-instruct` model. Unlike the earlier generic-JSON attempt, the schema-constrained request returned a visible plan and the UI stated that no task was created before approval.
+- The model returned four task suggestions although the synthetic request asked for one. All were left unapproved and cancelled in the UI. The isolated SQLite profile contains one `cancelled` run, four `cancelled` steps, zero Workspace records, integrity `ok`, and zero FK violations. No cloud inference or owner data was used.
+- This accepts the current Web plan-rendering and cancel-unapproved-steps path only. Model task-count adherence is a known limitation; every task still requires explicit individual approval. Native and installed-package Agent interaction, protected Web UI, concurrent request behavior, and broader CHAT-N qualification remain open.
 # 2026-12-18 CHAT-N schema-constrained local plan generation
 
 - The Agent planner now sends `AgentPlan.model_json_schema()` to Ollama's `format` parameter rather than generic JSON mode. Server-side Pydantic validation, prohibited-action checks, local-only routing, protected-content handling and per-task explicit approval remain unchanged. Added a focused regression that inspects the exact strict schema passed to the model.
