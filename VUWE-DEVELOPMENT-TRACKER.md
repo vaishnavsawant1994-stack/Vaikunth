@@ -1,6 +1,11 @@
 # Current reconstructed acceptance count — 2026-12-18
 
 The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **2 Accepted, 3 Partial, and 88 Not accepted** out of 93 requirements. The accepted rows are VUWE-R026 (native Dock to main) and VUWE-R056 (Web and Native Control Centre workspace inventory); partial rows are R006, R010, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+
+# 2026-12-18 WM-02 top-to-bottom split Web acceptance
+
+- At current source commit `702df0b`, the actual isolated Web app opened two saved synthetic conversations in separate primary and split panes, selected `Top-to-bottom rows`, and visually confirmed each pane retained its own title, message marker, and 1/1 loaded count. Screenshot: `output/playwright/vuwe-stacked-web-2026-12-18.png`. Browser errors/warnings: 0.
+- Both synthetic Chats were soft-deleted and permanently purged through the Chat API. Isolated SQLite integrity was `ok`, foreign-key violations were 0, and QA chat/message counts were 0. This adds Web top-to-bottom evidence to VUWE-R006 only. Nested splits and Native top-to-bottom/nested interaction remain open; no package or release qualification is implied.
 # 2026-12-18 WM-05 floating Chat visibility on Today
 
 - Launched current-source Web from commit `b905013` on isolated ports and database. Created two synthetic saved conversations through the local Chat API, opened both in the workspace, split them, and floated one pane.
