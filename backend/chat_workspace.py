@@ -2340,12 +2340,12 @@ def restore_snapshot(c,snapshot,validated,confirm):
             steps=[]
             for index,step in enumerate(raw_steps):
                 step_status=step['status'];attempt_count=step.get('attempt_count',0);last_error=step.get('last_error','')
-                if step['step_index']!=index or step['tool'] not in ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event') or step_status not in ('awaiting_approval','failed','completed','cancelled') or type(attempt_count) is not int or not 0<=attempt_count<=10000 or not isinstance(last_error,str) or len(last_error)>500:raise ValueError()
+                if step['step_index']!=index or step['tool'] not in ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event','create_workspace_project') or step_status not in ('awaiting_approval','failed','completed','cancelled') or type(attempt_count) is not int or not 0<=attempt_count<=10000 or not isinstance(last_error,str) or len(last_error)>500:raise ValueError()
                 args=chat_agents.ProposedTask.model_validate_json(step['arguments']);record_id=str(uuid.UUID(step['record_id'])) if step['record_id'] else None
-                expected_kind={'create_knowledge_note':'note','create_local_reminder':'reminder','create_calendar_event':'calendar_event'}.get(step['tool'],'task')
+                expected_kind={'create_knowledge_note':'note','create_local_reminder':'reminder','create_calendar_event':'calendar_event','create_workspace_project':'project'}.get(step['tool'],'task')
                 if expected_kind!=args.kind:raise ValueError()
                 if (step_status=='completed')!=(record_id is not None) or (step_status=='failed')!=(bool(last_error) and record_id is None) or len(str(step['created']))>64 or len(str(step['updated']))>64:raise ValueError()
-                expected=('knowledge','note') if step['tool']=='create_knowledge_note' else ('automation','reminder') if step['tool']=='create_local_reminder' else ('communication','calendar_event') if step['tool']=='create_calendar_event' else ('workspace','task')
+                expected=('knowledge','note') if step['tool']=='create_knowledge_note' else ('automation','reminder') if step['tool']=='create_local_reminder' else ('communication','calendar_event') if step['tool']=='create_calendar_event' else ('workspace','project') if step['tool']=='create_workspace_project' else ('workspace','task')
                 if record_id and (record_id not in rec or (rec[record_id].module,rec[record_id].kind)!=expected):raise ValueError()
                 steps.append({'step_index':index,'tool':step['tool'],'arguments':args.model_dump_json(),'status':step_status,'record_id':record_id,'created':str(step['created']),'updated':str(step['updated']),'attempt_count':attempt_count,'last_error':last_error})
             statuses=[step['status'] for step in steps]

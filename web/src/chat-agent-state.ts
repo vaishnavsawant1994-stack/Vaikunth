@@ -10,7 +10,7 @@ export function requiresProtectedTaskExportConfirmation(status:FolderKeyProtecti
 }
 
 export function agentPlanningLabel(model:string):string{
-  return ['deterministic:explicit-task','deterministic:explicit-note','deterministic:explicit-reminder','deterministic:explicit-calendar-event'].includes(model)
+  return ['deterministic:explicit-task','deterministic:explicit-note','deterministic:explicit-reminder','deterministic:explicit-calendar-event','deterministic:explicit-project'].includes(model)
     ? 'exact user request (no model inference)'
     : model;
 }

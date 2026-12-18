@@ -35,7 +35,7 @@ class PlanRequest(Strict):
 
 
 class ProposedTask(Strict):
-    kind: Literal['task', 'note', 'reminder', 'calendar_event'] = 'task'
+    kind: Literal['task', 'note', 'reminder', 'calendar_event', 'project'] = 'task'
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(min_length=1, max_length=4000)
     due: str = Field('', max_length=64)
@@ -206,6 +206,28 @@ def explicit_singular_calendar_event(messages):
             return event if safe_task(event) else None
         except ValueError:
             return None
+    return None
+
+
+def explicit_singular_project(messages):
+    """Parse one exact local project request without model-generated guesses."""
+    for message in reversed(messages):
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        match = re.fullmatch(
+            r'\s*(?:please\s+)?(?:create|make|add)\s+(?:one|a|an|single)\s+'
+            r'(?:(?:local|workspace)\s+)?project\s*:\s*(.{1,160}?)\s*--\s*(.{1,4000})\s*',
+            message['content'], re.I | re.S,
+        )
+        if not match:
+            return None
+        title = ' '.join(match.group(1).split()).strip(' .!?')
+        description = match.group(2).strip()
+        try:
+            project = ProposedTask(kind='project', title=title, description=description)
+            return project if safe_task(project) else None
+        except ValueError:
+            return None
 
 
 def plan_response_schema(max_tasks=5):
@@ -237,7 +259,7 @@ def ensure_tables(c):
     c.execute('''CREATE TABLE IF NOT EXISTS chat_agent_steps(
         run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
         step_index INTEGER NOT NULL,
-        tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event')),
+        tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event','create_workspace_project')),
         arguments TEXT NOT NULL,
         status TEXT NOT NULL CHECK(status IN ('awaiting_approval','completed','cancelled')),
         record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
@@ -255,7 +277,7 @@ def ensure_tables(c):
         c.execute('''CREATE TABLE chat_agent_steps(
             run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
             step_index INTEGER NOT NULL,
-            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event')),
+            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event','create_workspace_project')),
             arguments TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('awaiting_approval','failed','completed','cancelled')),
             record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
@@ -274,12 +296,12 @@ def ensure_tables(c):
     if 'last_error' not in columns:
         c.execute("ALTER TABLE chat_agent_steps ADD COLUMN last_error TEXT NOT NULL DEFAULT ''")
     definition = c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_agent_steps'").fetchone()[0]
-    if 'create_local_reminder' not in definition or 'create_calendar_event' not in definition:
+    if any(name not in definition for name in ('create_local_reminder','create_calendar_event','create_workspace_project')):
         c.execute('ALTER TABLE chat_agent_steps RENAME TO chat_agent_steps_previous')
         c.execute('''CREATE TABLE chat_agent_steps(
             run_id TEXT NOT NULL REFERENCES chat_agent_runs(run_id) ON DELETE CASCADE,
             step_index INTEGER NOT NULL,
-            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event')),
+            tool TEXT NOT NULL CHECK(tool IN ('create_workspace_task','create_knowledge_note','create_local_reminder','create_calendar_event','create_workspace_project')),
             arguments TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('awaiting_approval','failed','completed','cancelled')),
             record_id TEXT UNIQUE REFERENCES records(id) ON DELETE SET NULL,
@@ -350,7 +372,7 @@ def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
             arguments = task.model_dump_json()
             arguments = cw.protect_private_json(c, item['meta']['folder'], f'agent-run:{run_id}:step:{index}', arguments)
             c.execute('INSERT INTO chat_agent_steps(run_id,step_index,tool,arguments,status,record_id,created,updated) VALUES (?,?,?,?,?,?,?,?)', (
-                run_id, index, {'note':'create_knowledge_note','reminder':'create_local_reminder','calendar_event':'create_calendar_event'}.get(task.kind,'create_workspace_task'), arguments,
+                run_id, index, {'note':'create_knowledge_note','reminder':'create_local_reminder','calendar_event':'create_calendar_event','project':'create_workspace_project'}.get(task.kind,'create_workspace_task'), arguments,
                 'awaiting_approval', None, now, now,
             ))
         sp.audit(c, 'chat_agent_plan_created', 'workspace', run_id)
@@ -380,6 +402,7 @@ def tools(request: Request):
         {'name': 'create_knowledge_note', 'description': 'Create one local Knowledge note through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical Knowledge note and durable Action Engine receipt.'},
         {'name': 'create_local_reminder', 'description': 'Schedule one local reminder through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical reminder and durable Action Engine receipt.'},
         {'name': 'create_calendar_event', 'description': 'Schedule one local calendar event through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical calendar event and durable Action Engine receipt.'},
+        {'name': 'create_workspace_project', 'description': 'Create one local Workspace project through the shared Action Engine after explicit per-step approval.', 'approval_required': True, 'side_effects': 'Creates one canonical project and durable Action Engine receipt.'},
     ]}
 
 
@@ -436,7 +459,7 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             raise HTTPException(409, 'Conversation changed since this plan. Generate a fresh plan before approving actions.')
         if run['status'] not in ('awaiting_approval', 'failed') or step['status'] not in ('awaiting_approval', 'failed'):
             raise HTTPException(409, 'This agent step is no longer awaiting approval.')
-        if step['tool'] not in ('create_workspace_task', 'create_knowledge_note', 'create_local_reminder', 'create_calendar_event'):
+        if step['tool'] not in ('create_workspace_task', 'create_knowledge_note', 'create_local_reminder', 'create_calendar_event', 'create_workspace_project'):
             raise HTTPException(403, 'This tool is not in the restricted local registry.')
         arguments = cw.reveal_private_json(c, item['meta']['folder'], f"agent-run:{run_id}:step:{step_index}", step['arguments'])
         args = ProposedTask.model_validate_json(arguments)
@@ -448,13 +471,14 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
         is_note = step['tool'] == 'create_knowledge_note'
         is_reminder = step['tool'] == 'create_local_reminder'
         is_calendar_event = step['tool'] == 'create_calendar_event'
-        expected_kind = 'note' if is_note else 'reminder' if is_reminder else 'calendar_event' if is_calendar_event else 'task'
+        is_project = step['tool'] == 'create_workspace_project'
+        expected_kind = 'note' if is_note else 'reminder' if is_reminder else 'calendar_event' if is_calendar_event else 'project' if is_project else 'task'
         if args.kind != expected_kind:
             raise HTTPException(409, 'Saved Agent action type does not match its proposal.')
         if (is_reminder or is_calendar_event) and datetime.fromisoformat(args.due.replace('Z', '+00:00')).astimezone(timezone.utc) <= datetime.now(timezone.utc):
             raise HTTPException(409, 'This scheduled time has passed. Create a fresh plan with a future time.')
         action = ua.ExecuteActionRequest(
-            action='note.create' if is_note else 'reminder.create' if is_reminder else 'calendar_event.create' if is_calendar_event else 'task.create', title=args.title, content=args.description, due=args.due, tags='supervised-agent' if not is_note and not is_reminder and not is_calendar_event else '',
+            action='note.create' if is_note else 'reminder.create' if is_reminder else 'calendar_event.create' if is_calendar_event else 'project.create' if is_project else 'task.create', title=args.title, content=args.description, due=args.due, tags='supervised-agent' if not is_note and not is_reminder and not is_calendar_event and not is_project else '',
             idempotency_key=action_key, approved=True,
         )
         try:
@@ -473,7 +497,7 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             c.execute("UPDATE chat_agent_steps SET status='failed',record_id=NULL,attempt_count=?,last_error=?,updated=? WHERE run_id=? AND step_index=?", (attempts, message, now, run_id, step_index))
             c.execute("UPDATE chat_agent_runs SET status='awaiting_approval',updated=? WHERE run_id=?", (now, run_id))
             module = 'knowledge' if is_note else 'automation' if is_reminder else 'communication' if is_calendar_event else 'workspace'
-            audit_action = 'chat_agent_action_failed' if is_note else 'chat_agent_reminder_failed' if is_reminder else 'chat_agent_calendar_event_failed' if is_calendar_event else 'chat_agent_task_failed'
+            audit_action = 'chat_agent_action_failed' if is_note else 'chat_agent_reminder_failed' if is_reminder else 'chat_agent_calendar_event_failed' if is_calendar_event else 'chat_agent_project_failed' if is_project else 'chat_agent_task_failed'
             sp.audit(c, audit_action, module, run_id)
             return _run(c, run_id)
         c.execute("UPDATE chat_agent_steps SET status='completed',record_id=?,attempt_count=?,last_error='',updated=? WHERE run_id=? AND step_index=?", (record_id, attempts, now, run_id, step_index))
@@ -482,7 +506,7 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
         run_status = 'completed' if remaining == 0 and failed == 0 else 'awaiting_approval'
         c.execute('UPDATE chat_agent_runs SET status=?,updated=? WHERE run_id=?', (run_status, now, run_id))
         module = 'knowledge' if is_note else 'automation' if is_reminder else 'communication' if is_calendar_event else 'workspace'
-        audit_action = 'chat_agent_action_created' if is_note else 'chat_agent_reminder_created' if is_reminder else 'chat_agent_calendar_event_created' if is_calendar_event else 'chat_agent_task_created'
+        audit_action = 'chat_agent_action_created' if is_note else 'chat_agent_reminder_created' if is_reminder else 'chat_agent_calendar_event_created' if is_calendar_event else 'chat_agent_project_created' if is_project else 'chat_agent_task_created'
         sp.audit(c, audit_action, module, record_id)
         if cw.folder_is_key_protected(c, item['meta']['folder']):
             sp.audit(c, 'chat_agent_private_action_export_approved' if is_note else 'chat_agent_private_task_export_approved', 'knowledge' if is_note else 'workspace', run_id)
