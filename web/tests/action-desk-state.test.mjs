@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canOpenActionDesk,localDictationAvailable,normalizeActionDictation} from '../src/action-desk-state.ts';
+import {canOpenActionDesk,isCompoundActionInstruction,localDictationAvailable,normalizeActionDictation} from '../src/action-desk-state.ts';
 
 test('local-only unscoped chats can open the deterministic Action Desk',()=>{
   assert.equal(canOpenActionDesk({temporary:false}),true);
@@ -25,6 +25,17 @@ test('empty local dictation is rejected without replacing an existing instructio
 test('local dictation is trimmed and bounded to the Action Desk instruction limit',()=>{
   assert.equal(normalizeActionDictation('  create task: QA  '),'create task: QA');
   assert.equal(normalizeActionDictation('x'.repeat(1005)),'x'.repeat(1000));
+});
+
+test('compound Action Desk routing recognizes every existing action command family',()=>{
+  for(const instruction of [
+    'create task: Prepare then rename task: Prepare to: Ship',
+    'complete task: Prepare then retitle task: Prepare to: Ship',
+    'create project: Roadmap and then update title of project: Roadmap to: Plan',
+    'create note: QA then append to note: QA with content: passed',
+    'create task: A then please cancel reminder: B',
+  ])assert.equal(isCompoundActionInstruction(instruction),true,instruction);
+  assert.equal(isCompoundActionInstruction('The word then appears in an ordinary question.'),false);
 });
 
 test('Action Desk requests the microphone only when the selected local speech model is installed',()=>{

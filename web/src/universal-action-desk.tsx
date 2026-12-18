@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {canResumeNativeApplicationFromHistory,canRetryNativeApplicationClaim,isNativeApplicationReceipt,nativeApplicationStatusLabel} from './action-native-launch';
-import {normalizeActionDictation} from './action-desk-state';
+import {isCompoundActionInstruction,normalizeActionDictation} from './action-desk-state';
 
 type Plan={action:'task.create'|'task.complete'|'task.reschedule'|'task.rename'|'list.create'|'list.rename'|'note.create'|'note.append'|'document.create'|'preference.remember'|'reminder.create'|'reminder.cancel'|'reminder.reschedule'|'alarm.create'|'project.create'|'project.rename'|'milestone.create'|'timer.create'|'calendar_event.create'|'application.open';title:string;content:string;due:string;repeat_days:number;parent_id:string;parent_title:string;project_id:string;project_title:string;target_id:string;target_title:string;expected_updated:string;confirmation_required:true};
 type Receipt={receipt_id:string;action:string;status:string;record:{id:string;title:string;module:string;kind:string;due?:string};native_launch?:{app_id:string;status:'pending'|'launching'|'launched'|'failed'|'interrupted';process_id?:number};replayed?:boolean};
@@ -13,8 +13,6 @@ async function api<T>(path:string,init?:RequestInit):Promise<T>{
  return body as T;
 }
 
-function isCompoundRequest(instruction:string){return /\s+(?:and\s+then|then)\s+(?=(?:please\s+)?(?:could you |can you |create |add |make |start |set |schedule |remind |remember |write |jot |take |i need to|i should|complete |finish |mark |reschedule |move |postpone |cancel |stop |open |launch ))/i.test(instruction);}
-
 export function UniversalActionDesk({open,onClose,onDictate,dictationReady=false,voiceRecording=false,voiceBusy=false,voiceNotice='',onStopVoice=()=>{}}:{open:boolean;onClose:()=>void;onDictate?:(onText:(text:string)=>void)=>void;dictationReady?:boolean;voiceRecording?:boolean;voiceBusy?:boolean;voiceNotice?:string;onStopVoice?:()=>void}){
  const [instruction,setInstruction]=useState('');const [plans,setPlans]=useState<Plan[]>([]);const [key,setKey]=useState('');const [receipts,setReceipts]=useState<Receipt[]>([]);const [history,setHistory]=useState<ReceiptSummary[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false);const [nativeDesktop,setNativeDesktop]=useState(false);
  async function refresh(){try{setHistory((await api<{receipts:ReceiptSummary[]}>('/receipts')).receipts);}catch(e){setError(e instanceof Error?e.message:'Could not load action history.');}}
@@ -24,7 +22,7 @@ export function UniversalActionDesk({open,onClose,onDictate,dictationReady=false
   event.preventDefault();setBusy(true);setError('');setReceipts([]);setPlans([]);
   const payload={instruction,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'};
   try{
-   if(isCompoundRequest(instruction)){const next=await api<{actions:Plan[]}>('/compound/preview',{method:'POST',body:JSON.stringify(payload)});setPlans(next.actions);}
+   if(isCompoundActionInstruction(instruction)){const next=await api<{actions:Plan[]}>('/compound/preview',{method:'POST',body:JSON.stringify(payload)});setPlans(next.actions);}
    else{const next=await api<Plan>('/preview',{method:'POST',body:JSON.stringify(payload)});setPlans([next]);}
    setKey(crypto.randomUUID());
   }catch(e){setError(e instanceof Error?e.message:'Could not prepare the action.');}finally{setBusy(false);}
