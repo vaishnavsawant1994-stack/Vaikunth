@@ -476,6 +476,75 @@ def test_action_desk_renames_exact_task_with_revision_protection_retry_and_safe_
     assert restored['title']=='Draft report' and restored['content']=='Keep this description'
     assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
 
+def test_action_desk_renames_exact_project_with_revision_protection_retry_and_safe_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Vaikunth roadmap','content':'Keep this project description'}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':'rename project: Vaikunth roadmap to: Vaikunth v0.8 roadmap'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json()
+    assert plan['action']=='project.rename' and plan['target_id']==project['id']
+    assert plan['target_title']==project['title'] and plan['content']=='Vaikunth v0.8 roadmap'
+    unchanged=c.get('/api/setup/records',params={'module':'workspace','record_id':project['id']}).json()['records'][0]
+    assert unchanged['title']=='Vaikunth roadmap' and unchanged['content']=='Keep this project description'
+    request={**plan,'idempotency_key':str(uuid.uuid4()),'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True
+    result=c.post('/api/actions/execute',json=request)
+    assert result.status_code==201,result.text
+    updated=result.json()['record']
+    assert updated['id']==project['id'] and updated['title']=='Vaikunth v0.8 roadmap'
+    assert updated['content']=='Keep this project description'
+    retry=c.post('/api/actions/execute',json=request)
+    assert retry.status_code==201 and retry.json()['replayed'] is True
+    receipt=result.json()['receipt_id']
+    undone=c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True})
+    assert undone.status_code==200 and undone.json()['replayed'] is False
+    restored=c.get('/api/setup/records',params={'module':'workspace','record_id':project['id']}).json()['records'][0]
+    assert restored['title']=='Vaikunth roadmap' and restored['content']=='Keep this project description'
+    assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
+
+def test_action_desk_project_rename_rejects_stale_target_and_changed_undo(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Synthetic project','content':'Original'}).json()
+    plan=c.post('/api/actions/preview',json={'instruction':'rename project: Synthetic project to: Renamed synthetic project'}).json()
+    changed={key:value for key,value in project.items() if key in sp.Record.model_fields};changed['content']='Edited after preview'
+    assert c.put('/api/setup/records/'+project['id'],json=changed).status_code==200
+    stale=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert stale.status_code==409
+    refreshed=c.post('/api/actions/preview',json={'instruction':'rename project: Synthetic project to: Renamed synthetic project'}).json()
+    applied=c.post('/api/actions/execute',json={**refreshed,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert applied.status_code==201,applied.text
+    changed={key:value for key,value in applied.json()['record'].items() if key in sp.Record.model_fields};changed['content']='Edited after rename'
+    assert c.put('/api/setup/records/'+project['id'],json=changed).status_code==200
+    undo=c.post('/api/actions/receipts/'+applied.json()['receipt_id']+'/undo',json={'approved':True})
+    assert undo.status_code==409
+    final=c.get('/api/setup/records',params={'module':'workspace','record_id':project['id']}).json()['records'][0]
+    assert final['title']=='Renamed synthetic project' and final['content']=='Edited after rename'
+
+def test_action_desk_project_rename_receipt_survives_encrypted_backup_restore(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Backup project','content':'Synthetic'}).json()
+    plan=c.post('/api/actions/preview',json={'instruction':'rename project: Backup project to: Restored project'}).json()
+    request={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True}
+    renamed=c.post('/api/actions/execute',json=request)
+    assert renamed.status_code==201,renamed.text
+    password='synthetic project rename backup'
+    exported=c.post('/api/setup/backup/export',json={'password':password})
+    assert exported.status_code==200,exported.text
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'project-rename-restore')
+    restored=c.post('/api/setup/backup/restore',json={'password':password,'envelope':exported.json()['envelope'],'confirm':True})
+    assert restored.status_code==200,restored.text
+    records=c.get('/api/setup/records',params={'module':'workspace','record_id':project['id']}).json()['records']
+    assert len(records)==1 and records[0]['title']=='Restored project'
+    with sp.db() as db:
+        receipt=db.execute("SELECT action,status,result_json FROM action_receipts WHERE action='project.rename'").fetchone()
+        assert receipt['status']=='completed'
+        payload=json.loads(receipt['result_json'])
+        assert payload['record_id']==project['id'] and payload['previous_title']=='Backup project' and payload['applied_title']=='Restored project'
+    replay=c.post('/api/actions/execute',json=request)
+    assert replay.status_code==201 and replay.json()['replayed'] is True
+    assert replay.json()['record']['id']==project['id'] and replay.json()['record']['title']=='Restored project'
+
 def test_action_desk_rename_rejects_stale_ambiguous_and_changed_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Draft report','content':'Original'}).json()
