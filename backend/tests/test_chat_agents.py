@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import uuid
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -301,6 +302,43 @@ def test_concurrent_duplicate_approvals_create_one_local_task(api, monkeypatch):
         assert json.loads(tasks[0]['payload'])['kind'] == 'task'
         assert c.execute("SELECT COUNT(*) FROM action_receipts WHERE action='task.create'").fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_task_created'").fetchone()[0] == 1
+
+
+def test_agent_action_receipt_and_task_roll_back_together_before_explicit_retry(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'Recover one synthetic approved action.',
+        'tasks': [{'title': 'Verify atomic rollback', 'description': 'Ensure a failed approval leaves no partial action.'}],
+    }])
+    chat = saved(api)
+    run = plan(api, chat).json()
+    endpoint = P + f"/agent-runs/{run['run_id']}/steps/0/approve"
+    execute = chat_agents.ua.execute_in_transaction
+
+    def fail_after_engine_write(action, request, connection):
+        execute(action, request, connection)
+        raise sqlite3.OperationalError('synthetic interruption after Action Engine write')
+
+    monkeypatch.setattr(chat_agents.ua, 'execute_in_transaction', fail_after_engine_write)
+    failed = api.post(endpoint, json={'revision': chat['revision']})
+    assert failed.status_code == 200, failed.text
+    failed_step = failed.json()['steps'][0]
+    assert failed_step['status'] == 'failed' and failed_step['attempt_count'] == 1
+    assert failed_step['result'] is None
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM action_receipts WHERE action='task.create'").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='action_executed'").fetchone()[0] == 0
+
+    monkeypatch.setattr(chat_agents.ua, 'execute_in_transaction', execute)
+    retried = api.post(endpoint, json={'revision': chat['revision']})
+    assert retried.status_code == 200, retried.text
+    step = retried.json()['steps'][0]
+    assert step['status'] == 'completed' and step['attempt_count'] == 2
+    assert step['result']['task']['title'] == 'Verify atomic rollback'
+    assert step['result']['action_receipt_id']
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace'").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM action_receipts WHERE action='task.create'").fetchone()[0] == 1
 
 
 def test_approval_retry_after_api_restart_returns_the_committed_task(api, monkeypatch):
