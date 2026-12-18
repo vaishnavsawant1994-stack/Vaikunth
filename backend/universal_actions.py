@@ -145,17 +145,17 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
     natural_task=re.fullmatch(r'(?:i\s+need\s+to|i\s+should)\s+(.{3,160})',text,re.I)
     if natural_task:
         return ActionPreview(action='task.create',title=natural_task.group(1).strip(),content=natural_task.group(1).strip())
-    match=re.fullmatch(r'(?:rename|retitle|update\s+title\s+of)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160}?)\s+(?:to|as)\s*[:\-]?\s*(.{3,160})',text,re.I)
+    match=re.fullmatch(r'(?:rename|retitle|update\s+title\s+of)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160})\s+(?:to|as)\s*[:\-]?\s*(.{1,160})',text,re.I)
     if match:
         old_title=match.group(1).strip();new_title=match.group(2).strip()
         if not old_title or not new_title:raise HTTPException(422,'Provide both the exact current task title and the new title.')
         return ActionPreview(action='task.rename',title=old_title,content=new_title,target_title=old_title)
-    match=re.fullmatch(r'(?:rename|retitle|update\s+title\s+of)\s+(?:the\s+)?(?:to\-?do\s+)?list\s*[:\-]\s*(.{1,160}?)\s+(?:to|as)\s*[:\-]?\s*(.{3,160})',text,re.I)
+    match=re.fullmatch(r'(?:rename|retitle|update\s+title\s+of)\s+(?:the\s+)?(?:to\-?do\s+)?list\s*[:\-]\s*(.{1,160})\s+(?:to|as)\s*[:\-]?\s*(.{1,160})',text,re.I)
     if match:
         old_title=match.group(1).strip();new_title=match.group(2).strip()
         if not old_title or not new_title:raise HTTPException(422,'Provide both the exact current list title and the new title.')
         return ActionPreview(action='list.rename',title=old_title,content=new_title,target_title=old_title)
-    match=re.fullmatch(r'(?:rename|retitle|update\s+title\s+of)\s+(?:the\s+)?project\s*[:\-]\s*(.{1,160}?)\s+(?:to|as)\s*[:\-]?\s*(.{3,160})',text,re.I)
+    match=re.fullmatch(r'(?:rename|retitle|update\s+title\s+of)\s+(?:the\s+)?project\s*[:\-]\s*(.{1,160})\s+(?:to|as)\s*[:\-]?\s*(.{1,160})',text,re.I)
     if match:
         old_title=match.group(1).strip();new_title=match.group(2).strip()
         if not old_title or not new_title:raise HTTPException(422,'Provide both the exact current project title and the new title.')

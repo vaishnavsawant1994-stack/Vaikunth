@@ -521,6 +521,17 @@ def test_action_desk_project_rename_rejects_stale_target_and_changed_undo(monkey
     final=c.get('/api/setup/records',params={'module':'workspace','record_id':project['id']}).json()['records'][0]
     assert final['title']=='Renamed synthetic project' and final['content']=='Edited after rename'
 
+def test_project_rename_parser_accepts_short_new_titles_and_old_titles_containing_to(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Research to Market','content':'Synthetic'}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':'rename project: Research to Market to: Q'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json()
+    assert plan['action']=='project.rename'
+    assert plan['target_id']==project['id']
+    assert plan['target_title']=='Research to Market'
+    assert plan['content']=='Q'
+
 def test_action_desk_project_rename_receipt_survives_encrypted_backup_restore(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     project=c.post('/api/setup/records',json={'module':'workspace','kind':'project','title':'Backup project','content':'Synthetic'}).json()
