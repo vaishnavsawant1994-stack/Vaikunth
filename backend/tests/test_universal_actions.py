@@ -329,6 +329,46 @@ def test_action_desk_completes_task_with_idempotent_receipt_and_safe_undo(monkey
     assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
     assert c.get('/api/actions/receipts').json()['receipts'][0]['record_id']==task['id']
 
+def test_action_desk_cancels_exact_reminder_and_can_restore_it_safely(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    due=(datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()
+    reminder=c.post('/api/setup/records',json={'module':'automation','kind':'reminder','title':'Call the dentist','content':'Call the dentist','due':due,'repeat_days':7}).json()
+    preview=c.post('/api/actions/preview',json={'instruction':'cancel reminder: Call the dentist'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json();assert plan['action']=='reminder.cancel' and plan['target_id']==reminder['id'] and plan['target_title']==reminder['title']
+    assert c.get('/api/setup/records',params={'module':'automation','record_id':reminder['id']}).json()['records'][0]['status']=='active'
+    key=str(uuid.uuid4());request={**plan,'idempotency_key':key,'approved':False}
+    assert c.post('/api/actions/execute',json=request).status_code==403
+    request['approved']=True
+    result=c.post('/api/actions/execute',json=request);assert result.status_code==201,result.text
+    archived=result.json()['record'];assert archived['id']==reminder['id'] and archived['status']=='archived' and archived['repeat_days']==7 and archived['due']==due
+    replay=c.post('/api/actions/execute',json=request)
+    assert replay.status_code==201 and replay.json()['replayed'] and replay.json()['record']['id']==reminder['id']
+    assert c.post('/api/scheduler/reminders/claim',json={'owner_id':str(uuid.uuid4())}).json()['claims']==[]
+    receipt=result.json()['receipt_id'];undo=c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True})
+    assert undo.status_code==200 and undo.json()['status']=='undone'
+    restored=c.get('/api/setup/records',params={'module':'automation','record_id':reminder['id']}).json()['records'][0]
+    assert restored['status']=='active' and restored['due']==due and restored['repeat_days']==7
+    claims=c.post('/api/scheduler/reminders/claim',json={'owner_id':str(uuid.uuid4())}).json()['claims']
+    assert len(claims)==1 and claims[0]['kind']=='reminder'
+    assert c.post('/api/actions/receipts/'+receipt+'/undo',json={'approved':True}).json()['replayed'] is True
+
+def test_action_desk_cancellation_requires_unique_exact_current_reminder(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path);due=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()
+    assert c.post('/api/actions/preview',json={'instruction':'cancel reminder: Missing reminder'}).status_code==422
+    first=c.post('/api/setup/records',json={'module':'automation','kind':'reminder','title':'Review budget','content':'Review budget','due':due}).json()
+    assert c.post('/api/actions/preview',json={'instruction':'cancel reminder: review budget'}).json()['target_id']==first['id']
+    second=c.post('/api/setup/records',json={'module':'automation','kind':'reminder','title':'Review budget','content':'Another reminder','due':due}).json()
+    assert c.post('/api/actions/preview',json={'instruction':'cancel reminder: Review budget'}).status_code==409
+    edited={key:value for key,value in first.items() if key in sp.Record.model_fields};edited['content']='Changed after preview'
+    # Duplicate titles are intentionally ambiguous until one is removed.
+    assert c.delete('/api/setup/records/'+second['id']).status_code==200
+    stale=c.post('/api/actions/preview',json={'instruction':'cancel reminder: Review budget'}).json()
+    assert c.put('/api/setup/records/'+first['id'],json=edited).status_code==200
+    result=c.post('/api/actions/execute',json={**stale,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert result.status_code==409
+    assert c.get('/api/setup/records',params={'module':'automation','record_id':first['id']}).json()['records'][0]['status']=='active'
+
 def test_action_desk_reschedules_exact_task_with_revision_check_retry_and_safe_undo(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Prepare release','content':'Synthetic task'}).json()
@@ -717,8 +757,13 @@ def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'note.append','payload_hash':'f'*64,
         'result_json':json.dumps({'record_id':appended_id,'previous_length':len('Old entry'),'applied_hash':appended_hash},separators=(',',':')),
         'status':'completed','created':now,'updated':now})
+    cancelled=sp.Record(module='automation',kind='reminder',title='Restored reminder',content='Synthetic reminder',due=(datetime.now(timezone.utc)+timedelta(days=2)).isoformat(),status='archived')
+    cancelled_hash=__import__('hashlib').sha256(cancelled.model_dump_json().encode()).hexdigest();cancelled_id=str(uuid.uuid4());record_map[cancelled_id]=cancelled
+    rows.append({'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),'action':'reminder.cancel','payload_hash':'1'*64,
+        'result_json':json.dumps({'record_id':cancelled_id,'previous_status':'active','applied_hash':cancelled_hash},separators=(',',':')),
+        'status':'completed','created':now,'updated':now})
     restored=sp.validate_backup_action_receipts(rows,record_map)
-    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename','list.rename','note.append'])
+    assert {row['action'] for row in restored}==set(actions+['task.complete','task.reschedule','task.rename','list.rename','note.append','reminder.cancel'])
     bad_append=next(row.copy() for row in rows if row['action']=='note.append');bad_append['result_json']=json.dumps({'record_id':appended_id,'previous_length':len(appended_note.content),'applied_hash':appended_hash})
     with __import__('pytest').raises(ValueError):sp.validate_backup_action_receipts([bad_append],record_map)
     app_receipt=next(row for row in restored if row['action']=='application.open')

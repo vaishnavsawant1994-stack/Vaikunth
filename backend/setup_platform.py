@@ -1192,7 +1192,7 @@ def _backup_datetime(value):
 
 def validate_backup_action_receipts(items,record_map=None):
     if not isinstance(items,list) or len(items)>MAX_RECORDS*10:raise ValueError()
-    allowed={'task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','note.append','document.create','preference.remember','reminder.create','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
+    allowed={'task.create','task.complete','task.reschedule','task.rename','list.create','list.rename','note.create','note.append','document.create','preference.remember','reminder.create','reminder.cancel','alarm.create','project.create','milestone.create','timer.create','calendar_event.create','application.open'};keys=set();ids=set();result=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'id','idempotency_key','action','payload_hash','result_json','status','created','updated'}:raise ValueError()
         ident=str(uuid.UUID(item['id']));key=str(uuid.UUID(item['idempotency_key']))
@@ -1213,7 +1213,13 @@ def validate_backup_action_receipts(items,record_map=None):
             normalized_result={'record_id':'','native_launch':{'app_id':'notepad','status':restored_status,'process_id':process_id if restored_status=='launched' else 0}}
         else:
             record_id=str(uuid.UUID(result_payload['record_id']))
-        if item['action']=='task.complete':
+        if item['action']=='reminder.cancel':
+            if set(result_payload)!={'record_id','previous_status','applied_hash'} or result_payload['previous_status']!='active' or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
+            if item['status']=='completed':
+                reminder=(record_map or {}).get(record_id)
+                if not reminder or reminder.module!='automation' or reminder.kind!='reminder' or reminder.status!='archived' or hashlib.sha256(reminder.model_dump_json().encode()).hexdigest()!=result_payload['applied_hash']:raise ValueError()
+            normalized_result={'record_id':record_id,'previous_status':'active','applied_hash':result_payload['applied_hash']}
+        elif item['action']=='task.complete':
             if set(result_payload)!={'record_id','previous_status','applied_hash'} or result_payload['previous_status'] not in ('active','review') or not isinstance(result_payload['applied_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',result_payload['applied_hash']):raise ValueError()
             if item['status']=='completed':
                 task=(record_map or {}).get(record_id)
