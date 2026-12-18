@@ -1,6 +1,6 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **9 Accepted, 5 Partial, and 79 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R016, R026, and R056. Partial rows: R010, R017-R019, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **10 Accepted, 4 Partial, and 79 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R017, R026, and R056. Partial rows: R010, R018, R019, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
@@ -578,3 +578,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 - In the current-source Tauri development window, entered Focus pane with distinct synthetic drafts in two split Chats. The primary pane and nonfocused split were hidden; both draft values remained intact. Exiting focus restored both drafts. Screenshot: `output/playwright/vuwe-native-focus-mode-2026-12-18.png`.
 - Set the live Chat layout to a three-pane primary-stack and measured each Chat rectangle. Ctrl+Alt+Shift+F hid the primary and nonfocused split; pressing it again restored the same pane rectangles and identities exactly. The visible Focus pane / Show primary controls were also used.
 - VUWE-R018 and R019 are Partial for native development-window evidence. There was no pending inference request; Web, installed-package and request-completion acceptance remain open. WM-04 is not qualified as a package.
+
+# 2026-12-18 WM-04 Web and native snapshot identity acceptance
+
+- In current-source Web and Tauri development windows, opened three isolated synthetic saved Chats, saved a three-pane primary-stack snapshot with a 70% divider, changed the live workspace to two panes/rows, and restored the snapshot. Actual before/after Chat pane rectangles matched exactly in Web and native.
+- In Web, the snapshot's conversation IDs matched all three seeded canonical IDs, and the restored tab-state IDs matched those same IDs. Native returned the original split Chat identities. No canonical message or conversation was duplicated/changed.
+- Web screenshot: `output/playwright/vuwe-web-snapshot-restore-2026-12-18.png`; native screenshot: `output/playwright/vuwe-native-snapshot-restore-2026-12-18.png`. Synthetic Web records were permanently purged; DB `integrity_check=ok`, FK violations `0`. VUWE-R017 is Accepted for Web and Tauri development-window snapshot restore. The reset-to-default alternative was not needed; installed-package qualification remains separate.
