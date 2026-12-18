@@ -2581,6 +2581,12 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Added policy regressions for linked context, source Chats, Auto Local, no-conflict Air use, and Local-only override. Integrated `scripts/test-all.ps1` on the current source passed **531 backend tests, 270 frontend tests**, TypeScript and Vite (**669.99 KB JS / 195.12 KB gzip**, existing chunk-size advisory).
 - This closes the identified no-silent-provider-switch defect across Air with local context, Auto Local, Temporary, and Local-only chats. Live Gemini success and Web/installed/native routing, retry/cancellation/restart and failure acceptance are still outstanding. CHAT-I remains Partial and v0.8 remains unqualified.
 
+# 2026-12-19 CHAT-I live Gemini account availability check
+
+- Used the existing OS-keyring credential in a disposable Web profile and the pre-approved synthetic prompts only. Gemini model discovery returned `gemini-2.5-flash`, but an actual request returned HTTP 404 for this account. `gemini-flash-latest` completed the isolated synthetic prompt `Reply exactly GEMINI_OK` with provider `google`. No saved Chat, folder context, or personal content was sent.
+- Updated initial Gemini model selection to prefer the live `gemini-flash-latest` alias when the provider catalog lists it. This is only setup-time selection; an explicit request failure still reports the provider error and never silently retries another model. Added frontend regression coverage for the choice.
+- The actual Web composer was tested with explicit Air selection against `gemini-2.5-flash` and displayed the account-unavailable error without local fallback. A successful model response was confirmed through the real local Vaikunth API/Gemini route, but a successful composer round-trip and installed Windows Gemini acceptance are still unverified. This accepts account-level API connectivity and initial-choice correction only; CHAT-I remains Partial and v0.8 remains unqualified.
+
 # 2026-12-19 Split Chat saved-request retry and response recovery
 
 - Added a split-pane retry affordance backed by the existing canonical request lifecycle. It is shown only when the exact failed request is retryable and has retained input; retry reuses its stable request ID, recovers the saved response, and refreshes only the originating conversation. External-provider retries require an explicit confirmation before stored context is resent.

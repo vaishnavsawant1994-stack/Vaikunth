@@ -6,6 +6,10 @@ export const DEFAULT_AIR_PROVIDER = 'google';
 export function preferredCloudModel(provider:string,models:readonly string[]):string{
   if(!models.length)return '';
   if(provider!=='google')return models[0];
+  // The account's live catalog can include named models it cannot invoke. The
+  // Gemini stable alias is preferred when listed; it resolves at request time
+  // and is still an explicit configured choice, never a silent retry fallback.
+  if(models.includes('gemini-flash-latest'))return 'gemini-flash-latest';
   // Prefer Google's current stable, general-purpose model when the account's
   // catalog exposes it. These are preferences, never hidden runtime fallbacks.
   for(const preferred of ['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite']){
