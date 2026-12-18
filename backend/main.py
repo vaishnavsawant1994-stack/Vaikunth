@@ -98,7 +98,7 @@ class ChatRequest(BaseModel):
     workspace_folder_id: str = Field(default="", max_length=64)
     collaboration_chat_ids: list[str] = Field(default_factory=list, max_length=3)
     local_model: str = Field(default="", max_length=200)
-    provider_preference: Literal['default','local'] = 'default'
+    provider_preference: Literal['default','local','air'] = 'default'
     auto_select_local_model: bool = False
     request_id: str = Field(default='',max_length=64)
     user_message_id: str = Field(default='',max_length=64)
@@ -780,6 +780,8 @@ async def chat(request: ChatRequest, http_request: Request):
             ACTIVE_REQUESTS.pop(request.request_id,None)
             ACTIVE_REQUEST_CHAT_IDS.pop(request.request_id,None)
     selected=ai_setup.selection(); model=selected.model
+    if request.provider_preference=='air' and selected.provider!='google':
+        raise HTTPException(409,'Air AI requires Google Gemini to be selected and consented in AI settings. No provider fallback was used.')
     # The per-chat Local choice is an explicit source override. It never falls
     # back to a cloud provider if Ollama is unavailable. "default" preserves
     # the owner's configured Air/Local provider preference.

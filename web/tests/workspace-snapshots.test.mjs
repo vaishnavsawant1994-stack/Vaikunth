@@ -28,6 +28,8 @@ test('per-tab provider preference survives snapshot validation and old snapshots
   const legacy=sample();delete legacy.tabs[0].providerPreference;
   const migrated=validateWorkspaceSnapshotStore({version:2,snapshots:[legacy]}).snapshots[0];
   assert.equal(migrated.tabs[0].providerPreference,'default');
+  const air=sample();air.tabs[0].providerPreference='air';
+  assert.equal(validateWorkspaceSnapshotStore({version:2,snapshots:[air]}).snapshots[0].tabs[0].providerPreference,'air');
 });
 
 test('version-one snapshots migrate to reference-only version two records',()=>{

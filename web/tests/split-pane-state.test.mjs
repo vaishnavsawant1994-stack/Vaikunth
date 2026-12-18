@@ -9,8 +9,10 @@ test('split-pane model and context preferences persist independently per convers
   const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
   writeSplitPanePreferences(storage,'chat-a',{model:'llama3.2:latest',useContext:true,providerPreference:'local'});
   writeSplitPanePreferences(storage,'chat-b',{model:'',useContext:false,providerPreference:'default'});
+  writeSplitPanePreferences(storage,'chat-air',{model:'',useContext:false,providerPreference:'air'});
   assert.deepEqual(readSplitPanePreferences(storage,'chat-a'),{model:'llama3.2:latest',useContext:true,providerPreference:'local'});
   assert.deepEqual(readSplitPanePreferences(storage,'chat-b'),{model:'',useContext:false,providerPreference:'default'});
+  assert.deepEqual(readSplitPanePreferences(storage,'chat-air'),{model:'',useContext:false,providerPreference:'air'});
   assert.equal(readSplitPanePreferences(storage,'chat-c'),null);
 });
 

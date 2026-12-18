@@ -89,6 +89,29 @@ def test_chat_provider_preference_rejects_unknown_values():
     response=client.post('/api/chat',json={'provider_preference':'automatic-magic','messages':[{'role':'user','content':'hello'}]})
     assert response.status_code==422
 
+def test_explicit_air_choice_rejects_non_gemini_default_without_fallback(monkeypatch):
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='qwen2.5:0.5b-instruct'))
+    async def forbidden(*args,**kwargs):pytest.fail('Air selection must not fall back to Local AI')
+    monkeypatch.setattr(main,'ollama_request',forbidden)
+    monkeypatch.setattr(main,'cloud_chat_for_client',forbidden)
+    response=client.post('/api/chat',json={'provider_preference':'air','messages':[{'role':'user','content':'Synthetic explicit Air selection.'}]})
+    assert response.status_code==409
+    assert 'Gemini' in response.json()['detail']
+
+def test_explicit_air_choice_routes_to_consenting_gemini_selection(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='google',model='gemini-test',cloud_allowed=True))
+    async def gemini(_request,selection,messages,_system):
+        calls.append((selection.provider,selection.model,messages[-1]['content']))
+        return 'Gemini synthetic reply'
+    monkeypatch.setattr(main,'cloud_chat_for_client',gemini)
+    response=client.post('/api/chat',json={'provider_preference':'air','messages':[{'role':'user','content':'Synthetic explicit Air selection.'}]})
+    assert response.status_code==200
+    assert response.json()['provider']=='google'
+    assert response.json()['model']=='gemini-test'
+    assert response.json()['reply']=='Gemini synthetic reply'
+    assert calls==[('google','gemini-test','Synthetic explicit Air selection.')]
+
 def test_configured_local_chat_refuses_non_loopback_ollama_before_inference(monkeypatch):
     calls=[]
     monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='qwen2.5:3b'))

@@ -83,7 +83,7 @@ class Meta(Strict):
     linked_files: list[str]=Field(default_factory=list,max_length=20)
     linked_memories: list[str]=Field(default_factory=list,max_length=20)
     preferred_model: str=Field('',max_length=200)
-    provider_preference: Literal['default','local']='default'
+    provider_preference: Literal['default','local','air']='default'
     auto_model: bool=False
     auto_save: Literal['inherit','always','manual']='inherit'
 

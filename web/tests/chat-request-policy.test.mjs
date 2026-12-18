@@ -39,3 +39,12 @@ test('per-chat Local choice is carried without changing the configured default',
     provider_preference:'local',
   });
 });
+
+test('per-chat Air choice is explicit and remains subject to local-only policy',()=>{
+  assert.equal(chatInferencePolicy({local_only:false,auto_model:false,provider_preference:'air'},false,false).provider_preference,'air');
+  assert.deepEqual(chatInferencePolicy({local_only:true,auto_model:false,provider_preference:'air'},false,false),{
+    local_only:true,
+    auto_select_local_model:false,
+    provider_preference:'local',
+  });
+});

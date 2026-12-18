@@ -31,6 +31,12 @@ def create(api,title='Example',meta=None):
     assert r.status_code==201,r.text
     return r.json()
 
+def test_explicit_air_provider_preference_round_trips_in_chat_metadata(api):
+    chat=create(api,'Air provider preference',meta={'local_only':False,'provider_preference':'air'})
+    loaded=api.get(P+'/chats/'+chat['id'])
+    assert loaded.status_code==200
+    assert loaded.json()['meta']['provider_preference']=='air'
+
 def test_automatic_model_preference_requires_local_only_chat(api):
     response=api.post(P+'/chats',json={'title':'Unsafe auto model metadata','messages':[{'role':'user','content':'hello'}],
         'meta':{'auto_model':True,'local_only':False}})
