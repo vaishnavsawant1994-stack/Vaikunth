@@ -3,6 +3,11 @@ export function isCurrentVoiceRequest(requestEpoch: number, activeEpoch: number)
   return requestEpoch === activeEpoch;
 }
 
+/** Local-only transcription must be ready before opening the microphone. */
+export function canStartVoiceCapture(mode:'transcribe'|'test',localOnly:boolean,localModelReady:boolean):boolean{
+  return mode!=='transcribe'||!localOnly||localModelReady;
+}
+
 export function applyIfCurrentVoiceRequest(
   requestEpoch: number,
   activeEpoch: number,

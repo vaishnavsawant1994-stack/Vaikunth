@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applyIfCurrentVoiceRequest,discardFailedVoiceRecording,isCurrentVoiceRequest} from '../src/voice-request.ts';
+import {applyIfCurrentVoiceRequest,canStartVoiceCapture,discardFailedVoiceRecording,isCurrentVoiceRequest} from '../src/voice-request.ts';
+
+test('local-only dictation is blocked before microphone capture unless its local model is ready',()=>{
+ assert.equal(canStartVoiceCapture('transcribe',true,false),false);
+ assert.equal(canStartVoiceCapture('transcribe',true,true),true);
+ assert.equal(canStartVoiceCapture('transcribe',false,false),true);
+ assert.equal(canStartVoiceCapture('test',true,false),true);
+});
 
 test('a cancelled voice request cannot apply its delayed result or unlock a newer request',()=>{
  const firstRequest=4;
