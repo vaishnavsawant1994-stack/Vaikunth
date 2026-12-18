@@ -36,6 +36,25 @@ def test_automatic_model_preference_requires_local_only_chat(api):
         'meta':{'auto_model':True,'local_only':False}})
     assert response.status_code==422
 
+def test_organize_metadata_update_preserves_unloaded_history_and_checks_revision(api):
+    messages=[{'id':str(uuid.uuid4()),'role':'user' if i%2==0 else 'assistant','content':f'metadata-safe-history-{i}'} for i in range(120)]
+    created=api.post(P+'/chats',json={'title':'Floating Files metadata preservation','messages':messages})
+    assert created.status_code==201,created.text
+    chat=created.json();ident=chat['id'];old_revision=chat['revision']
+    updated_meta={**chat['meta'],'notes':'Saved through the floating Files tab.'}
+    organized=api.put(P+f'/chats/{ident}/organize?include_messages=false',json={'title':chat['title'],'tags':chat['tags'],'revision':old_revision,'meta':updated_meta})
+    assert organized.status_code==200,organized.text
+    assert organized.json()['message_count']==120 and organized.json()['meta']['notes']==updated_meta['notes']
+    pages=[]
+    for offset in (0,50,100):
+        response=api.get(P+f'/chats/{ident}/messages',params={'offset':offset,'limit':50})
+        assert response.status_code==200
+        pages.extend(response.json()['messages'])
+    assert [m['id'] for m in pages]==[m['id'] for m in messages]
+    assert [m['content'] for m in pages]==[m['content'] for m in messages]
+    stale=api.put(P+f'/chats/{ident}/organize?include_messages=false',json={'title':chat['title'],'tags':chat['tags'],'revision':old_revision,'meta':updated_meta})
+    assert stale.status_code==409
+
 def test_master_workflow_runs_bounded_local_delegations_and_persists_results(api,monkeypatch):
     from backend import master_chat
     monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:8*1024**3)
