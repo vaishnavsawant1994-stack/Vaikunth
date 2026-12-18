@@ -1,3 +1,9 @@
+## 2026-12-18 CHAT-J installed Windows package OCR addendum
+
+- The exact unsigned installer from Windows CI run `50234524293` was installed per-user into an isolated directory and launched with separate app, database, and WebView2 profiles. In the real packaged UI, a synthetic protected Chat uploaded a PNG labeled encrypted; local OCR displayed the exact fixture marker and explicitly kept extracted text view-only. Browser console errors/warnings: **0**.
+- The attachment, Chat, and empty protected folder were removed through the installed UI. Isolated SQLite integrity passed; foreign-key violations and remaining Chat, folder/key, attachment, draft, request, and synthetic record counts were **0**. The artifact ZIP digest matched CI metadata. Screenshot: `output/playwright/chatj-installed-protected-ocr-2026-12-18.png`.
+- This accepts the installed protected PNG OCR path only; broader CHAT-J archive/backup, format, and installer lifecycle gates remain open. CHAT-J/O are Partial; CHAT-P/v0.8 remains unqualified.
+
 ## 2026-12-18 CHAT-N exact explicit single-task approval (current-source Web)
 
 - For the unambiguous form `Create one local task: <title>`, Vaikunth now prepares the exact title deterministically and labels the plan `exact user request (no model inference)`. Broader requests still use the selected local model. Every proposed task remains a preview and requires explicit per-step approval.
