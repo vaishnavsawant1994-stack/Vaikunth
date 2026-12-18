@@ -1,3 +1,10 @@
+## 2026-12-18 CHAT-I installed-package local split inference and routing
+
+- Used the isolated unsigned installed package from exact CI source `a64e20bedaf0a1f90e4124ca06ed91a02a8e238d` (Windows CI run `50184346254`). Since that artifact, the Chat inference selector, split-pane component, and `/api/chat` inference path were unchanged; the only later `backend/main.py` edit was confined to explicit single-task Agent planning.
+- In an isolated package profile, created two synthetic saved local-only Chats, opened one beside the other, selected `qwen2.5:0.5b-instruct` in the secondary pane, and sent only `Reply with exactly this marker and no other text: CHAT_I_INSTALLED_SPLIT_OK`. The actual response returned `provider=local` and `model=qwen2.5:0.5b-instruct`, rendered in the originating split pane, and was saved only to that canonical conversation. The primary Chat remained unchanged. WebView page/console errors: **0**; no cloud request or owner content was used.
+- The test Chats were soft-deleted and purged through the Chat API. Isolated SQLite `integrity_check` was `ok`, `foreign_key_check` was empty, and no synthetic records or marker messages remained. Reproduction script: `.local/qa-chat-i-split-installed-20261218/acceptance.mjs` (ignored QA artifact).
+- This accepts the installed-package Local AI split-inference and response-routing path for this model. It does not accept Air AI success, provider outage/cancellation/retry/restart, all floating/detached origins, or the final integrated installer gate. CHAT-I remains **Partial**; CHAT-P/v0.8 remains unqualified.
+
 # 2026-12-18 CHAT-N exact explicit single-task approval
 
 - Added a narrow deterministic parser for a direct `Create one local task: <title>` instruction. It prepares the exact title from the user's text and records the planner mode as `deterministic:explicit-task`; no model is called for this exact grammar. Broader requests retain local model planning, bounded JSON schema, and per-task approval. The UI now says which path was used.
