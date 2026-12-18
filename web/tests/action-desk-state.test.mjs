@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canOpenActionDesk,normalizeActionDictation} from '../src/action-desk-state.ts';
+import {canOpenActionDesk,localDictationAvailable,normalizeActionDictation} from '../src/action-desk-state.ts';
 
 test('local-only unscoped chats can open the deterministic Action Desk',()=>{
   assert.equal(canOpenActionDesk({temporary:false}),true);
@@ -25,4 +25,14 @@ test('empty local dictation is rejected without replacing an existing instructio
 test('local dictation is trimmed and bounded to the Action Desk instruction limit',()=>{
   assert.equal(normalizeActionDictation('  create task: QA  '),'create task: QA');
   assert.equal(normalizeActionDictation('x'.repeat(1005)),'x'.repeat(1000));
+});
+
+test('Action Desk requests the microphone only when the selected local speech model is installed',()=>{
+  const models=[{id:'whisper-tiny',kind:'stt',installed:true},{id:'voice-en',kind:'tts',installed:true}];
+  assert.equal(localDictationAvailable('whisper-tiny',true,models),true);
+  assert.equal(localDictationAvailable('whisper-base',true,models),false);
+  assert.equal(localDictationAvailable('whisper-tiny',false,models),false);
+  assert.equal(localDictationAvailable('openai',true,models),false);
+  assert.equal(localDictationAvailable('voice-en',true,models),false);
+  assert.equal(localDictationAvailable('whisper-tiny',true,null),false);
 });
