@@ -8,3 +8,9 @@ export function isCurrentAgentRequest(token:AgentRequestToken,activeChatId:strin
 export function requiresProtectedTaskExportConfirmation(status:FolderKeyProtectionStatus):boolean{
   return status.key_protection_configured||status.protected===true||status.protected_by_ancestor===true;
 }
+
+export function agentPlanningLabel(model:string):string{
+  return ['deterministic:explicit-task','deterministic:explicit-note','deterministic:explicit-reminder'].includes(model)
+    ? 'exact user request (no model inference)'
+    : model;
+}
