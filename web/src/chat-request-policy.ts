@@ -10,3 +10,8 @@ export function chatInferencePolicy(meta:Pick<Meta,'local_only'|'auto_model'|'pr
  const localOnly=requiresLocalInference(meta,temporary,protectedChat);
  return{local_only:localOnly,auto_select_local_model:meta.auto_model&&!temporary,provider_preference:localOnly?'local':meta.provider_preference||'default'};
 }
+
+export function airContextConflict(meta:Pick<Meta,'local_only'|'auto_model'|'provider_preference'>,temporary:boolean,protectedChat:boolean,includeLocalContext:boolean,hasSourceChats:boolean):boolean{
+ if(meta.provider_preference!=='air'||temporary||protectedChat||meta.local_only)return false;
+ return meta.auto_model||includeLocalContext||hasSourceChats;
+}

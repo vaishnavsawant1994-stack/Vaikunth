@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chatInferencePolicy,requiresLocalInference} from '../src/chat-request-policy.ts';
+import {airContextConflict,chatInferencePolicy,requiresLocalInference} from '../src/chat-request-policy.ts';
 
 test('temporary and protected chats always require local inference',()=>{
   assert.equal(requiresLocalInference({local_only:false,auto_model:false},true,false),true);
@@ -47,4 +47,12 @@ test('per-chat Air choice is explicit and remains subject to local-only policy',
     auto_select_local_model:false,
     provider_preference:'local',
   });
+});
+
+test('Air AI refuses local context rather than silently switching providers',()=>{
+  assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},false,false,true,false),true);
+  assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},false,false,false,true),true);
+  assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},false,false,false,false),false);
+  assert.equal(airContextConflict({local_only:false,auto_model:true,provider_preference:'air'},false,false,false,false),true);
+  assert.equal(airContextConflict({local_only:true,auto_model:false,provider_preference:'air'},false,false,true,false),false);
 });
