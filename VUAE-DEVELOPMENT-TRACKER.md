@@ -2,6 +2,7 @@
 
 - A real Action Desk dictation attempt returned no recognized speech. Inspection found that the empty transcript callback replaced any text already entered in the instruction box.
 - Added bounded, trimmed dictation normalization. Empty recognition now preserves the existing instruction and reports that the user can retry or type; it cannot clear or preview an empty action. Added focused regression coverage for empty, trimmed, and over-limit transcripts.
+- Actual isolated Web UI replay injected an empty transcription result after entering a synthetic instruction; the exact text remained unchanged and the UI showed the no-speech retry guidance. The transcription response was deliberately controlled, so this verifies empty-result handling, not microphone or speech-recognition quality.
 - Focused Action Desk tests: **4 passed**; complete frontend regression: **262 passed**; TypeScript and Vite production build passed (**663.97 KB JS / 193.25 KB gzip**, existing >500 KB chunk advisory). This fixes the no-speech data-loss case only. Actual microphone capture/transcription still lacks a recognized phrase, so `VUAE-12-02` remains Partial and is not accepted.
 
 ## 2026-12-18 installed native Mini Vaikunth Action Desk acceptance
