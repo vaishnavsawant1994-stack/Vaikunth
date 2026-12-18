@@ -22,4 +22,5 @@ test('custom focus timer duration is bounded to one through 180 whole minutes', 
     assert.throws(() => focusTimerRecord(minutes, 0), /1 to 180 whole minutes/);
   }
   assert.throws(() => focusTimerRecord(25, Number.NaN), /start time is invalid/);
+  assert.throws(() => focusTimerRecord(25, Number.MAX_VALUE), /outside the supported date range/);
 });

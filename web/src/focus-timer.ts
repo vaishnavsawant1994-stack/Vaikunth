@@ -23,6 +23,8 @@ export function focusTimerRecord(minutes: number, now = Date.now()): FocusTimerR
     throw new Error('Focus timer duration must be from 1 to 180 whole minutes.');
   }
   if (!Number.isFinite(now)) throw new Error('Focus timer start time is invalid.');
+  const dueTime = new Date(now + minutes * 60_000);
+  if (!Number.isFinite(dueTime.getTime())) throw new Error('Focus timer due time is outside the supported date range.');
   return {
     module: 'automation',
     kind: 'timer',
@@ -30,7 +32,7 @@ export function focusTimerRecord(minutes: number, now = Date.now()): FocusTimerR
     content: `Focus session countdown for ${minutes} minutes.`,
     tags: 'focus',
     status: 'active',
-    due: new Date(now + minutes * 60_000).toISOString(),
+    due: dueTime.toISOString(),
     repeat_days: 0,
     parent_id: '',
     project_id: '',

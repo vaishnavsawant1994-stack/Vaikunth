@@ -24,4 +24,7 @@ test('display formats hours, minutes, seconds, and tenths', () => {
   assert.equal(formatStopwatch(0), '00:00:00.0');
   assert.equal(formatStopwatch(61_290), '00:01:01.2');
   assert.equal(formatStopwatch(3_661_900), '01:01:01.9');
+  assert.equal(formatStopwatch(Number.POSITIVE_INFINITY), '00:00:00.0');
+  assert.equal(formatStopwatch(-100), '00:00:00.0');
+  assert.equal(stopwatchElapsed({ elapsedMs: 250, startedAt: 500 }, 400), 250);
 });

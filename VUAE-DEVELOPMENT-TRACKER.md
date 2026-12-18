@@ -14,7 +14,7 @@
 ## 2026-12-18 built-in Stopwatch web acceptance
 
 - Added a foreground Stopwatch to Setup Automation with Start, Pause, and Reset. It measures elapsed time against the monotonic browser clock and formats hours, minutes, seconds, and tenths. A module-scoped in-memory session keeps the stopwatch running across Vaikunth page and setup navigation; it resets on reload or app close and has no background-runtime claim.
-- Actual isolated Web interaction observed the counter advance, navigation to Today and back preserve the running timer, Pause freeze its value, and Reset return it to zero; browser console had zero errors and warnings. `npm test`: **258 passed**; TypeScript/Vite production build passed (**662.56 KB JS / 192.82 KB gzip**, existing >500 KB chunk advisory). Item VUAE-03-11 is Accepted for this exact Web workflow. VUAE-03 remains partial for packaged notification and background delivery requirements.
+- Actual isolated Web interaction observed the counter advance, navigation to Today and back preserve the running timer, Pause freeze its value, and Reset return it to zero; browser console had zero errors and warnings. `npm test`: **258 passed** (including invalid timer-date and non-monotonic stopwatch-clock guards); TypeScript/Vite production build passed (**662.56 KB JS / 192.82 KB gzip**, existing >500 KB chunk advisory). Item VUAE-03-11 is Accepted for this exact Web workflow. VUAE-03 remains partial for packaged notification and background delivery requirements.
 
 # Universal Action Engine development tracker
 
