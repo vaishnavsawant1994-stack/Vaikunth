@@ -5,6 +5,7 @@ import {canCreateSubtask} from './subtask-state';
 import {checklistProgress,checklistTaskRecord,rootWorkspaceRecords} from './task-checklist';
 import {FOCUS_TIMER_PRESETS,focusTimerRecord} from './focus-timer';
 import {formatStopwatch,initialStopwatch,stopwatchElapsed,toggleStopwatch,resetStopwatch,type StopwatchState} from './stopwatch';
+import {startAutomationDuePolling} from './automation-due-poll';
 
 export const modules = [
  ['memory','Memory','Local Second Brain, search, timeline and graph'],
@@ -69,6 +70,7 @@ export function PlatformSetup({module,prefs,onPreferences,onDraft,onConversation
  async function refresh(q=query,id=recordId){if(listKinds){const j=await platformApi('/records?module='+module+'&query='+encodeURIComponent(q)+(recordKind?'&kind='+encodeURIComponent(recordKind):'')+(id?'&record_id='+encodeURIComponent(id):''));setRows(module==='memory'&&!recordKind?j.records.filter((r:RecordItem)=>r.kind!=='conversation'):module==='workspace'?rootWorkspaceRecords(j.records,q):j.records);}if(module==='workspace'){const all=await platformApi('/records?module=workspace&limit=300');setParentOptions(all.records.filter((r:RecordItem)=>['list','task'].includes(r.kind)&&r.status!=='archived'));setProjectOptions(all.records.filter((r:RecordItem)=>r.kind==='project'&&r.status!=='archived'));}if(module==='automation'){setDue((await platformApi('/automation/due')).records);}if(['hardware','storage','security','diagnostics','connections'].includes(module))setStatus(await platformApi('/status'));if(module==='memory'&&!recordKind)setGraph(await platformApi('/memory/graph'));}
  async function run(fn:()=>Promise<void>){if(busy)return;setBusy(true);setNotice('');try{await fn();}catch(e){setNotice(errorText(e));}finally{setBusy(false);}}
  useEffect(()=>{if(module!=='automation')return;const tick=window.setInterval(()=>setClock(Date.now()),1000);return()=>window.clearInterval(tick);},[module]);
+ useEffect(()=>{if(module!=='automation')return;return startAutomationDuePolling(async()=>((await platformApi('/automation/due')).records as RecordItem[]),records=>setDue(records),error=>setNotice(errorText(error)));},[module]);
  useEffect(()=>{if(module!=='automation'||stopwatch.startedAt===null)return;const tick=window.setInterval(()=>setStopwatchClock(performance.now()),100);return()=>window.clearInterval(tick);},[module,stopwatch.startedAt]);
  useEffect(()=>{const changed=()=>{void refresh().catch(e=>setNotice(errorText(e)));};window.addEventListener('vaikunth:records-changed',changed);return()=>window.removeEventListener('vaikunth:records-changed',changed);},[module,recordKind,query,recordId]);
  useEffect(()=>{let active=true;platformApi('/preferences').then(v=>{if(active)setP(v);}).catch(e=>{if(active)setNotice(errorText(e));});void refresh(initialQuery,initialRecordId).catch(e=>{if(active)setNotice(errorText(e));});return()=>{active=false;};},[module]);

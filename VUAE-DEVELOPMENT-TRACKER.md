@@ -24,6 +24,13 @@
 
 # Universal Action Engine development tracker
 
+## 2026-12-18 — Automatically refresh due timers and reminders
+
+- Fixed a user-visible gap: a Focus Timer reached its due state in canonical storage, but the open Automation screen showed it only after manual Refresh. Setup Automation now polls the existing due endpoint every five seconds while mounted; polling stops on navigation/unmount and late responses are ignored.
+- Added focused scheduler unit tests. `npm test`: **260 passed**; `npm run build`: TypeScript and Vite passed (**663.27 KB JS / 193.07 KB gzip**, existing >500 KB chunk advisory). Isolated browser acceptance created a one-minute Focus Timer and observed it appear in the due list without manual refresh, dismissed it, and confirmed no page-console errors/warnings. Test record was removed; DB integrity `ok`, FK violations `0`. Screenshot `.local/qa-auto-due-poll-20261218/auto-due-list.png`.
+- VUAE-03-12 is Accepted for foreground auto-refresh in Web. Native acceptance was attempted, but the Tauri dev window loaded a prior bundled JS asset set (`/assets/index-BwFqbpkk.js`) instead of current Vite modules; no native pass is claimed. VUAE-03 remains Partial for packaged toast/background scheduling and other open requirements.
+- The code and tracker changes are pending commit/CI. Investigating the Tauri dev asset mismatch is separate from the confirmed Web behavior; installed-package evidence is not inferred from the Web run.
+
 ## 2026-12-18 exact-target Workspace task rename action
 
 - Added `task.rename` to the existing typed action registry and deterministic instruction parser. The preview resolves one active/review task by exact title; duplicate matches are rejected. Execution requires approval and the unchanged record revision, updates the same canonical record ID, and stores an idempotent receipt. The approved Undo restores the old title only while the task remains unchanged since the action. This uses the existing Workspace record and receipt service; it creates no parallel task store.
