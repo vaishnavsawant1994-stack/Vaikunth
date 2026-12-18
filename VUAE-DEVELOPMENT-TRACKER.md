@@ -1,3 +1,10 @@
+## 2026-12-18 installed native Mini Vaikunth Action Desk acceptance
+
+- Used the isolated installed unsigned Windows package built from source commit `a64e20bedaf0a1f90e4124ca06ed91a02a8e238d`. Opened the native Mini Vaikunth window and invoked its Action Desk.
+- Previewed a synthetic Knowledge note; the canonical query returned no matching record before approval. After explicit approval, the canonical note was returned with its stable ID. The Action Desk Undo removed the note.
+- Combined with the detached native Chat acceptance above, SQLite integrity is `ok`, `foreign_key_check` is empty, there are no synthetic Chat or note records, and the two note-create receipts are `undone`.
+- This accepts only the Mini native and detached native surfaces for VUAE-12-03. Tabs, local voice capture, and cross-surface request ownership are still unaccepted; VUAE-12 and v0.8 remain partial.
+
 # Universal Action Engine development tracker
 
 ## 2026-12-18 exact-target Workspace task rename action
