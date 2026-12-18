@@ -91,6 +91,29 @@ def requested_task_limit(messages):
     return 5
 
 
+def explicit_singular_task(messages):
+    """Parse a narrowly phrased, exact one-task instruction without model guessing."""
+    for message in reversed(messages):
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        match = re.fullmatch(
+            r'\s*(?:please\s+)?(?:create|make|add)\s+(?:one|a|an|single)\s+'
+            r'(?:(?:local|workspace)\s+)?task\s*:\s*(.{1,160}?)\s*',
+            message['content'], re.I | re.S,
+        )
+        if not match:
+            return None
+        title = ' '.join(match.group(1).split()).strip(' .!?')
+        if not title or len(title) > 160:
+            return None
+        try:
+            task = ProposedTask(title=title, description='Complete the explicitly requested local task.')
+            return task if safe_task(task) else None
+        except ValueError:
+            return None
+    return None
+
+
 def plan_response_schema(max_tasks=5):
     schema = AgentPlan.model_json_schema()
     schema['properties']['tasks']['maxItems'] = max(1, min(5, int(max_tasks)))

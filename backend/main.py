@@ -387,9 +387,20 @@ async def _plan_agent_run_locked(chat_id:str,body:chat_agents.PlanRequest):
         selected.reverse()
     if not rows or not has_user_request:
         raise HTTPException(409,'Save a user request in this Agent chat before planning.')
-    model=ai_setup.valid_model(body.model or item['meta']['preferred_model'] or ai_setup.selection().model)
+    exact_task=chat_agents.explicit_singular_task(selected)
+    model=(
+        'deterministic:explicit-task'
+        if exact_task is not None
+        else ai_setup.valid_model(body.model or item['meta']['preferred_model'] or ai_setup.selection().model)
+    )
     existing=chat_agents.existing_plan(chat_id,body.request_id,body.revision,model)
     if existing is not None:return existing
+    if exact_task is not None:
+        plan=chat_agents.AgentPlan(
+            summary='Prepared the explicitly requested local task for your review.',
+            tasks=[exact_task],
+        )
+        return chat_agents.save_plan(chat_id,body.request_id,body.revision,model,plan)
     try:
         installed=(await ollama_request('GET','/api/tags',timeout=4)).get('models',[])
         if not any(model in (x.get('name'),x.get('model')) for x in installed):

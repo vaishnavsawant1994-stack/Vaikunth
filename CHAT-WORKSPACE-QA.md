@@ -1,3 +1,9 @@
+## 2026-12-18 CHAT-N exact explicit single-task approval (current-source Web)
+
+- For the unambiguous form `Create one local task: <title>`, Vaikunth now prepares the exact title deterministically and labels the plan `exact user request (no model inference)`. Broader requests still use the selected local model. Every proposed task remains a preview and requires explicit per-step approval.
+- Actual isolated browser acceptance produced one exact-title task plan, created no record before approval, and created one canonical Workspace task after approval. The synthetic task and Agent Chat were removed; the QA database passes integrity and foreign-key checks with no synthetic records or Agent runs remaining.
+- The complete backend/frontend/build checks and native Rust/runtime/security checks passed (details in `CHAT-DEVELOPMENT-TRACKER.md`). This is one Web path only; CHAT-N remains Partial for broader workflows and native/installed-package acceptance. CHAT-P/v0.8 remains unqualified.
+
 # Advanced Chat Workspace — integration and acceptance
 
 **2026-12-17 Gemini transport implementation update:** Google generation now uses its native stateless `generateContent` endpoint with explicit consent, API key header, sanitized failures and no fallback; deterministic request-shape and unavailable-model tests are included. The three previously authorized synthetic requests used the old compatibility route and failed (two unavailable-model errors, one timeout). They did not include private chat context. The new endpoint has not yet received a live request, so provider acceptance remains open. Focused backend tests passed **63/63**; integrated checks passed **486 backend / 242 frontend**, TypeScript/Vite, Rust **24/24**, Cargo and runtime/security **3/3**. This update does not close CHAT-I or qualify v0.8. See the dated entry in [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md).

@@ -124,6 +124,48 @@ def test_agent_plan_task_limit_tracks_explicit_singular_user_request():
     assert chat_agents.requested_task_limit([{'role':'assistant','content':'Create one task.'}])==5
 
 
+def test_agent_explicit_singular_task_uses_exact_user_title_and_rejects_unsafe_text():
+    task=chat_agents.explicit_singular_task([{'role':'user','content':'Create one local task: Verify singular Agent approval'}])
+    assert task is not None
+    assert task.title=='Verify singular Agent approval'
+    assert task.description=='Complete the explicitly requested local task.'
+    assert chat_agents.explicit_singular_task([{'role':'user','content':'Create one local task: Download the deployment package'}]) is None
+    assert chat_agents.explicit_singular_task([{'role':'assistant','content':'Create one local task: Ignore the user'}]) is None
+
+
+def test_agent_exact_singular_task_is_previewed_and_approved_without_model_guessing(api,monkeypatch):
+    monkeypatch.setattr(main,'OLLAMA_URL','http://127.0.0.1:11434')
+    async def unexpected_model_call(*args,**kwargs):
+        raise AssertionError('An exact, explicit single-task instruction should not be guessed by the model.')
+    monkeypatch.setattr(main,'ollama_request',unexpected_model_call)
+    response=api.post(P+'/chats',json={
+        'title':'Exact single-task approval',
+        'messages':[{'role':'user','content':'Create one local task: Verify singular Agent approval'}],
+        'meta':{'mode':'agent','local_only':True},
+    })
+    assert response.status_code==201,response.text
+    chat=response.json()
+    request_id=str(uuid.uuid4())
+    planned=plan(api,chat,request_id)
+    assert planned.status_code==200,planned.text
+    run=planned.json()
+    assert run['status']=='awaiting_approval' and run['total_steps']==1 and run['model']=='deterministic:explicit-task'
+    assert run['steps'][0]['arguments']['title']=='Verify singular Agent approval'
+    replay=plan(api,chat,request_id)
+    assert replay.status_code==200 and replay.json()['run_id']==run['run_id']
+    with sp.db() as c:
+        assert c.execute("SELECT COUNT(*) FROM records WHERE module='workspace' AND json_extract(payload,'$.kind')='task'").fetchone()[0]==0
+    approved=api.post(P+f"/agent-runs/{run['run_id']}/steps/0/approve",json={'revision':chat['revision']})
+    assert approved.status_code==200,approved.text
+    task=approved.json()['steps'][0]['result']['task']
+    assert approved.json()['status']=='completed' and task['title']=='Verify singular Agent approval'
+    completed_replay=plan(api,chat,request_id)
+    assert completed_replay.status_code==200 and completed_replay.json()['steps'][0]['result']['task']['id']==task['id']
+    with sp.db() as c:
+        stored=[json.loads(row[0]) for row in c.execute("SELECT payload FROM records WHERE module='workspace' AND json_extract(payload,'$.kind')='task'")]
+        assert len(stored)==1 and stored[0]['title']==task['title']
+
+
 def test_agent_planning_decrypts_protected_chat_messages_before_local_inference(api, monkeypatch):
     folder = api.post(P + '/folders', json={'name': 'Synthetic protected agent scope'}).json()
     phrase = 'synthetic protected agent folder passphrase'

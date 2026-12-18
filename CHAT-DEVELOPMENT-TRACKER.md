@@ -1,3 +1,10 @@
+# 2026-12-18 CHAT-N exact explicit single-task approval
+
+- Added a narrow deterministic parser for a direct `Create one local task: <title>` instruction. It prepares the exact title from the user's text and records the planner mode as `deterministic:explicit-task`; no model is called for this exact grammar. Broader requests retain local model planning, bounded JSON schema, and per-task approval. The UI now says which path was used.
+- Focused `backend/tests/test_chat_agents.py`: **26 passed**. Full `scripts/test-all.ps1`: **506 backend / 262 frontend tests passed**, TypeScript passed, Vite production build passed (**664.06 KB JS / 193.33 KB gzip**, existing >500 KB chunk advisory). `scripts/test-desktop.ps1`: **24 Rust tests**, Cargo check and **3 runtime/security tests passed**.
+- Actual current-source browser flow in isolated profile `.local/qa-chatn-singular-20261218`: the plan contained exactly one step with the exact requested title, showed `awaiting_approval`, and had no Workspace task before approval. Approving created exactly one canonical task and showed `completed 1/1`. The task and synthetic chat were then deleted/purged. SQLite integrity `ok`, foreign-key violations **0**, no synthetic records or Agent runs remain. This accepts this explicit single-task Web workflow only; broader model-generated plans, protected Web flow, native/installed package, cancellation/recovery and general CHAT-N acceptance remain open.
+- Source and exact-source Windows CI are pending commit/push. CHAT-N remains Partial; CHAT-P/v0.8 remains unqualified.
+
 # 2026-12-18 CHAT-I Gemini live connectivity verification
 
 - Using the owner-approved limit of three synthetic checks, the configured Gemini catalog endpoint returned available text models. No key or private chat content was logged or sent.
