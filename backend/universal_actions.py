@@ -514,6 +514,31 @@ def claim_native_launch(receipt_id:str,http_request:Request):
             return {'should_launch':True,'app_id':'notepad','status':'launching'}
         return {'should_launch':False,'app_id':'notepad','status':launch.get('status','unknown'),'process_id':launch.get('process_id',0)}
 
+def interrupt_orphaned_native_launches():
+    """Resolve launch claims left uncertain by a backend/application restart.
+
+    A claim is deliberately never replayed after restart: Notepad may already
+    have started even if Vaikunth stopped before persisting the process ID.
+    Marking it interrupted makes that uncertainty visible without risking a
+    duplicate launch. The user can approve a new action if another launch is
+    desired.
+    """
+    interrupted=0
+    with sp.db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        rows=c.execute("SELECT id,result_json FROM action_receipts WHERE action='application.open' AND status='completed'").fetchall()
+        for row in rows:
+            try:result=json.loads(row['result_json'])
+            except (TypeError,ValueError):continue
+            launch=result.get('native_launch')
+            if not isinstance(launch,dict) or launch.get('app_id')!='notepad' or launch.get('status')!='launching':continue
+            launch['status']='interrupted'
+            result['native_launch']=launch
+            c.execute('UPDATE action_receipts SET result_json=?,updated=? WHERE id=?',(json.dumps(result,separators=(',',':')),sp.now(),row['id']))
+            sp.audit(c,'action_native_application_interrupted','system',row['id'])
+            interrupted+=1
+    return interrupted
+
 @router.post('/receipts/{receipt_id}/native-launch/complete')
 def complete_native_launch(receipt_id:str,request:NativeLaunchCompletion,http_request:Request):
     voice.guard(http_request)

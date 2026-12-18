@@ -71,6 +71,7 @@ async def agent_plan_request_lock(request_id:str):
 async def lifespan(app):
     chat_workspace.interrupt_orphaned_inference_requests(RUNTIME_ID)
     master_chat.interrupt_orphaned_workflows()
+    universal_actions.interrupt_orphaned_native_launches()
     yield
 
 app = FastAPI(title="Vaikunth Chat", version="0.7.0",lifespan=lifespan)

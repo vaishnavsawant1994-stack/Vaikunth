@@ -759,6 +759,30 @@ def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim
         assert db.execute("SELECT COUNT(*) FROM action_receipts WHERE action='application.open'").fetchone()[0]==1
     assert c.post(f"/api/actions/receipts/{result['receipt_id']}/undo",json={'approved':True}).status_code==409
 
+def test_native_launch_claim_is_marked_interrupted_after_backend_restart(monkeypatch,tmp_path):
+    first=client(monkeypatch,tmp_path)
+    with first as c:
+        plan=c.post('/api/actions/preview',json={'instruction':'open Notepad'}).json()
+        created=c.post('/api/actions/execute',json={**plan,'idempotency_key':str(uuid.uuid4()),'approved':True})
+        assert created.status_code==201,created.text
+        receipt_id=created.json()['receipt_id']
+        claim=c.post(f'/api/actions/receipts/{receipt_id}/native-launch/claim',json={})
+        assert claim.status_code==200 and claim.json()['status']=='launching'
+
+    # A new TestClient lifespan represents a backend process restart. The old
+    # launch may have succeeded before the old process exited, so never replay it.
+    second=client(monkeypatch,tmp_path)
+    with second as c:
+        history=c.get('/api/actions/receipts').json()['receipts']
+        recovered=next(row for row in history if row['id']==receipt_id)
+        assert recovered['native_launch_status']=='interrupted'
+        retry=c.post(f'/api/actions/receipts/{receipt_id}/native-launch/claim',json={})
+        assert retry.status_code==200
+        assert retry.json()=={'should_launch':False,'app_id':'notepad','status':'interrupted','process_id':0}
+        with sp.db() as db:
+            receipt=db.execute('SELECT result_json FROM action_receipts WHERE id=?',(receipt_id,)).fetchone()
+            assert json.loads(receipt['result_json'])['native_launch']=={'app_id':'notepad','status':'interrupted'}
+
 def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     now=datetime.now(timezone.utc).isoformat();rows=[];record_map={};actions=[
         'task.create','note.create','document.create','preference.remember','reminder.create','alarm.create',

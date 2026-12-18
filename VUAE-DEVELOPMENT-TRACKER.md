@@ -114,6 +114,12 @@
 - Deleted the synthetic reminder through the app API, closed the browser, and stopped the profile. SQLite `integrity_check` returned `ok`, `foreign_key_check` returned no violations, and the synthetic record count was zero. Actual browser screenshot: `output/playwright/vuae-missed-reminder-restart-2026-12-16.png`.
 - VUAE-10-01 is now Accepted for the listed restart and lease-recovery requirement. VUAE-10-02 remains Partial: installed Windows toast, tray/background delivery acceptance and packaged restart behavior are outstanding. VUAE-03-05 still tracks packaged toast acceptance; no notification delivery claim is made here.
 
+## 2026-12-18 VUAE-08 native action receipt restart reconciliation
+
+- Added backend-startup recovery for approved Notepad launches left in `launching`: Vaikunth marks the receipt `interrupted` and records an audit event. It never relaunches automatically, because the app may have started before the backend stopped. The Action Desk history therefore reports the unresolved outcome and permits a new user-approved action instead of leaving a permanent `launching` receipt.
+- Added a TestClient lifespan restart regression: approve and claim a synthetic launch, start a fresh backend lifespan, verify the old receipt is `interrupted`, and verify another claim returns `should_launch=false`. Focused Action Engine suite: **44 passed**; full backend suite: **507 passed**; frontend regressions: **262 passed**; TypeScript/Vite build passed (**664.06 KB JS / 193.33 KB gzip**, existing >500 KB advisory); desktop: Rust **24 passed**, Cargo check and runtime/security **3 passed**.
+- This is server-side restart/reconciliation evidence under an isolated test profile, not installed Windows Notepad launch/restart acceptance. VUAE-08-01 remains Partial pending disposable native and installed-package evidence; other unrelated VUAE partial gates remain open.
+
 ## 2026-12-16 Mini Vaikunth Action Desk integration
 
 - Mini Vaikunth now exposes the shared Action Desk and local dictation entry, reusing the existing typed preview, explicit approval, canonical record, receipt, history, and Undo workflow. No Chat transcript or context is included with an action request.
