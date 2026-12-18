@@ -1,6 +1,6 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **9 Accepted, 2 Partial, and 82 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R016, R026, and R056. Partial rows: R010 and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **9 Accepted, 3 Partial, and 81 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R016, R026, and R056. Partial rows: R010, R017, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
@@ -566,3 +566,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 - In the current-source Web browser and native Tauri development window, used three independent synthetic conversations; selected a primary-stack arrangement, changed a divider to 70%, saved the preset, changed to a grid, applied the preset, and verified the asymmetric 70% ratio returned. Renamed and deleted the preset in both runtimes.
 - In both runtimes, a whitespace-only preset name left the saved-preset list unchanged. The isolated QA profiles ended with no test presets remaining.
 - Screenshots: `output/playwright/vuwe-web-custom-layout-2026-12-18.png` and `output/playwright/vuwe-native-custom-layout-2026-12-18.png`. Item VUWE-R016 is Accepted for Web and Tauri development-window criteria. Installed-package acceptance remains open; WM-04 as a whole remains unqualified.
+
+# 2026-12-18 WM-04 native snapshot geometry recovery
+
+- In the current-source Tauri development window and isolated native profile, saved a three-pane primary-stack snapshot with a 70% divider, changed the live workspace to two panes with rows, and restored the snapshot.
+- Measured the primary and two split pane bounding rectangles before and after. Coordinates and dimensions matched exactly; the three-pane count and the same synthetic conversation identities returned, and the divider returned to 70%. The test snapshot was deleted afterward.
+- Screenshot: `output/playwright/vuwe-native-snapshot-restore-2026-12-18.png`. VUWE-R017 is now Partial: native dev-window restoration is accepted; Web snapshot restoration, default reset, and installed-package acceptance remain open.
