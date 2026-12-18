@@ -1,6 +1,12 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **2 Accepted, 3 Partial, and 88 Not accepted** out of 93 requirements. The accepted rows are VUWE-R026 (native Dock to main) and VUWE-R056 (Web and Native Control Centre workspace inventory); partial rows are R006, R010, and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **3 Accepted, 2 Partial, and 88 Not accepted** out of 93 requirements. The accepted rows are VUWE-R006 (Web and native nested/top-to-bottom splits), R026 (native Dock to main), and R056 (Web and Native Control Centre workspace inventory); partial rows are R010 and R021. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+
+# 2026-12-18 WM-02 native nested split acceptance
+
+- Current `main` Tauri development window used isolated profile `.local/qa-native-vuwe-r006`. Opened three separately saved synthetic conversations, kept one as the primary pane, added two split panes, and selected `3 panes / primary + stack`. The live screenshot shows the primary Chat on the left with two independent Chat histories/composers stacked on the right. All titles and distinct synthetic markers were present; each conversation used Local AI `qwen2.5:0.5b-instruct`. No cloud prompt was sent.
+- Screenshot: `output/playwright/vuwe-nested-native-2026-12-18.png`. WebView console reported 0 errors and 0 warnings (two informational entries only). The three synthetic Chats were moved to Recently Deleted and permanently removed through the Chat UI. After the owned Tauri launcher exited, the isolated DB reported `integrity_check=ok`, no foreign-key violations, and zero rows in chat messages/meta/versions/drafts/inference requests/idempotency/records.
+- This completes VUWE-R006's required nested/top-to-bottom layout evidence for the current Web and Tauri development-window surfaces. It does not cover installed-package layout behavior, resizing/dragging, or any other WM-02 acceptance row. VUWE-R006 is now **Accepted**; current register count is **3 Accepted, 2 Partial, 88 Not accepted**. WM-02 and VUWE overall remain partial; CHAT-O/P and v0.8 release qualification remain open.
 
 # 2026-12-18 WM-02 top-to-bottom split Web acceptance
 
