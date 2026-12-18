@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,toggleWorkspaceTabPin} from '../src/workspace-tabs.ts';
+import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
@@ -88,4 +88,11 @@ test('reopening a tab clears a deleted group reference but preserves a live grou
   const live={id:'live-tab',groupId:'live',pinned:false};
   assert.equal(reconcileWorkspaceTabGroup(closed,groups).groupId,'');
   assert.equal(reconcileWorkspaceTabGroup(live,groups),live);
+});
+
+test('close guards detect running and queued requests only on tabs being closed',()=>{
+  const tabs=[{id:'active'},{id:'running'},{id:'queued'}];
+  assert.equal(workspaceTabsHavePendingRequests(tabs,'running',['queued']),true);
+  assert.equal(workspaceTabsHavePendingRequests([tabs[0]],'running',['queued']),false);
+  assert.equal(workspaceTabsHavePendingRequests([tabs[0]],'',[]),false);
 });

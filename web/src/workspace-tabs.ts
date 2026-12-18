@@ -73,6 +73,11 @@ export function closeWorkspaceTabGroup<T extends { groupId?: string }>(tabs: rea
   return {kept:tabs.filter(tab=>tab.groupId!==groupId),closed};
 }
 
+export function workspaceTabsHavePendingRequests(tabs:readonly {id:string}[],runningTabId:string,queuedTabIds:readonly string[]):boolean {
+  const queued=new Set(queuedTabIds);
+  return tabs.some(tab=>tab.id===runningTabId||queued.has(tab.id));
+}
+
 export function reconcileWorkspaceTabGroup<T extends { groupId?: string }>(tab:T,groups:readonly WorkspaceTabGroup[]):T {
   return tab.groupId&&groups.some(group=>group.id===tab.groupId)?tab:{...tab,groupId:''};
 }
