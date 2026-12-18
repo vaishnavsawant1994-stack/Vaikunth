@@ -1,6 +1,13 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **12 Accepted, 2 Partial, and 79 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R018, R021, R026, and R056. Partial rows: R010 and R019. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **13 Accepted, 2 Partial, and 78 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006, R011-R018, R020-R021, R026, and R056. Partial rows: R010 and R019. This current count supersedes the stale 0/93 summaries in historical entries below. It is an item count, not package qualification or a completion percentage.
+
+# 2026-12-18 WM-05 floating geometry Web and native viewport acceptance
+
+- Closed reconstructed requirement VUWE-R020 using current-source Web Chromium and native Tauri development windows. The Web viewport started at 1280x720; pointer drag, ArrowRight movement, horizontal-only, vertical-only, corner resize, and right/bottom edge clamping all passed. Reducing the actual browser viewport to 720x600 re-clamped the focused pane to x=160,y=80,w=560,h=520.
+- Native drag, keyboard movement, horizontal/vertical/corner resize, and clamping passed at a 1436x743 WebView. The actual Tauri HWND was then resized to 720x600; its 706x563 WebView viewport contained the floating pane at x=76,y=0,w=630,h=563. Both small viewport checks exercised the runtime resize handler.
+- The Web QA profile localStorage was restored. Native cleanup restored the original split conversation IDs and docked layout. The two Web canonical synthetic conversations remained at one message each, and no messages were added. Screenshots: `output/playwright/vuwe-web-floating-geometry-2026-12-18.png`, `output/playwright/vuwe-web-floating-geometry-small-2026-12-18.png`, `output/playwright/vuwe-native-floating-geometry-2026-12-18.png`, and `output/playwright/vuwe-native-floating-geometry-small-2026-12-18.png`.
+- VUWE-R020 is now Accepted. VUWE acceptance count is 13 Accepted, 2 Partial, and 78 Not accepted (93 total). WM-05 remains partial; CHAT-O/P and v0.8 release qualification remain open.
 
 # 2026-12-18 WM-02 native nested split acceptance
 
