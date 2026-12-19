@@ -13,8 +13,22 @@ test('maximizing restores the previous geometry and minimizing preserves it',()=
  const maximized=toggleFloatingPaneMaximized(pane,{width:1280,height:720});
  assert.equal(maximized.maximized,true);
  assert.deepEqual({x:maximized.x,y:maximized.y,width:maximized.width,height:maximized.height},{x:0,y:0,width:1280,height:720});
- assert.deepEqual(toggleFloatingPaneMaximized(maximized,{width:640,height:480}),pane);
+ assert.deepEqual(toggleFloatingPaneMaximized(maximized,{width:800,height:700}),pane);
  assert.deepEqual(toggleFloatingPaneMinimized(pane),{...pane,minimized:true});
+});
+
+test('restoring a maximized pane clamps saved geometry to the current viewport',()=>{
+ const saved={...pane,restore:{x:900,y:700,width:560,height:520},x:0,y:0,width:1280,height:720,maximized:true};
+ const restored=toggleFloatingPaneMaximized(saved,{width:640,height:400});
+ assert.deepEqual({x:restored.x,y:restored.y,width:restored.width,height:restored.height},{x:80,y:0,width:560,height:400});
+ assert.equal(restored.maximized,false);
+ assert.equal('restore' in restored,false);
+});
+
+test('restored floating geometry respects the available size when viewport is below pane minimums',()=>{
+ const saved={...pane,restore:{x:50,y:30,width:560,height:520},x:0,y:0,width:1280,height:720,maximized:true};
+ const restored=toggleFloatingPaneMaximized(saved,{width:300,height:240});
+ assert.deepEqual({x:restored.x,y:restored.y,width:restored.width,height:restored.height},{x:0,y:0,width:300,height:240});
 });
 
 test('maximized panes ignore move and resize attempts',()=>{

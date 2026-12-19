@@ -1,6 +1,12 @@
 export type FloatingPaneGeometry={x:number;y:number;width:number;height:number;zIndex:number;minimized:boolean;maximized:boolean;restore?:{x:number;y:number;width:number;height:number}};
 export type ViewportSize={width:number;height:number};
 
+function clampRestoredGeometry(geometry:{x:number;y:number;width:number;height:number},viewport:ViewportSize):{x:number;y:number;width:number;height:number}{
+ const width=Math.min(Math.max(0,viewport.width),Math.max(Math.min(320,Math.max(0,viewport.width)),geometry.width));
+ const height=Math.min(Math.max(0,viewport.height),Math.max(Math.min(280,Math.max(0,viewport.height)),geometry.height));
+ return {x:Math.max(0,Math.min(Math.max(0,viewport.width-width),geometry.x)),y:Math.max(0,Math.min(Math.max(0,viewport.height-height),geometry.y)),width,height};
+}
+
 export function initialFloatingPanePosition(index:number,viewport:ViewportSize):{x:number;y:number;width:number;height:number}{
  const width=Math.min(560,Math.max(320,viewport.width-24));
  const height=Math.min(520,Math.max(280,viewport.height-100));
@@ -24,6 +30,6 @@ export function resizeFloatingPane(pane:FloatingPaneGeometry,width:number,height
 export function toggleFloatingPaneMinimized(pane:FloatingPaneGeometry):FloatingPaneGeometry{return {...pane,minimized:!pane.minimized};}
 
 export function toggleFloatingPaneMaximized(pane:FloatingPaneGeometry,viewport:ViewportSize):FloatingPaneGeometry{
- if(pane.maximized){const {restore,...base}=pane;return {...base,...(restore||{}),minimized:false,maximized:false};}
+ if(pane.maximized){const {restore,...base}=pane;return {...base,...(restore?clampRestoredGeometry(restore,viewport):{}),minimized:false,maximized:false};}
  return {...pane,restore:{x:pane.x,y:pane.y,width:pane.width,height:pane.height},x:0,y:0,width:viewport.width,height:viewport.height,minimized:false,maximized:true};
 }

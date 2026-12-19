@@ -1,6 +1,6 @@
 # Current reconstructed acceptance count — 2026-12-18
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **17 Accepted, 0 Partial, and 76 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, and R056. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **17 Accepted, 1 Partial, and 75 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, and R056. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
 
 # 2026-12-18 WM-02 split resizing, transfer, and pane swap acceptance
 
@@ -744,3 +744,8 @@ Each package must be updated with exact code and acceptance evidence as it close
 - On the isolated current-source Tauri window, extended each synthetic Chat to 80 canonical messages with 79 synthetic append entries. Both panes showed **50 loaded; 80 saved**. Distinct Local AI models (`smollm2:135m` primary and `qwen2.5:0.5b-instruct` split) and composer drafts (`NATIVE_B_INDEPENDENT_DRAFT` / `NATIVE_A_INDEPENDENT_DRAFT`) were displayed at the same time.
 - Used the real WebView scroll regions independently and observed scroll offsets `6385.6` (primary) and `500` (split). Switched the main tab to a different Chat and back; both drafts, selected models, 50-message pages, and their distinct scroll positions were restored. Screenshot: `output/playwright/vuwe-r009-native-independent-state-2026-12-19.png`; restored-state screenshot: `output/playwright/vuwe-r009-native-independent-state-restored-2026-12-19.png`. This is current-source Tauri development-window evidence, not installed-package acceptance.
 - Final isolated DB read-only checks: `integrity_check=ok`, 0 FK violations; 2 canonical Chats with 80 messages each, 0 drafts, and 2 request records (1 completed, 1 cancelled). No more inference was run during this state-restoration slice. Context-permission isolation and simultaneous request/cancel ownership across both panes remain outstanding; VUWE-R009 and WM-02 stay Partial.
+
+# 2026-12-19 WM-05 floating geometry restore clamp
+
+- Fixed a viewport-change edge case in `web/src/floating-pane-state.ts`: restoring a maximized floating Chat now clamps its saved position and dimensions to the current viewport, including viewports smaller than the usual 320 x 280 minimum. Added regressions for off-screen restore coordinates and undersized windows. Focused Node tests: **6/6 passed**; `npm run build` passed (677.84 KB JS / 197.07 KB gzip; existing large-chunk advisory).
+- Updated reconstructed item `VUWE-R024` to **Partial** for the proven geometry helper behavior. Actual Web/native resize, focus, restart, and installed-package acceptance remain outstanding. Exact-source Windows CI for the current changes is pending.
