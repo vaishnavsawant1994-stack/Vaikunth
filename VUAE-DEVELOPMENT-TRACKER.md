@@ -3,6 +3,7 @@
 
 - Real local eSpeak synthesis of the approved synthetic reminder phrase was transcribed by the installed Whisper Tiny model. Without an initial vocabulary hint the model rendered “Vaikunth” as “make us”; with the bounded `Vaikunth` hint it returned the exact synthetic phrase. The hint is attached only to the Voice dictation endpoint; managed attachment transcription and wake-word checks remain unhinted.
 - Added regression coverage that the local Voice transcription route supplies the hint. `backend/tests/test_voice.py -q`: **19 passed**; protected attachment transcription tests: **3 passed**. This is synthetic speech/model evidence only; the participant's recording remains unrecognized and VUAE-12-02 remains Partial. Exact-source CI is pending.
+- End-to-end isolated local API acceptance then synthesized the same phrase with eSpeak, passed it through the actual Whisper Tiny dictation route, and previewed the resulting reminder instruction through Action Desk. The preview was `reminder.create` / `review Vaikunth`, explicit confirmation was required, and no record was written. Disposable SQLite integrity `ok`, foreign-key violations `0`, records `0`. This does not accept the Web microphone UI, human speech, action approval, or packaged Windows workflow.
 
 ## 2026-12-19 short-utterance retry for local dictation
 
