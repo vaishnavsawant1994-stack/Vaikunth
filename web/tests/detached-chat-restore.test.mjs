@@ -1,7 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {restoreDetachedChats} from '../src/detached-chat-restore.ts';
+import {detachedChatDockEligible,restoreDetachedChats} from '../src/detached-chat-restore.ts';
+
+test('detached docking requires the exact restored chat and a clean recoverable state',()=>{
+  const ready={detachedChatId:'d176eb95-c992-4d03-8189-c51c150c91c1',activeChatId:'d176eb95-c992-4d03-8189-c51c150c91c1',recoveryEnabled:true,recoveryReadyFor:'d176eb95-c992-4d03-8189-c51c150c91c1',hasDraft:false,hasEdit:false,saving:false,requestActive:false,queuedRequests:0,messagesUnchanged:true};
+  assert.equal(detachedChatDockEligible(ready),true);
+  for(const change of [
+    {activeChatId:'other'},
+    {recoveryReadyFor:'other'},
+    {hasDraft:true},
+    {hasEdit:true},
+    {saving:true},
+    {requestActive:true},
+    {queuedRequests:1},
+    {messagesUnchanged:false},
+  ])assert.equal(detachedChatDockEligible({...ready,...change}),false);
+  assert.equal(detachedChatDockEligible({...ready,recoveryEnabled:false,recoveryReadyFor:''}),true);
+});
 
 test('restored detached chats open sequentially, canonicalize IDs, and continue after one failure',async()=>{
   const calls=[];
