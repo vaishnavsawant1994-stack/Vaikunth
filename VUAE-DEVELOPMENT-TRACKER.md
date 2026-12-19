@@ -1,3 +1,17 @@
+## 2026-12-19 installed-package acceptance for fixed Calculator action
+
+- Built and installed the current working source locally with `scripts/build-desktop.ps1` into the isolated per-user profile `.local/qa-vuae-calculator-20261219`; no owner app data was used. The unsigned NSIS installer was 118.48 MiB, SHA-256 `503705df893760bf2019e6f16d6945376a918e3f81073abcb667124be2e6f187`.
+- In the installed Action Desk, previewed `open Calculator`, explicitly approved it, and observed the app-specific native receipt (`b407cde8-51dd-4b98-9fb4-09d1204e5803`) report Calculator process `24052` launched. Windows showed the `CalculatorApp.exe` process created at the same time; it and the isolated Vaikunth process were closed after acceptance.
+- The disposable SQLite profile passed `integrity_check=ok`, had zero foreign-key violations and zero canonical records, and contained one completed application receipt with `{app_id: calculator, status: launched, process_id: 24052}`. Screenshot: `.local/qa-vuae-calculator-20261219/calculator-action-receipt.png`.
+- This accepts VUAE-08-01's fixed built-in app action. VUAE-08 remains partial for broader bounded computer/application actions; exact-source GitHub CI for this change is still pending, and v0.8 remains unqualified.
+
+## 2026-12-19 fixed Windows Calculator action in the shared Action Engine
+
+- Extended the existing typed `application.open` action with one additional fixed app ID, `calculator`. The native Tauri launcher resolves only `calc.exe` under the Windows system directory and supplies no user paths, arguments, shell text, or calculation input; the existing Notepad action remains unchanged.
+- Application title/content now bind the approved app identity in the idempotency digest, receipt, claim, restart-recovery and backup-validation path. The historical Notepad digest is preserved so existing Notepad approvals can still be safely replayed. UI receipt text names the selected app.
+- Added backend coverage for Calculator preview, approval, tamper rejection, safe retry, single launch claim, history identity and encrypted-backup validation; added Rust fixed-path/allowlist coverage and frontend app-specific receipt labels.
+- Verification: full local regression **534 backend / 274 frontend** passed; TypeScript and Vite passed (**673.28 KB JS / 195.95 KB gzip**); Rust **24/24**, Cargo check, runtime/security **3/3**, and `git diff --check` passed. Installed-package interaction is documented above and accepts VUAE-08-01. Exact-source GitHub CI remains pending; VUAE-08 and v0.8 remain open.
+
 ## 2026-12-18 reminder delivery lease-expiry recovery
 
 - Hardened the persistent reminder scheduler so a window cannot acknowledge or release a delivery after its 90-second lease expires. The client must reclaim the due occurrence; a new owner can then acknowledge it exactly once. This closes the stale-owner window after restart or long UI suspension without changing the canonical reminder record.

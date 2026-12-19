@@ -839,7 +839,7 @@ def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim
     plan=preview.json();assert plan['action']=='application.open' and plan['title']=='Notepad'
     assert 'may restore existing tabs or files' in plan['content']
     assert 'passes no file path or file contents' in plan['content']
-    for unsafe in ('open notepad.exe','open Notepad C:\\secret.txt','open Notepad --help','launch calculator'):
+    for unsafe in ('open notepad.exe','open Notepad C:\\secret.txt','open Notepad --help','open Calculator.exe','open Calculator C:\\secret.txt','open Calculator --help','open ../../calc.exe'):
         assert c.post('/api/actions/preview',json={'instruction':unsafe}).status_code==422
     key=str(uuid.uuid4())
     assert c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':False}).status_code==403
@@ -862,6 +862,36 @@ def test_notepad_action_uses_approved_idempotent_receipt_and_single_native_claim
         assert row['action']=='application.open' and json.loads(row['result_json'])['native_launch']['process_id']==1234
         assert db.execute("SELECT COUNT(*) FROM action_receipts WHERE action='application.open'").fetchone()[0]==1
     assert c.post(f"/api/actions/receipts/{result['receipt_id']}/undo",json={'approved':True}).status_code==409
+
+def test_calculator_action_is_allowlisted_idempotent_and_uses_a_single_native_claim(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    preview=c.post('/api/actions/preview',json={'instruction':'open Calculator'})
+    assert preview.status_code==200,preview.text
+    plan=preview.json()
+    assert plan['action']=='application.open' and plan['title']=='Calculator'
+    assert 'passes no file path, expression, or other input' in plan['content']
+    key=str(uuid.uuid4())
+    rejected=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':False})
+    assert rejected.status_code==403
+    accepted=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True})
+    assert accepted.status_code==201,accepted.text
+    result=accepted.json()
+    assert result['record']['title']=='Calculator'
+    assert result['native_launch']=={'app_id':'calculator','status':'pending'}
+    replay=c.post('/api/actions/execute',json={**plan,'idempotency_key':key,'approved':True})
+    assert replay.status_code==201 and replay.json()['replayed'] is True
+    assert replay.json()['record']['title']=='Calculator'
+    tampered_notepad=c.post('/api/actions/execute',json={**plan,'title':'Notepad','content':'Open Windows Notepad. Depending on its settings, it may restore existing tabs or files. Vaikunth passes no file path or file contents.','idempotency_key':key,'approved':True})
+    assert tampered_notepad.status_code==409
+    claim_path=f"/api/actions/receipts/{result['receipt_id']}/native-launch/claim"
+    first=c.post(claim_path,json={})
+    assert first.status_code==200 and first.json()=={'should_launch':True,'app_id':'calculator','status':'launching'}
+    retry=c.post(claim_path,json={})
+    assert retry.status_code==200 and retry.json()=={'should_launch':False,'app_id':'calculator','status':'launching','process_id':0}
+    completed=c.post(f"/api/actions/receipts/{result['receipt_id']}/native-launch/complete",json={'status':'launched','process_id':321})
+    assert completed.status_code==200 and completed.json()['status']=='launched'
+    row=next(item for item in c.get('/api/actions/receipts').json()['receipts'] if item['id']==result['receipt_id'])
+    assert row['native_launch_app_id']=='calculator' and row['native_launch_status']=='launched'
 
 def test_native_launch_claim_is_marked_interrupted_after_backend_restart(monkeypatch,tmp_path):
     first=client(monkeypatch,tmp_path)
@@ -938,6 +968,12 @@ def test_v3_action_receipt_backup_validation_covers_the_complete_registry():
     app_receipt=next(row for row in restored if row['action']=='application.open')
     launch=json.loads(app_receipt['result_json'])['native_launch']
     assert launch['status']=='interrupted'
+    calculator={**app_receipt,'id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4()),
+        'result_json':json.dumps({'record_id':'','native_launch':{'app_id':'calculator','status':'pending'}},separators=(',',':'))}
+    restored_calculator=sp.validate_backup_action_receipts([calculator],{})
+    assert json.loads(restored_calculator[0]['result_json'])['native_launch']=={'app_id':'calculator','status':'interrupted','process_id':0}
+    calculator['result_json']=json.dumps({'record_id':'','native_launch':{'app_id':'arbitrary','status':'pending'}},separators=(',',':'))
+    with __import__('pytest').raises(ValueError):sp.validate_backup_action_receipts([calculator],{})
 
 def test_action_receipt_undo_removes_only_its_record_and_is_idempotent(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)

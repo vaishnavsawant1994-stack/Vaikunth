@@ -14,7 +14,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend import setup_platform as sp, voice
 
 router = APIRouter(prefix='/api/actions', tags=['local actions'])
-NOTEPAD_PREVIEW_CONTENT='Open Windows Notepad. Depending on its settings, it may restore existing tabs or files. Vaikunth passes no file path or file contents.'
+BUILTIN_APPLICATIONS={
+    'notepad':('Notepad','Open Windows Notepad. Depending on its settings, it may restore existing tabs or files. Vaikunth passes no file path or file contents.'),
+    'calculator':('Calculator','Open Windows Calculator. Vaikunth passes no file path, expression, or other input.'),
+}
+
+def application_for_preview(title:str,content:str)->str|None:
+    return next((app_id for app_id,(name,preview) in BUILTIN_APPLICATIONS.items() if (title,content)==(name,preview)),None)
 
 class ActionPreviewRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -165,8 +171,10 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
         title=match.group(1).strip();content=match.group(2).strip()
         if not title or not content:raise HTTPException(422,'Provide the exact note title and non-empty content to append.')
         return ActionPreview(action='note.append',title=title,content=content,target_title=title)
-    if re.fullmatch(r'(?:open|launch)\s+(?:the\s+)?notepad',text,re.I):
-        return ActionPreview(action='application.open',title='Notepad',content=NOTEPAD_PREVIEW_CONTENT)
+    app_match=re.fullmatch(r'(?:open|launch)\s+(?:the\s+)?(notepad|calculator)',text,re.I)
+    if app_match:
+        app_id=app_match.group(1).lower();title,content=BUILTIN_APPLICATIONS[app_id]
+        return ActionPreview(action='application.open',title=title,content=content)
     match=re.fullmatch(r'(?:reschedule|move|postpone)\s+(?:the\s+)?task\s*[:\-]\s*(.{1,160}?)\s+(?:to|due\s+at)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
     if match:
         title=match.group(1).strip()
@@ -300,7 +308,7 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
         except ValueError as exc:raise HTTPException(422,'Use a valid timezone-aware ISO date and time.') from exc
         if datetime.fromisoformat(due)<datetime.now(timezone.utc):raise HTTPException(422,'Reminder time must be in the future.')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    raise HTTPException(422,'Unsupported instruction. Use open Notepad, create task: ..., create list: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., set alarm for 2026-12-20T09:00+05:30 called Wake up, remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
+    raise HTTPException(422,'Unsupported instruction. Use open Notepad or open Calculator, create task: ..., create list: ..., create project: ..., create milestone: ... for project: ... due at 2026-12-20T09:00+05:30, create note: ..., create document: title with content: text, remember preference: ..., schedule event: ..., set alarm for 2026-12-20T09:00+05:30 called Wake up, remind me to ... in 10 minutes, remind me to ... every 7 days starting at 2026-12-20T09:00+05:30, or set timer for 5 minutes to ... .')
 
 def split_compound_instruction(instruction:str)->list[str]:
     """Split only explicit sequencing words; each part is parsed independently."""
@@ -422,12 +430,18 @@ def _execute_action(request:ExecuteActionRequest,http_request:Request,connection
     else:
         if request.target_id or request.target_title or request.expected_updated:raise HTTPException(422,'Only task completion accepts a task target.')
         if request.action=='application.open':
-            if (request.title,request.content,request.due,request.repeat_days,request.parent_id,request.parent_title,request.project_id,request.project_title,request.target_id,request.target_title,request.expected_updated)!=('Notepad',NOTEPAD_PREVIEW_CONTENT,'',0,'','','','','','',''):
-                raise HTTPException(422,'The fixed Notepad action does not accept custom application names, paths, arguments, or extra data.')
+            app_id=application_for_preview(request.title,request.content)
+            if app_id is None or (request.due,request.repeat_days,request.parent_id,request.parent_title,request.project_id,request.project_title,request.target_id,request.target_title,request.expected_updated)!=('',0,'','','','','','',''):
+                raise HTTPException(422,'The fixed built-in application action does not accept custom names, paths, arguments, or extra data.')
             record=None
         else:
             record=sp.validate_record(sp.Record(module=spec['module'],kind=spec['kind'],title=request.title,content=request.content,due=request.due,repeat_days=request.repeat_days,parent_id=request.parent_id,project_id=request.project_id,tags=request.tags))
-    payload_hash=hashlib.sha256(json.dumps({'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action in ('task.reschedule','reminder.reschedule') else '', 'new_title':request.content if request.action in ('task.rename','list.rename','project.rename') else '', 'appended_content':request.content if request.action=='note.append' else ''},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    payload_data={'action':request.action,'record':record.model_dump() if record else None,'target_id':request.target_id,'target_title':request.target_title,'expected_updated':request.expected_updated,'due':request.due if request.action in ('task.reschedule','reminder.reschedule') else '', 'new_title':request.content if request.action in ('task.rename','list.rename','project.rename') else '', 'appended_content':request.content if request.action=='note.append' else ''}
+    # Preserve the original Notepad request digest so receipts created by
+    # earlier builds remain safely replayable; Calculator needs a distinct
+    # digest to prevent reusing a Notepad key for a different app.
+    if request.action=='application.open' and request.title!='Notepad':payload_data['application']={'title':request.title,'content':request.content}
+    payload_hash=hashlib.sha256(json.dumps(payload_data,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     # Supervised Agent steps call this with their already-locked SQLite
     # connection so the canonical record, Action Engine receipt, and Agent
     # step completion commit or roll back together. HTTP calls keep their own
@@ -441,7 +455,8 @@ def _execute_action(request:ExecuteActionRequest,http_request:Request,connection
             result=json.loads(prior['result_json'])
             if prior['status']=='undone':return {'receipt_id':prior['id'],'action':prior['action'],'status':'undone','record_id':result['record_id'],'replayed':True}
             if prior['action']=='application.open':
-                return {'receipt_id':prior['id'],'action':prior['action'],'status':'completed','record':{'id':'','module':'system','kind':'application','title':'Notepad'},'native_launch':result['native_launch'],'replayed':True}
+                app_id=result['native_launch']['app_id'];app_title=BUILTIN_APPLICATIONS[app_id][0]
+                return {'receipt_id':prior['id'],'action':prior['action'],'status':'completed','record':{'id':'','module':'system','kind':'application','title':app_title},'native_launch':result['native_launch'],'replayed':True}
             try:record_result=sp.get_record(c,result['record_id'])
             except HTTPException as exc:
                 if exc.status_code==404:raise HTTPException(409,'This action already ran, but its record was later removed. Use a new action request.') from exc
@@ -461,8 +476,10 @@ def _execute_action(request:ExecuteActionRequest,http_request:Request,connection
                 raise HTTPException(409,f'The selected {expected_kind} changed after preview. Preview it again.')
         elif request.action=='application.open':
             record_id=''
-            receipt_data={'record_id':'','native_launch':{'app_id':'notepad','status':'pending'}}
-            sp.audit(c,'action_application_open_approved','system','notepad')
+            app_id=application_for_preview(request.title,request.content)
+            if app_id is None:raise HTTPException(422,'The approved application is not recognized.')
+            receipt_data={'record_id':'','native_launch':{'app_id':app_id,'status':'pending'}}
+            sp.audit(c,'action_application_open_approved','system',app_id)
         else:
             sp.validate_task_parent(c,record)
         if request.parent_id:
@@ -518,7 +535,7 @@ def _execute_action(request:ExecuteActionRequest,http_request:Request,connection
             c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(record_id,record.module,record.model_dump_json(),at,at))
             sp.audit(c,'action_executed',record.module,record_id)
             receipt_data={'record_id':record_id}
-        result={'receipt_id':receipt_id,'action':request.action,'status':'completed','record':({'id':'','module':'system','kind':'application','title':'Notepad'} if request.action=='application.open' else sp.get_record(c,record_id)),'replayed':False}
+        result={'receipt_id':receipt_id,'action':request.action,'status':'completed','record':({'id':'','module':'system','kind':'application','title':request.title} if request.action=='application.open' else sp.get_record(c,record_id)),'replayed':False}
         if request.action=='application.open':result['native_launch']=receipt_data['native_launch']
         c.execute('INSERT INTO action_receipts(id,idempotency_key,action,payload_hash,result_json,status,created,updated) VALUES (?,?,?,?,?,?,?,?)',(receipt_id,request.idempotency_key,request.action,payload_hash,json.dumps(receipt_data,separators=(',',':')),'completed',at,at))
         return result
@@ -539,18 +556,19 @@ def claim_native_launch(receipt_id:str,http_request:Request):
         if not row:raise HTTPException(404,'Approved action receipt not found.')
         if row['action']!='application.open' or row['status']!='completed':raise HTTPException(409,'This receipt does not authorize a native application launch.')
         result=json.loads(row['result_json']);launch=result.get('native_launch',{})
-        if launch.get('app_id')!='notepad':raise HTTPException(409,'The approved application is not recognized.')
+        app_id=launch.get('app_id')
+        if app_id not in BUILTIN_APPLICATIONS:raise HTTPException(409,'The approved application is not recognized.')
         if launch.get('status')=='pending':
             launch['status']='launching';result['native_launch']=launch
             c.execute('UPDATE action_receipts SET result_json=?,updated=? WHERE id=?',(json.dumps(result,separators=(',',':')),sp.now(),receipt_id))
             sp.audit(c,'action_native_application_claimed','system',receipt_id)
-            return {'should_launch':True,'app_id':'notepad','status':'launching'}
-        return {'should_launch':False,'app_id':'notepad','status':launch.get('status','unknown'),'process_id':launch.get('process_id',0)}
+            return {'should_launch':True,'app_id':app_id,'status':'launching'}
+        return {'should_launch':False,'app_id':app_id,'status':launch.get('status','unknown'),'process_id':launch.get('process_id',0)}
 
 def interrupt_orphaned_native_launches():
     """Resolve launch claims left uncertain by a backend/application restart.
 
-    A claim is deliberately never replayed after restart: Notepad may already
+    A claim is deliberately never replayed after restart: an application may already
     have started even if Vaikunth stopped before persisting the process ID.
     Marking it interrupted makes that uncertainty visible without risking a
     duplicate launch. The user can approve a new action if another launch is
@@ -564,7 +582,7 @@ def interrupt_orphaned_native_launches():
             try:result=json.loads(row['result_json'])
             except (TypeError,ValueError):continue
             launch=result.get('native_launch')
-            if not isinstance(launch,dict) or launch.get('app_id')!='notepad' or launch.get('status')!='launching':continue
+            if not isinstance(launch,dict) or launch.get('app_id') not in BUILTIN_APPLICATIONS or launch.get('status')!='launching':continue
             launch['status']='interrupted'
             result['native_launch']=launch
             c.execute('UPDATE action_receipts SET result_json=?,updated=? WHERE id=?',(json.dumps(result,separators=(',',':')),sp.now(),row['id']))
@@ -600,7 +618,7 @@ def receipts(request:Request,limit:int=50):
     if limit<1 or limit>100:raise HTTPException(422,'Limit must be between 1 and 100.')
     with sp.db() as c:
         rows=c.execute('SELECT id,action,status,created,updated,result_json FROM action_receipts ORDER BY created DESC LIMIT ?',(limit,)).fetchall()
-    return {'receipts':[{'id':r['id'],'action':r['action'],'status':r['status'],'created':r['created'],'updated':r['updated'],'record_id':json.loads(r['result_json']).get('record_id',''),'native_launch_status':json.loads(r['result_json']).get('native_launch',{}).get('status','')} for r in rows]}
+    return {'receipts':[{'id':r['id'],'action':r['action'],'status':r['status'],'created':r['created'],'updated':r['updated'],'record_id':json.loads(r['result_json']).get('record_id',''),'native_launch_status':json.loads(r['result_json']).get('native_launch',{}).get('status',''),'native_launch_app_id':json.loads(r['result_json']).get('native_launch',{}).get('app_id','')} for r in rows]}
 
 class UndoActionRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -617,7 +635,7 @@ def undo(receipt_id:str,request:UndoActionRequest,http_request:Request):
         row=c.execute('SELECT * FROM action_receipts WHERE id=?',(receipt_id,)).fetchone()
         if not row:raise HTTPException(404,'Action receipt not found.')
         if row['status']=='undone':return {'receipt_id':receipt_id,'status':'undone','replayed':True}
-        if row['action']=='application.open':raise HTTPException(409,'Opening an external application cannot be undone. Close Notepad directly.')
+        if row['action']=='application.open':raise HTTPException(409,'Opening an external application cannot be undone. Close it directly.')
         result=json.loads(row['result_json']);record_id=result.get('record_id','')
         if row['action'] in ('task.complete','task.reschedule','task.rename','list.rename','project.rename','note.append','reminder.cancel','reminder.reschedule'):
             task=c.execute('SELECT payload,updated FROM records WHERE id=?',(record_id,)).fetchone()

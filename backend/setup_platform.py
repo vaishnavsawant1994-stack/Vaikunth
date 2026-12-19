@@ -1209,13 +1209,13 @@ def validate_backup_action_receipts(items,record_map=None):
         if item['action']=='application.open':
             if set(result_payload)!={'record_id','native_launch'} or result_payload['record_id']!='':raise ValueError()
             launch=result_payload['native_launch']
-            if not isinstance(launch,dict) or launch.get('app_id')!='notepad' or launch.get('status') not in ('pending','launching','launched','failed','interrupted'):raise ValueError()
+            if not isinstance(launch,dict) or launch.get('app_id') not in ('notepad','calculator') or launch.get('status') not in ('pending','launching','launched','failed','interrupted'):raise ValueError()
             process_id=launch.get('process_id',0)
             if not isinstance(process_id,int) or process_id<0 or process_id>2**32-1:raise ValueError()
             # Restored approvals never cause a process launch. In-flight work becomes
             # explicit interrupted history and requires a new user-approved action.
             restored_status=launch['status'] if launch['status'] in ('launched','failed') else 'interrupted'
-            normalized_result={'record_id':'','native_launch':{'app_id':'notepad','status':restored_status,'process_id':process_id if restored_status=='launched' else 0}}
+            normalized_result={'record_id':'','native_launch':{'app_id':launch['app_id'],'status':restored_status,'process_id':process_id if restored_status=='launched' else 0}}
         else:
             record_id=str(uuid.UUID(result_payload['record_id']))
         if item['action']=='reminder.cancel':

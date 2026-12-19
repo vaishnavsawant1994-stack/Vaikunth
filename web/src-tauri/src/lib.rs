@@ -1030,6 +1030,7 @@ fn builtin_app_spec(app_id: &str) -> Option<(&'static str, &'static str)> {
     match app_id {
         // Deliberately a fixed executable name with no user-controlled arguments/path.
         "notepad" => Some(("Notepad", "notepad.exe")),
+        "calculator" => Some(("Calculator", "calc.exe")),
         _ => None,
     }
 }
@@ -1108,6 +1109,7 @@ struct NativeLaunchClaim {
 #[derive(Serialize)]
 struct NativeAppExecutionResult {
     receipt_id: String,
+    app_id: String,
     status: String,
     process_id: u32,
 }
@@ -1180,11 +1182,12 @@ fn desktop_execute_approved_builtin_app(
         if !claim.should_launch {
             return Ok(NativeAppExecutionResult {
                 receipt_id,
+                app_id: claim.app_id,
                 status: claim.status,
                 process_id: claim.process_id,
             });
         }
-        if claim.app_id != "notepad" {
+        if builtin_app_spec(&claim.app_id).is_none() {
             return Err("The approved application is not in the native allowlist.".to_string());
         }
         let spawned =
@@ -1208,6 +1211,7 @@ fn desktop_execute_approved_builtin_app(
         }
         Ok(NativeAppExecutionResult {
             receipt_id,
+            app_id: claim.app_id,
             status: status.to_string(),
             process_id,
         })
@@ -1481,12 +1485,16 @@ mod tests {
             builtin_app_spec("notepad"),
             Some(("Notepad", "notepad.exe"))
         );
-        assert_eq!(builtin_app_spec("calculator"), None);
+        assert_eq!(
+            builtin_app_spec("calculator"),
+            Some(("Calculator", "calc.exe"))
+        );
         assert_eq!(builtin_app_spec("../../notepad.exe"), None);
         assert_eq!(builtin_app_spec("notepad.exe --help"), None);
+        assert_eq!(builtin_app_spec("C:\\Windows\\System32\\calc.exe"), None);
         assert!(validate_builtin_app_approval("notepad", false).is_err());
         assert!(validate_builtin_app_approval("notepad", true).is_ok());
-        assert!(validate_builtin_app_approval("calculator", true).is_err());
+        assert!(validate_builtin_app_approval("calculator", true).is_ok());
     }
 
     #[test]
@@ -1494,6 +1502,10 @@ mod tests {
         let system_directory = PathBuf::from(r"C:\Windows\System32");
         let resolved = resolve_builtin_app_path_in(&system_directory, "notepad").unwrap();
         assert_eq!(resolved, ("Notepad", system_directory.join("notepad.exe")));
+        assert_eq!(
+            resolve_builtin_app_path_in(&system_directory, "calculator").unwrap(),
+            ("Calculator", system_directory.join("calc.exe"))
+        );
         assert!(resolve_builtin_app_path_in(Path::new("relative"), "notepad").is_err());
         assert!(resolve_builtin_app_path_in(&system_directory, "../../evil.exe").is_err());
         let mut seen = PathBuf::new();
@@ -1504,6 +1516,13 @@ mod tests {
         .unwrap();
         assert_eq!(seen, system_directory.join("notepad.exe"));
         assert_eq!(result, ("Notepad", 77));
+        let calculator =
+            spawn_builtin_app_with(&system_directory, "calculator", true, |executable| {
+                assert_eq!(executable, system_directory.join("calc.exe"));
+                Ok(78)
+            })
+            .unwrap();
+        assert_eq!(calculator, ("Calculator", 78));
         let mut called = false;
         assert!(
             spawn_builtin_app_with(&system_directory, "../../notepad.exe", true, |_| {
