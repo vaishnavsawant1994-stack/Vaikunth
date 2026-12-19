@@ -1,6 +1,12 @@
 # Current reconstructed acceptance count — 2026-12-19
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **17 Accepted, 0 Partial, and 76 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, and R056. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **18 Accepted, 0 Partial, and 75 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, and R075. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+
+# 2026-12-19 WM-17 command palette web and native acceptance (R075)
+
+- In isolated synthetic profiles, the current-source Web application and current-source Tauri development window exposed and invoked the palette commands for New Chat, Search Chats, Open conversations, open/switch tabs, and Create tab group. New Chat created a distinct tab; tab switching selected the requested existing tab; tab-group creation prompted for a name and visibly assigned the active tab. Search Chats opened the Search module, and Open conversations opened the Chat history library; the native library contained synthetic saved conversations and selecting one focused its already-open canonical tab without creating a duplicate.
+- Web browser console errors: **0**. Native WebView console errors during this interaction slice: **0**. Actual UI screenshots are retained in the local ignored `.playwright-cli` evidence directory: `page-2026-12-19T09-17-57-473Z.png` (Web), `page-2026-12-19T09-18-31-244Z.png` (native). The profiles contained no owner conversation data. No model inference was run.
+- This accepts only reconstructed row VUWE-R075 for development-window behavior. It does not qualify WM-17 as a package; R076-R078, installed-package coverage, full shortcut/conflict/accessibility matrices, and overall VUWE qualification remain open.
 
 # 2026-12-18 WM-02 split resizing, transfer, and pane swap acceptance
 
