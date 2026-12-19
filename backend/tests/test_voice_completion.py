@@ -137,6 +137,7 @@ def test_gemini_sdk_bridge_uses_only_audio_and_closes(client,monkeypatch):
     import asyncio,sys,types
     from types import SimpleNamespace as N
     monkeypatch.setattr(gemini_live,'key',lambda:'test-key')
+    monkeypatch.delenv('VAIKUNTH_GEMINI_LIVE_MODEL',raising=False)
     client.put('/api/voice/preferences',json={'cloud_allowed':True})
     sent=[];stopped=[]
     class Session:
@@ -150,7 +151,7 @@ def test_gemini_sdk_bridge_uses_only_audio_and_closes(client,monkeypatch):
         def __init__(self,**kw):assert kw['api_key']=='test-key';self.aio=self;self.live=self
         async def __aenter__(self):return self
         async def __aexit__(self,*args):pass
-        def connect(self,**kw):assert kw['config']['response_modalities']==['AUDIO'];return Session()
+        def connect(self,**kw):assert kw['model']=='gemini-live-1';assert kw['config']['response_modalities']==['AUDIO'];return Session()
     sdk=types.ModuleType('google.genai');sdk.Client=Client;sdk.types=N(Blob=lambda **kw:N(**kw));google=types.ModuleType('google');google.genai=sdk
     monkeypatch.setitem(sys.modules,'google',google);monkeypatch.setitem(sys.modules,'google.genai',sdk)
     with client.websocket_connect('/api/voice/gemini-live',headers={'Origin':'http://localhost:5173'}) as ws:

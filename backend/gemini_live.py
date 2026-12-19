@@ -32,7 +32,7 @@ async def bridge(socket:WebSocket):
         from google.genai import types
     except ImportError:
         await socket.send_json({'type':'error','message':'Install google-genai in the voice environment.'});await socket.close(code=1011);return
-    model=os.getenv('VAIKUNTH_GEMINI_LIVE_MODEL','gemini-3.8-live')
+    model=os.getenv('VAIKUNTH_GEMINI_LIVE_MODEL','gemini-live-1')
     if not re.fullmatch(r'[A-Za-z0-9._-]{1,100}',model):
         await socket.close(code=1008);return
     try:
