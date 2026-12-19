@@ -721,3 +721,10 @@ Each package must be updated with exact code and acceptance evidence as it close
 
 - In a second isolated current-source Web profile, opened two synthetic conversations with 80 messages each. Set the primary and split history scrollers independently and observed stable distinct offsets (`1200` and `4488`) and virtual message positions (`36` and `51`). Captured `output/playwright/vuwe-r009-independent-scroll-web-2026-12-19.png`; browser console had 0 errors and 0 warnings.
 - This adds Web scroll evidence to `VUWE-R009` but does not accept the combined row: Native acceptance, attachment selection, and pane-specific running/cancel state remain unverified. CI Run `50434252871` completed successfully for documentation commit `e59f4fa` (same application source as `9e3c8d5`). No application code changed in this acceptance slice. Synthetic conversations and knowledge records were confined to `.local/qa-vuwe-r009-scroll-20261219`; owned app/browser processes were stopped.
+
+
+# 2026-12-19 WM-02 independent Files selection - Web acceptance
+
+- Fixed a state-handshake edge case in `ConversationDetails`: ordinary chats without a folder now show ordinary Knowledge links immediately, while folder-scoped chats continue to wait for private-scope verification before exposing those links. Added a small pure-state helper and regression coverage for ordinary chats, unresolved folder chats, protected folders, and explicitly unprotected folders.
+- Actual current-source Web interaction in the isolated R009 profile opened two saved synthetic chats and selected/saved different Knowledge records. The canonical library showed Chat A linked only to record A and Chat B linked only to record B. Browser console: 0 errors and 0 warnings. Screenshot: `output/playwright/vuwe-r009-files-selection-web-2026-12-19.png`.
+- Frontend suite: **279 passed**. TypeScript and Vite production build passed (**677.52 KB JS / 197.03 KB gzip**, existing >500 KB advisory). Native attachment selection and pane-specific in-flight/cancel behavior remain unverified, so VUWE-R009 and WM-02 remain Partial.
