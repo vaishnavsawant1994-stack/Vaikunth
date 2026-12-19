@@ -1,3 +1,8 @@
+## 2026-12-19 stale scheduler-claim acknowledgement guard
+
+- A native notification can finish after its canonical reminder or calendar event has been snoozed, rescheduled, or completed. The acknowledgement endpoint now re-reads the canonical record under the SQLite write transaction, verifies that the claimed due occurrence is still the current active occurrence (including recurring reminder/calendar calculations), and rejects obsolete acknowledgements. Stale claims release their lease and commit before the conflict is returned so a new current occurrence can be claimed.
+- Added regressions for rescheduling during an active claim and for acknowledging subsequent recurring reminder and calendar occurrences. `backend/tests/test_reminder_scheduler.py`: **14 passed**; full backend suite: **546 passed**. This accepts scheduler race handling only; OS notification rendering and packaged native display remain separate gates.
+
 ## 2026-12-19 distinguish quiet input from local transcription failure
 
 - After the native Action Desk returned `No speech recognized` with Whisper Tiny installed, added per-capture in-memory speech-meter status to the empty-transcript message. It now distinguishes audio above Vaikunth's speech threshold that Whisper could not transcribe from input that stayed below the threshold. If the meter is unavailable, the existing neutral message remains. Audio and meter values are not persisted.

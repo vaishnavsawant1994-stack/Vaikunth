@@ -153,6 +153,7 @@ def test_recurring_calendar_event_gets_one_claim_per_latest_occurrence(monkeypat
     second = client.post('/api/scheduler/reminders/claim', json={'owner_id': second_owner}).json()['claims']
     second_occurrence = hashlib.sha256(f"{event_id}\0{datetime(2027, 1, 22, 9, tzinfo=timezone.utc).isoformat()}".encode()).hexdigest()
     assert second == [{'event_id': second_occurrence, 'kind': 'calendar_event'}]
+    assert client.post('/api/scheduler/reminders/ack', json={'owner_id': second_owner, 'event_id': second_occurrence}).status_code == 200
 
 
 def test_recurring_reminder_gets_one_claim_per_latest_occurrence(monkeypatch, tmp_path):
@@ -180,9 +181,34 @@ def test_recurring_reminder_gets_one_claim_per_latest_occurrence(monkeypatch, tm
     assert client.post('/api/scheduler/reminders/ack', json={'owner_id': owner, 'event_id': first_occurrence}).status_code == 200
 
     FixedDateTime.current = datetime(2027, 1, 22, 10, tzinfo=timezone.utc)
-    second = client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())}).json()['claims']
+    second_owner = str(uuid.uuid4())
+    second = client.post('/api/scheduler/reminders/claim', json={'owner_id': second_owner}).json()['claims']
     second_occurrence = hashlib.sha256(f"{reminder_id}\0{datetime(2027, 1, 22, 9, tzinfo=timezone.utc).isoformat()}".encode()).hexdigest()
     assert second == [{'event_id': second_occurrence, 'kind': 'reminder'}]
+    assert client.post('/api/scheduler/reminders/ack', json={'owner_id': second_owner, 'event_id': second_occurrence}).status_code == 200
+
+
+def test_acknowledgement_rejects_schedule_changed_after_claim_and_releases_lease(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
+    client = TestClient(main.app)
+    original_due = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    reminder_id = add_reminder(client, 'Rescheduled reminder', original_due)
+    owner = str(uuid.uuid4())
+    claim = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner}).json()['claims'][0]
+
+    with sp.db() as db:
+        row = db.execute('SELECT payload FROM records WHERE id=?', (reminder_id,)).fetchone()
+        record = sp.Record.model_validate_json(row['payload']).model_copy(update={'due': (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()})
+        db.execute('UPDATE records SET payload=? WHERE id=?', (record.model_dump_json(), reminder_id))
+
+    response = client.post('/api/scheduler/reminders/ack', json={'owner_id': owner, 'event_id': claim['event_id']})
+    assert response.status_code == 409
+    with sp.db() as db:
+        receipt = db.execute('SELECT claimed_by,lease_until,delivered_at FROM reminder_delivery_claims WHERE event_id=?', (claim['event_id'],)).fetchone()
+        assert receipt['claimed_by'] == ''
+        assert receipt['lease_until'] == ''
+        assert receipt['delivered_at'] == ''
+    assert client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())}).json()['claims'] == []
 
 
 def test_reminder_delivery_is_exclusive_and_acknowledgement_is_idempotent(monkeypatch, tmp_path):

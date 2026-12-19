@@ -173,9 +173,10 @@ def claim(request: ClaimRequest, http_request: Request):
 def acknowledge(request: DeliveryRequest, http_request: Request):
     """Persist successful OS/browser notification delivery; safe to retry."""
     voice.guard(http_request)
+    stale_schedule = False
     with sp.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        row = c.execute('SELECT claimed_by,lease_until,delivered_at FROM reminder_delivery_claims WHERE event_id=?', (request.event_id,)).fetchone()
+        row = c.execute('SELECT claimed_by,lease_until,delivered_at,reminder_id,due FROM reminder_delivery_claims WHERE event_id=?', (request.event_id,)).fetchone()
         if not row:
             raise HTTPException(404, 'Reminder delivery claim has expired or was not found.')
         if row['delivered_at']:
@@ -184,7 +185,36 @@ def acknowledge(request: DeliveryRequest, http_request: Request):
             raise HTTPException(409, 'This reminder delivery is leased to another window.')
         if not row['lease_until'] or row['lease_until'] <= datetime.now(timezone.utc).isoformat():
             raise HTTPException(409, 'This reminder delivery lease has expired; claim it again before acknowledging.')
-        c.execute('UPDATE reminder_delivery_claims SET delivered_at=?,lease_until=\'\' WHERE event_id=?', (sp.now(), request.event_id))
+        # A user may snooze, reschedule, or complete the canonical record after
+        # a window claims it but before notification dispatch finishes. Do not
+        # persist delivery for an occurrence that is no longer due.
+        current = c.execute('SELECT module,payload FROM records WHERE id=?', (row['reminder_id'],)).fetchone()
+        if not current:
+            c.execute("UPDATE reminder_delivery_claims SET claimed_by='',lease_until='' WHERE event_id=?", (request.event_id,))
+            stale_schedule = True
+        else:
+            current_due = ''
+            try:
+                record = sp.Record.model_validate_json(current['payload'])
+                due = datetime.fromisoformat(record.due.replace('Z', '+00:00'))
+                now = datetime.now(timezone.utc)
+                valid_kind = (current['module'] == 'automation' and record.kind in {'reminder', 'alarm', 'timer'}) or (current['module'] == 'communication' and record.kind == 'calendar_event')
+                if due.tzinfo is None or due.utcoffset() is None:
+                    valid_kind = False
+                if valid_kind and record.status == 'active' and due <= now:
+                    if record.repeat_days and (record.kind == 'reminder' or current['module'] == 'communication'):
+                        interval = timedelta(days=record.repeat_days)
+                        due += ((now - due) // interval) * interval
+                    current_due = due.astimezone(timezone.utc).isoformat()
+            except (ValueError, TypeError, AttributeError):
+                valid_kind = False
+            if not valid_kind or not current_due or current_due != row['due']:
+                c.execute("UPDATE reminder_delivery_claims SET claimed_by='',lease_until='' WHERE event_id=?", (request.event_id,))
+                stale_schedule = True
+            else:
+                c.execute('UPDATE reminder_delivery_claims SET delivered_at=?,lease_until=\'\' WHERE event_id=?', (sp.now(), request.event_id))
+    if stale_schedule:
+        raise HTTPException(409, 'The schedule changed after this claim; claim again for current schedules.')
     return {'event_id': request.event_id, 'delivered': True, 'replayed': False}
 
 
