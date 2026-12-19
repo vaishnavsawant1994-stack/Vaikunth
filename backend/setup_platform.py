@@ -557,6 +557,10 @@ def db():
         c.execute('CREATE TABLE IF NOT EXISTS action_receipts(id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, action TEXT NOT NULL, payload_hash TEXT NOT NULL, result_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN (\'completed\',\'undone\')), created TEXT NOT NULL, updated TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS reminder_delivery_claims(event_id TEXT PRIMARY KEY, reminder_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, due TEXT NOT NULL, claimed_by TEXT NOT NULL DEFAULT \'\', lease_until TEXT NOT NULL DEFAULT \'\', delivered_at TEXT NOT NULL DEFAULT \'\', created TEXT NOT NULL)')
         c.execute('CREATE INDEX IF NOT EXISTS reminder_delivery_due_index ON reminder_delivery_claims(delivered_at,lease_until)')
+        # Keep Notification Centre clearing separate from delivery claims: those claims are the scheduler's idempotency guard.
+        c.execute('CREATE TABLE IF NOT EXISTS notification_center_dismissals(event_id TEXT PRIMARY KEY REFERENCES reminder_delivery_claims(event_id) ON DELETE CASCADE,dismissed_at TEXT NOT NULL)')
+        c.execute('CREATE TABLE IF NOT EXISTS notification_center_preferences(id INTEGER PRIMARY KEY CHECK(id=1),retention_days INTEGER NOT NULL CHECK(retention_days BETWEEN 0 AND 365))')
+        c.execute('INSERT OR IGNORE INTO notification_center_preferences(id,retention_days) VALUES(1,90)')
         c.execute('CREATE TABLE IF NOT EXISTS reminder_snoozes(idempotency_key TEXT PRIMARY KEY,reminder_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,payload_hash TEXT NOT NULL,result_due TEXT NOT NULL,created TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE, filename TEXT NOT NULL, media_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1)))')
         if 'encrypted' not in {r[1] for r in c.execute('PRAGMA table_info(attachments)')}:
@@ -1286,6 +1290,21 @@ def validate_backup_reminder_state(claims,snoozes,record_map):
         snooze_ids.add(key);validated_snoozes.append({'idempotency_key':key,'reminder_id':reminder_id,'payload_hash':item['payload_hash'],'result_due':_backup_datetime(item['result_due']),'created':_backup_datetime(item['created'])})
     return validated_claims,validated_snoozes
 
+def validate_backup_notification_center(state,delivered_claims):
+    if state is None:return None,[]
+    if not isinstance(state,dict) or set(state)!={'retention_days','dismissals'}:raise ValueError()
+    retention=state['retention_days'];items=state['dismissals']
+    if not isinstance(retention,int) or isinstance(retention,bool) or not 0<=retention<=365:raise ValueError()
+    if not isinstance(items,list) or len(items)>MAX_RECORDS*20:raise ValueError()
+    delivered={item['event_id'] for item in delivered_claims if item['delivered_at']}
+    seen=set();validated=[]
+    for item in items:
+        if not isinstance(item,dict) or set(item)!={'event_id','dismissed_at'}:raise ValueError()
+        event_id=item['event_id']
+        if not isinstance(event_id,str) or not re.fullmatch(r'[0-9a-f]{64}',event_id) or event_id not in delivered or event_id in seen:raise ValueError()
+        seen.add(event_id);validated.append({'event_id':event_id,'dismissed_at':_backup_datetime(item['dismissed_at'])})
+    return retention,validated
+
 def _backup_state_conflicts(c,receipts,claims,snoozes):
     receipt_keys={r['idempotency_key']:r for r in c.execute('SELECT * FROM action_receipts')};receipt_ids={r['id']:r for r in receipt_keys.values()}
     for item in receipts:
@@ -1335,7 +1354,10 @@ def export_backup(p:Password,request:Request):
         action_receipts=[dict(row) for row in c.execute('SELECT * FROM action_receipts ORDER BY created,id')]
         reminder_deliveries=[{'event_id':row['event_id'],'reminder_id':row['reminder_id'],'due':row['due'],'delivered_at':row['delivered_at'],'created':row['created']} for row in c.execute("SELECT * FROM reminder_delivery_claims WHERE delivered_at!='' ORDER BY event_id")]
         reminder_snoozes=[dict(row) for row in c.execute('SELECT * FROM reminder_snoozes ORDER BY created,idempotency_key')]
-        payload={'version':3,'records':records,'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments,'private_attachments':private_attachments,'action_receipts':action_receipts,'reminder_deliveries':reminder_deliveries,'reminder_snoozes':reminder_snoozes}
+        notification_pref=c.execute('SELECT retention_days FROM notification_center_preferences WHERE id=1').fetchone()
+        notification_dismissals=[dict(row) for row in c.execute('''SELECT x.event_id,x.dismissed_at FROM notification_center_dismissals x JOIN reminder_delivery_claims d ON d.event_id=x.event_id WHERE d.delivered_at!='' ORDER BY x.dismissed_at,x.event_id''')]
+        notification_center={'retention_days':notification_pref['retention_days'] if notification_pref else 90,'dismissals':notification_dismissals}
+        payload={'version':3,'records':records,'preferences':preferences(c).model_dump(),'chat_workspace':snapshot,'attachments':attachments,'private_attachments':private_attachments,'action_receipts':action_receipts,'reminder_deliveries':reminder_deliveries,'reminder_snoozes':reminder_snoozes,'notification_center':notification_center}
         raw=json.dumps(payload,ensure_ascii=False).encode()
         if len(raw)>MAX_BACKUP:raise HTTPException(413,'Backup exceeds size limit.')
         envelope=encrypt(raw,p.password);audit(c,'exported','backup')
@@ -1355,9 +1377,10 @@ def restore_backup(p:Restore,request:Request):
         snapshot=data.get('chat_workspace') if data['version'] in (2,3) else None
         if data['version']<3 and 'private_attachments' in data:raise ValueError()
         private_incoming=validate_private_backup_attachments(data.get('private_attachments',[]),snapshot,record_map)
-        if data['version']<3 and any(key in data for key in ('action_receipts','reminder_deliveries','reminder_snoozes')):raise ValueError()
+        if data['version']<3 and any(key in data for key in ('action_receipts','reminder_deliveries','reminder_snoozes','notification_center')):raise ValueError()
         backup_receipts=validate_backup_action_receipts(data.get('action_receipts',[]),record_map)
         backup_deliveries,backup_snoozes=validate_backup_reminder_state(data.get('reminder_deliveries',[]),data.get('reminder_snoozes',[]),record_map)
+        notification_retention,backup_dismissals=validate_backup_notification_center(data.get('notification_center'),backup_deliveries)
         for item in data.get('attachments',[]):
             ident=str(uuid.UUID(item['id']));record_id=str(uuid.UUID(item['record_id']))
             if ident in attachment_ids or record_id not in record_map or record_map[record_id].module!='knowledge' or record_map[record_id].kind!='document':raise ValueError()
@@ -1401,12 +1424,14 @@ def restore_backup(p:Restore,request:Request):
             new_deliveries=[item for item in backup_deliveries if item['event_id'] not in existing_delivery_ids]
             existing_snooze_keys={row['idempotency_key'] for row in c.execute('SELECT idempotency_key FROM reminder_snoozes')}
             new_snoozes=[item for item in backup_snoozes if item['idempotency_key'] not in existing_snooze_keys]
+            existing_dismissal_ids={row['event_id'] for row in c.execute('SELECT event_id FROM notification_center_dismissals')}
+            new_dismissals=[item for item in backup_dismissals if item['event_id'] not in existing_dismissal_ids]
             used_attachments=c.execute('SELECT COALESCE((SELECT SUM(size) FROM attachments),0)+COALESCE((SELECT SUM(size) FROM private_attachments),0)').fetchone()[0]
             if used_attachments+sum(x['size'] for x in new_attachments)+sum(x['size'] for x in new_private)>MAX_ATTACHMENT_STORAGE:raise HTTPException(409,'Backup exceeds the managed attachment storage quota.')
             from backend.chat_workspace import restore_snapshot
             if data['version'] in (2,3) and snapshot is None:raise HTTPException(422,'Missing chat workspace backup.')
             chat_counts=restore_snapshot(c,snapshot,validated,False) if snapshot is not None else {}
-            if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'new_attachments':len(new_attachments),'attachment_bytes':sum(x['size'] for x in new_attachments),'new_private_attachments':len(new_private),'private_attachment_bytes':sum(x['size'] for x in new_private),'new_action_receipts':len(new_receipts),'new_reminder_deliveries':len(new_deliveries),'new_reminder_snoozes':len(new_snoozes),'preferences_will_change':pref!=preferences(c),**chat_counts}
+            if not p.confirm:return {'preview':True,'new_records':len(additions),'existing_records':len(validated)-len(additions),'new_attachments':len(new_attachments),'attachment_bytes':sum(x['size'] for x in new_attachments),'new_private_attachments':len(new_private),'private_attachment_bytes':sum(x['size'] for x in new_private),'new_action_receipts':len(new_receipts),'new_reminder_deliveries':len(new_deliveries),'new_reminder_snoozes':len(new_snoozes),'new_notification_dismissals':len(new_dismissals),'preferences_will_change':pref!=preferences(c),'notification_retention_will_change':notification_retention is not None and notification_retention!=c.execute('SELECT retention_days FROM notification_center_preferences WHERE id=1').fetchone()['retention_days'],**chat_counts}
             pref.context_enabled=False
             for ident,r in additions:c.execute('INSERT INTO records VALUES (?,?,?,?,?)',(ident,r.module,r.model_dump_json(),now(),now()))
             from backend.chat_workspace import ensure_tables,migrate_legacy_records
@@ -1428,8 +1453,10 @@ def restore_backup(p:Restore,request:Request):
             for item in backup_deliveries:
                 c.execute("INSERT INTO reminder_delivery_claims(event_id,reminder_id,due,claimed_by,lease_until,delivered_at,created) VALUES (?,?,?,'','',?,?) ON CONFLICT(event_id) DO UPDATE SET claimed_by='',lease_until='',delivered_at=CASE WHEN reminder_delivery_claims.delivered_at='' THEN excluded.delivered_at ELSE reminder_delivery_claims.delivered_at END",(item['event_id'],item['reminder_id'],item['due'],item['delivered_at'],item['created']))
             for item in new_snoozes:c.execute('INSERT INTO reminder_snoozes(idempotency_key,reminder_id,payload_hash,result_due,created) VALUES (?,?,?,?,?)',(item['idempotency_key'],item['reminder_id'],item['payload_hash'],item['result_due'],item['created']))
+            if notification_retention is not None:c.execute('INSERT INTO notification_center_preferences(id,retention_days) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET retention_days=excluded.retention_days',(notification_retention,))
+            for item in backup_dismissals:c.execute('INSERT OR IGNORE INTO notification_center_dismissals(event_id,dismissed_at) VALUES(?,?)',(item['event_id'],item['dismissed_at']))
             write_preferences(c,pref);audit(c,'restored','backup')
-            result={'restored':len(additions),'restored_attachments':len(new_attachments),'restored_private_attachments':len(new_private),'restored_action_receipts':len(new_receipts),'restored_reminder_deliveries':len(new_deliveries),'restored_reminder_snoozes':len(new_snoozes),'preferences_restored':True,**chat_counts}
+            result={'restored':len(additions),'restored_attachments':len(new_attachments),'restored_private_attachments':len(new_private),'restored_action_receipts':len(new_receipts),'restored_reminder_deliveries':len(new_deliveries),'restored_reminder_snoozes':len(new_snoozes),'restored_notification_dismissals':len(new_dismissals),'notification_retention_restored':notification_retention is not None,'preferences_restored':True,**chat_counts}
         return result
     except BaseException:
         for target in written:

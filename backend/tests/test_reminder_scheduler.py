@@ -48,8 +48,52 @@ def test_notification_centre_history_contains_only_acknowledged_local_schedule_e
         'delivered_at': body[0]['delivered_at'],
     }
     assert body[0]['delivered_at']
+    assert response.json()['retention_days']==90
     assert client.get('/api/scheduler/reminders/history?limit=0').status_code == 422
     assert client.get('/api/scheduler/reminders/history?limit=101').status_code == 422
+
+
+def test_notification_centre_clear_and_dismiss_preserve_scheduler_idempotency(monkeypatch,tmp_path):
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'setup')
+    client=TestClient(main.app)
+    due=(datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()
+    add_reminder(client,'Clearable delivered reminder',due)
+    owner=str(uuid.uuid4())
+    claims=client.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims']
+    event_id=claims[0]['event_id']
+    assert client.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':event_id}).status_code==200
+    assert client.get('/api/scheduler/reminders/history').json()['notifications'][0]['event_id']==event_id
+    assert client.post('/api/scheduler/reminders/history/dismiss',json={'event_id':event_id}).status_code==204
+    assert client.get('/api/scheduler/reminders/history').json()['notifications']==[]
+    assert client.post('/api/scheduler/reminders/claim',json={'owner_id':str(uuid.uuid4())}).json()['claims']==[]
+    assert client.post('/api/scheduler/reminders/history/clear').json()['cleared']==0
+    add_reminder(client,'Bulk clear reminder',due)
+    owner2=str(uuid.uuid4())
+    second=client.post('/api/scheduler/reminders/claim',json={'owner_id':owner2}).json()['claims'][0]
+    assert client.post('/api/scheduler/reminders/ack',json={'owner_id':owner2,'event_id':second['event_id']}).status_code==200
+    assert client.post('/api/scheduler/reminders/history/clear').json()['cleared']==1
+    assert client.get('/api/scheduler/reminders/history').json()['notifications']==[]
+    assert client.post('/api/scheduler/reminders/claim',json={'owner_id':str(uuid.uuid4())}).json()['claims']==[]
+    with sp.db() as db:
+        assert db.execute('SELECT delivered_at FROM reminder_delivery_claims WHERE event_id=?',(event_id,)).fetchone()['delivered_at']
+
+
+def test_notification_retention_preference_filters_old_history_and_is_validated(monkeypatch,tmp_path):
+    monkeypatch.setattr(sp,'ROOT',tmp_path/'setup')
+    client=TestClient(main.app)
+    due=(datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()
+    reminder_id=add_reminder(client,'Old delivered reminder',due)
+    owner=str(uuid.uuid4())
+    claim=client.post('/api/scheduler/reminders/claim',json={'owner_id':owner}).json()['claims'][0]
+    assert client.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claim['event_id']}).status_code==200
+    with sp.db() as db: db.execute('UPDATE reminder_delivery_claims SET delivered_at=? WHERE event_id=?',((datetime.now(timezone.utc)-timedelta(days=60)).isoformat(),claim['event_id']))
+    assert client.put('/api/scheduler/reminders/history/preferences',json={'retention_days':30}).json()=={'retention_days':30}
+    assert client.get('/api/scheduler/reminders/history').json()['retention_days']==30
+    assert client.get('/api/scheduler/reminders/history').json()['notifications']==[]
+    assert client.put('/api/scheduler/reminders/history/preferences',json={'retention_days':0}).status_code==200
+    assert client.get('/api/scheduler/reminders/history').json()['notifications'][0]['record_id']==reminder_id
+    assert client.put('/api/scheduler/reminders/history/preferences',json={'retention_days':366}).status_code==422
+    assert client.put('/api/scheduler/reminders/history/preferences',json={'retention_days':-1}).status_code==422
 
 
 def test_due_calendar_event_uses_private_idempotent_delivery_claim(monkeypatch, tmp_path):

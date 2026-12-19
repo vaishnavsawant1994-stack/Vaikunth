@@ -32,6 +32,16 @@ class DeliveryRequest(OwnerRequest):
     event_id: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 
+class NotificationRetention(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    retention_days: int = Field(ge=0, le=365)
+
+
+class DismissNotification(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    event_id: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
 def _due_events(c):
     # Calendar events share the same durable, exclusive delivery queue as
     # reminders and timers. Keep their private title/content in SQLite; the
@@ -68,10 +78,14 @@ def notification_history(http_request: Request, limit: int = Query(default=100, 
     """Return the latest locally delivered schedule notifications for the in-app centre."""
     voice.guard(http_request)
     with sp.db() as c:
+        preference=c.execute('SELECT retention_days FROM notification_center_preferences WHERE id=1').fetchone()
+        retention_days=preference['retention_days'] if preference else 90
+        cutoff=(datetime.now(timezone.utc)-timedelta(days=retention_days)).isoformat() if retention_days else ''
         rows = c.execute('''SELECT d.event_id,d.reminder_id,d.due,d.delivered_at,r.module,r.payload
             FROM reminder_delivery_claims d JOIN records r ON r.id=d.reminder_id
-            WHERE d.delivered_at!=''
-            ORDER BY d.delivered_at DESC,d.created DESC LIMIT ?''', (limit,)).fetchall()
+            WHERE d.delivered_at!='' AND (?='' OR d.delivered_at>=?)
+              AND NOT EXISTS(SELECT 1 FROM notification_center_dismissals x WHERE x.event_id=d.event_id)
+            ORDER BY d.delivered_at DESC,d.created DESC LIMIT ?''', (cutoff,cutoff,limit)).fetchall()
     notifications = []
     for row in rows:
         try:
@@ -94,7 +108,38 @@ def notification_history(http_request: Request, limit: int = Query(default=100, 
             'due': row['due'],
             'delivered_at': row['delivered_at'],
         })
-    return {'notifications': notifications}
+    return {'notifications': notifications,'retention_days':retention_days}
+
+
+@router.put('/history/preferences')
+def set_notification_retention(payload: NotificationRetention, http_request: Request):
+    """Persist Notification Centre retention without removing scheduler delivery claims."""
+    voice.guard(http_request)
+    with sp.db() as c:
+        c.execute('INSERT INTO notification_center_preferences(id,retention_days) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET retention_days=excluded.retention_days',(payload.retention_days,))
+    return {'retention_days':payload.retention_days}
+
+
+@router.post('/history/dismiss',status_code=204)
+def dismiss_notification(payload: DismissNotification,http_request: Request):
+    voice.guard(http_request)
+    with sp.db() as c:
+        exists=c.execute("SELECT 1 FROM reminder_delivery_claims WHERE event_id=? AND delivered_at!=''",(payload.event_id,)).fetchone()
+        if not exists:raise HTTPException(404,'Delivered notification was not found.')
+        c.execute('INSERT OR IGNORE INTO notification_center_dismissals(event_id,dismissed_at) VALUES(?,?)',(payload.event_id,sp.now()))
+    return None
+
+
+@router.post('/history/clear')
+def clear_notification_history(http_request: Request):
+    """Hide delivered items while retaining immutable delivery claims for idempotent scheduling."""
+    voice.guard(http_request)
+    with sp.db() as c:
+        before=c.total_changes
+        c.execute('''INSERT OR IGNORE INTO notification_center_dismissals(event_id,dismissed_at)
+            SELECT event_id,? FROM reminder_delivery_claims WHERE delivered_at!='' ''',(sp.now(),))
+        cleared=c.total_changes-before
+    return {'cleared':cleared}
 
 
 @router.post('/claim')

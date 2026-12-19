@@ -808,6 +808,9 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
     for claim in (reminder_claim,calendar_claim):
         ack=c.post('/api/scheduler/reminders/ack',json={'owner_id':owner,'event_id':claim['event_id']})
         assert ack.status_code==200 and ack.json()['delivered'] is True
+    with s.db() as db:
+        db.execute('UPDATE notification_center_preferences SET retention_days=30 WHERE id=1')
+        db.execute('INSERT INTO notification_center_dismissals(event_id,dismissed_at) VALUES (?,?)',(reminder_claim['event_id'],s.now()))
     snooze_key=str(__import__('uuid').uuid4())
     snooze_request={'minutes':10,'idempotency_key':snooze_key}
     snoozed=c.post('/api/setup/automation/'+reminder['id']+'/snooze',json=snooze_request)
@@ -819,11 +822,17 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
     backup=s.decrypt(exported.json()['envelope'],password)
     assert backup['version']==3 and len(backup['action_receipts'])==1
     assert len(backup['reminder_deliveries'])==2 and len(backup['reminder_snoozes'])==1
+    assert backup['notification_center']['retention_days']==30
+    assert [item['event_id'] for item in backup['notification_center']['dismissals']]==[reminder_claim['event_id']]
     receipt_json=json.dumps(backup['action_receipts'])
     assert 'Backup lifecycle task' not in receipt_json and task_id in receipt_json
 
     monkeypatch.setattr(s,'ROOT',tmp_path/'action-backup-target')
     malformed=json.loads(json.dumps(backup));malformed['action_receipts'].append(dict(malformed['action_receipts'][0]))
+    malformed_envelope=s.encrypt(json.dumps(malformed,separators=(',',':')).encode(),password)
+    invalid=c.post('/api/setup/backup/restore',json={'password':password,'envelope':malformed_envelope,'confirm':True})
+    assert invalid.status_code==422
+    malformed=json.loads(json.dumps(backup));malformed['notification_center']['dismissals'].append({'event_id':'f'*64,'dismissed_at':s.now()})
     malformed_envelope=s.encrypt(json.dumps(malformed,separators=(',',':')).encode(),password)
     invalid=c.post('/api/setup/backup/restore',json={'password':password,'envelope':malformed_envelope,'confirm':True})
     assert invalid.status_code==422
@@ -839,10 +848,14 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
     preview=c.post('/api/setup/backup/restore',json={**payload,'confirm':False})
     assert preview.status_code==200,preview.text
     assert preview.json()['new_action_receipts']==1 and preview.json()['new_reminder_deliveries']==2 and preview.json()['new_reminder_snoozes']==1
+    assert preview.json()['new_notification_dismissals']==1 and preview.json()['notification_retention_will_change'] is True
     restored=c.post('/api/setup/backup/restore',json=payload)
     assert restored.status_code==200,restored.text
     assert restored.json()['restored_action_receipts']==1 and restored.json()['restored_reminder_deliveries']==2 and restored.json()['restored_reminder_snoozes']==1
+    assert restored.json()['restored_notification_dismissals']==1 and restored.json()['notification_retention_restored'] is True
     with s.db() as db:
+        assert db.execute('SELECT retention_days FROM notification_center_preferences WHERE id=1').fetchone()['retention_days']==30
+        assert db.execute('SELECT event_id FROM notification_center_dismissals WHERE event_id=?',(reminder_claim['event_id'],)).fetchone()['event_id']==reminder_claim['event_id']
         for claim in (reminder_claim,calendar_claim):
             claim_row=db.execute('SELECT * FROM reminder_delivery_claims WHERE event_id=?',(claim['event_id'],)).fetchone()
             assert claim_row['delivered_at'] and claim_row['claimed_by']=='' and claim_row['lease_until']==''
@@ -855,7 +868,7 @@ def test_setup_backup_preserves_action_and_reminder_idempotency_state(c,monkeypa
     snooze_replay=c.post('/api/setup/automation/'+reminder['id']+'/snooze',json=snooze_request)
     assert snooze_replay.status_code==200 and snooze_replay.json()['replayed'] is True and snooze_replay.json()['due']==snoozed.json()['due']
     repeated=c.post('/api/setup/backup/restore',json=payload)
-    assert repeated.status_code==200 and repeated.json()['restored_action_receipts']==0 and repeated.json()['restored_reminder_deliveries']==0 and repeated.json()['restored_reminder_snoozes']==0
+    assert repeated.status_code==200 and repeated.json()['restored_action_receipts']==0 and repeated.json()['restored_reminder_deliveries']==0 and repeated.json()['restored_reminder_snoozes']==0 and repeated.json()['restored_notification_dismissals']==0
 
 def test_workspace_to_do_lists_and_subtasks_enforce_canonical_relationships(c):
     todo_list=create(c,'workspace','list',title='Acceptance list',content='List description')
