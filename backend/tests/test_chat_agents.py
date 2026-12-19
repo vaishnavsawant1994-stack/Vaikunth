@@ -122,6 +122,45 @@ def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkey
     assert second.json()['completed_steps'] == 2
 
 
+def test_cancelling_agent_run_preserves_approved_steps_and_cancels_only_pending_steps(api, monkeypatch):
+    fake_local_planner(monkeypatch, [{
+        'summary': 'Prepare two separately approved local tasks.',
+        'tasks': [
+            {'title': 'Approved before cancel', 'description': 'Keep this approved task.'},
+            {'title': 'Pending at cancel', 'description': 'Do not create this task.'},
+        ],
+    }])
+    chat = saved(api)
+    run = plan(api, chat).json()
+
+    approved = api.post(P + f"/agent-runs/{run['run_id']}/steps/0/approve", json={'revision': chat['revision']})
+    assert approved.status_code == 200, approved.text
+    approved_task_id = approved.json()['steps'][0]['result']['record']['id']
+    approved_receipt_id = approved.json()['steps'][0]['result']['action_receipt_id']
+
+    cancelled = api.post(P + f"/agent-runs/{run['run_id']}/cancel", json={'revision': chat['revision']})
+    assert cancelled.status_code == 200, cancelled.text
+    result = cancelled.json()
+    assert result['status'] == 'cancelled'
+    assert [step['status'] for step in result['steps']] == ['completed', 'cancelled']
+    assert result['steps'][0]['result']['record']['id'] == approved_task_id
+
+    # Cancellation is idempotent and cannot execute a step that was still awaiting approval.
+    replay = api.post(P + f"/agent-runs/{run['run_id']}/cancel", json={'revision': chat['revision']})
+    assert replay.status_code == 200 and replay.json()['status'] == 'cancelled'
+    rejected = api.post(P + f"/agent-runs/{run['run_id']}/steps/1/approve", json={'revision': chat['revision']})
+    assert rejected.status_code == 409
+
+    with sp.db() as c:
+        tasks = list(c.execute("SELECT id,payload FROM records WHERE module='workspace'"))
+        assert len(tasks) == 1 and tasks[0]['id'] == approved_task_id
+        assert json.loads(tasks[0]['payload'])['title'] == 'Approved before cancel'
+        receipt = c.execute('SELECT action,status,result_json FROM action_receipts WHERE id=?', (approved_receipt_id,)).fetchone()
+        assert receipt['action'] == 'task.create' and receipt['status'] == 'completed'
+        assert json.loads(receipt['result_json'])['record_id'] == approved_task_id
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_run_cancelled' AND record_id=?", (run['run_id'],)).fetchone()[0] == 1
+
+
 def test_agent_approved_note_uses_shared_action_engine_receipt_and_backup_restore(api, monkeypatch, tmp_path):
     fake_local_planner(monkeypatch, [{
         'summary': 'Record a reviewed synthetic finding.',

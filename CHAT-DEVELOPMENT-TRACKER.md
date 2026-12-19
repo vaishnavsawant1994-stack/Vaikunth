@@ -2641,3 +2641,8 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Windows CI Run `50431620217` passed for exact source `9e3c8d56fe304a5e791cf0429e20193f406ec431`, including backend/frontend/native/runtime checks, NSIS generation, checksum and artifact upload. The unsigned artifact is 118,726,760 bytes; artifact ZIP digest `sha256:98ad556cd28d332a5526fa5cf7da0f78b0d300e8ac92bb96f508240c7043a663`. This does not claim installed-package acceptance.
 - Browser acceptance remains Web-only: actual local history display, reminder navigation, and the 390 x 844 layout passed in an isolated profile. The artifact has not been installed for this slice; native packaged runtime/toast acceptance and v0.8 remain open.
+
+## 2026-12-19 CHAT-N partial-run cancellation regression
+
+- Added `test_cancelling_agent_run_preserves_approved_steps_and_cancels_only_pending_steps` in `backend/tests/test_chat_agents.py`. It approves the first task in a two-step local plan, cancels the run, and verifies the approved canonical task and Action Engine receipt remain intact, the second step is cancelled, repeated cancellation is idempotent, and the cancelled step cannot later be approved. Focused Agent suite: **39 passed**.
+- This adds regression evidence for Agent cancellation semantics. It does not close CHAT-N: installed-package acceptance and remaining Agent lifecycle/integration acceptance are still open. Exact-source CI for this test addition is pending.
