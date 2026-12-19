@@ -1,3 +1,8 @@
+## 2026-12-19 native Calendar due-event scheduler acceptance
+
+- In isolated current-source Tauri profile `.local/qa-vuwe-r003-native-20261219`, created a synthetic Calendar event through the actual Calendar UI with a due time in the past. The app scheduler created one durable delivery claim with a generic event kind and UTC due identity, set `delivered_at`, and released its lease. No event title or agenda was included in the claim. The event was deleted through the UI after inspection.
+- Cleanup verification: event record `0`, delivery claims `0`, SQLite integrity `ok`, foreign-key violations `0`. This accepts the current-source native UI-to-durable-calendar-queue slice only; visible Windows toast and installed-package acceptance remain open. VUAE-04-07 and VUAE-03-05 remain Partial.
+
 ## 2026-12-19 native detached-window Action Desk synchronization
 
 - In isolated current-source Tauri profile `.local/qa-vuwe-r003-native-20261219`, opened a synthetic Chat in a native detached WebView, previewed and explicitly approved `Create note: VUAE detached QA 20261219`, and observed the canonical receipt. An already-open Knowledge panel in the primary WebView displayed the new note without reload. Approved Undo changed the receipt to `undone`; the primary Knowledge panel removed the note without reload.
