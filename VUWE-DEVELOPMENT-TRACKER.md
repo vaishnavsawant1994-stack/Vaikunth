@@ -1,6 +1,12 @@
 # Current reconstructed acceptance count — 2026-12-19
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **21 Accepted, 0 Partial, and 72 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, and R075-R078. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **21 Accepted, 1 Partial, and 71 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, and R075-R078. R079 is now Partial after adding desktop runtime launch-gate and token-log regression evidence; it is not accepted because the integrated installed-package and privacy matrix remains open. This current count supersedes older summaries below. WM-02, WM-18, and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+
+# 2026-12-19 WM-18 desktop runtime launch-gate and token-log regression (R079)
+
+- Added a subprocess regression proving desktop backend startup fails closed when its random runtime token is absent, when desktop mode is absent, or when a non-desktop mode is supplied. Error output must not echo the token.
+- Extended the actual backend start/shutdown test to verify the per-launch token is absent from the backend log after five successful authenticated readiness/shutdown cycles. Existing cases also verify unauthenticated readiness is rejected and the released loopback port can be rebound.
+- Focused `backend/tests/test_desktop_runtime.py`: **4 passed**. The source audit confirms `127.0.0.1` binding and a fresh pair of UUIDs per Tauri launch. This evidence closes only regression coverage for the launch guard and log redaction; installed-package token/storage inspection and the integrated cloud-consent, local-only, Temporary Chat and request-payload matrix remain open. VUWE-R079 is Partial, WM-18 remains incomplete, and v0.8 remains unqualified. Source commit: `3d19baf`.
 
 # 2026-12-19 WM-17 keyboard and shortcut acceptance (R078)
 
