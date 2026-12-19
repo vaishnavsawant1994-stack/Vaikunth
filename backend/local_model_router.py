@@ -6,7 +6,6 @@ fallback. Callers must pass a fresh installed-tag snapshot and measured free RAM
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Iterable, Mapping
 
@@ -15,25 +14,6 @@ GIB = 1024**3
 DEFAULT_RESERVED_RAM_BYTES = 2 * GIB
 SUPPORTED_CHAT_CAPABILITIES = frozenset({"completion", "tools", "vision"})
 
-_CODING_CUES = re.compile(
-    r"\b(?:code|coding|program(?:ming)?|debug(?:ging)?|compiler|function|class|"
-    r"script|typescript|javascript|python|rust|sql|react|component|refactor|"
-    r"implement|algorithm|stack trace|unit test)\b",
-    re.IGNORECASE,
-)
-_CODE_MODEL_MARKERS = (
-    "coder",
-    "codellama",
-    "codegemma",
-    "codeqwen",
-    "starcoder",
-    "stable-code",
-    "granite-code",
-    "codestral",
-    "wizardcoder",
-    "phind-coder",
-)
-
 
 @dataclass(frozen=True)
 class LocalModelSelection:
@@ -41,7 +21,6 @@ class LocalModelSelection:
 
     model: str
     estimated_ram_bytes: int
-    task: str
     preferred: bool
 
 
@@ -73,11 +52,6 @@ def _estimate_ram_bytes(size_bytes: int, reserved_ram_bytes: int) -> int:
     return (size_bytes * 3 + 1) // 2 + reserved_ram_bytes
 
 
-def _is_code_model(name: str) -> bool:
-    normalized = name.casefold().split(":", 1)[0]
-    return any(marker in normalized for marker in _CODE_MODEL_MARKERS)
-
-
 def _preferred_tag(preferred_model: str, names: set[str]) -> str | None:
     preferred = preferred_model.strip().casefold()
     if not preferred:
@@ -92,7 +66,6 @@ def _preferred_tag(preferred_model: str, names: set[str]) -> str | None:
 def select_local_model(
     installed_models: Iterable[Mapping[str, object]],
     *,
-    prompt: str = "",
     free_ram_bytes: int,
     preferred_model: str = "",
     reserved_ram_bytes: int = DEFAULT_RESERVED_RAM_BYTES,
@@ -100,10 +73,9 @@ def select_local_model(
     """Choose one installed chat model that fits a conservative RAM estimate.
 
     The preferred installed model wins when it passes capability and resource
-    checks. Otherwise, coding prompts prefer code-specialized tags; other prompts
-    prefer general-purpose tags. Within that suitability class, the largest
-    eligible blob is selected to favor capability while staying under budget;
-    the tag name is the deterministic tie-breaker.
+    checks. Otherwise, choose the first eligible installed model by tag name.
+    Auto selection intentionally does not inspect prompt text or rank model
+    quality; the user can pin a model manually when they want a specific one.
 
     A model is eligible only when its Ollama `size` is known and
     ``ceil(size * 1.5) + reserved_ram_bytes <= free_ram_bytes``. Unknown or
@@ -141,36 +113,20 @@ def select_local_model(
         if existing is None or size < existing[1]:
             tags[normalized_name] = (display_name, size)
 
-    eligible: list[tuple[str, str, int, int, bool]] = []
+    eligible: list[tuple[str, str, int, int]] = []
     for normalized_name, (display_name, size) in tags.items():
         estimate = _estimate_ram_bytes(size, reserved_ram_bytes)
         if estimate <= free_ram_bytes:
-            eligible.append(
-                (
-                    normalized_name,
-                    display_name,
-                    size,
-                    estimate,
-                    _is_code_model(display_name),
-                )
-            )
+            eligible.append((normalized_name, display_name, size, estimate))
     if not eligible:
         return None
 
     preferred = _preferred_tag(preferred_model, {row[0] for row in eligible})
-    task = "coding" if isinstance(prompt, str) and _CODING_CUES.search(prompt) else "general"
     if preferred is not None:
         row = next(candidate for candidate in eligible if candidate[0] == preferred)
-        return LocalModelSelection(row[1], row[3], task, True)
+        return LocalModelSelection(row[1], row[3], True)
 
-    # Suitability is primary. Among suitable candidates, use the largest model
-    # that fits; lexical order makes equal-sized choices reproducible.
-    eligible.sort(
-        key=lambda row: (
-            not row[4] if task == "coding" else row[4],
-            -row[2],
-            row[0],
-        )
-    )
+    # Tag order from the provider is not part of the selection contract.
+    eligible.sort(key=lambda row: row[0])
     selected = eligible[0]
-    return LocalModelSelection(selected[1], selected[3], task, False)
+    return LocalModelSelection(selected[1], selected[3], False)

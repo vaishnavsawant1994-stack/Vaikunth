@@ -801,7 +801,7 @@ async def chat(request: ChatRequest, http_request: Request):
             tags=(await ollama_request('GET','/api/tags',timeout=4)).get('models',[])
         except (httpx.HTTPError,ValueError,TypeError,AttributeError):
             raise HTTPException(503,'Cannot check installed local models for automatic selection.')
-        selection=select_local_model(tags,prompt=request.messages[-1].content,
+        selection=select_local_model(tags,
             free_ram_bytes=ai_setup.available_ram_bytes() or 0,preferred_model=request.local_model)
         if selection is None:
             raise HTTPException(409,'No installed local model is currently available for Auto. Choose an installed model or free system memory.')

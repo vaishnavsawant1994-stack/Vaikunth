@@ -194,7 +194,7 @@ def test_empty_provider_reply(monkeypatch):
     monkeypatch.setattr(main,'ollama_request',fake)
     assert client.post('/api/chat',json={'messages':[{'role':'user','content':'hello'}]}).status_code == 502
 
-def test_automatic_model_selection_uses_installed_local_coding_model(monkeypatch):
+def test_automatic_model_selection_uses_deterministic_installed_local_model(monkeypatch):
     calls=[]
     monkeypatch.setattr(main.ai_setup,'selection',lambda:main.ai_setup.Selection(provider='local',model='missing:latest'))
     monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:16*1024**3)
@@ -206,9 +206,9 @@ def test_automatic_model_selection_uses_installed_local_coding_model(monkeypatch
     monkeypatch.setattr(main,'ollama_request',fake)
     response=client.post('/api/chat',json={'auto_select_local_model':True,'local_only':True,'messages':[{'role':'user','content':'Debug this Python function.'}]})
     assert response.status_code==200,response.text
-    assert response.json()['model']=='qwen2.5-coder:7b'
+    assert response.json()['model']=='general:latest'
     assert response.json()['provider']=='local' and response.json()['auto_selected'] is True
-    assert calls==['qwen2.5-coder:7b']
+    assert calls==['general:latest']
 
 def test_automatic_model_selection_uses_qwen_candidate_within_three_gib_budget(monkeypatch):
     calls=[]

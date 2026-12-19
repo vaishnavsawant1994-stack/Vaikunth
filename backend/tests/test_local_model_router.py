@@ -13,9 +13,9 @@ def tag(name, size_gib, capabilities=None):
 
 def test_selection_is_deterministic_independent_of_tag_order():
     models = [
-        tag("small:latest", 1, ["completion"]),
-        tag("large:latest", 3, ["tools"]),
-        tag("medium:latest", 2, ["completion"]),
+        tag("zeta:latest", 3, ["completion"]),
+        tag("alpha:latest", 1, ["tools"]),
+        tag("mu:latest", 2, ["completion"]),
     ]
     available_ram = 8 * 1024**3
 
@@ -24,7 +24,7 @@ def test_selection_is_deterministic_independent_of_tag_order():
 
     assert first == second
     assert first == LocalModelSelection(
-        "large:latest", 6.5 * 1024**3, "general", False
+        "alpha:latest", 3.5 * 1024**3, False
     )
 
 
@@ -67,38 +67,16 @@ def test_resource_ineligible_preference_falls_back_to_eligible_model():
     assert selected.preferred is False
 
 
-def test_coding_cues_prefer_code_specialist_within_budget():
+def test_auto_selection_does_not_rank_model_names_or_prompt_type():
     models = [
         tag("general:latest", 4, ["completion"]),
         tag("qwen2.5-coder:7b", 3, ["completion"]),
     ]
 
-    selected = select_local_model(
-        models,
-        prompt="Debug this Python function and explain the stack trace.",
-        free_ram_bytes=10 * 1024**3,
-    )
-
-    assert selected is not None
-    assert selected.model == "qwen2.5-coder:7b"
-    assert selected.task == "coding"
-
-
-def test_general_task_prefers_general_model_over_larger_code_specialist():
-    models = [
-        tag("general:latest", 2, ["completion"]),
-        tag("deepseek-coder:latest", 4, ["completion"]),
-    ]
-
-    selected = select_local_model(
-        models,
-        prompt="Summarize the main idea in this paragraph.",
-        free_ram_bytes=10 * 1024**3,
-    )
+    selected = select_local_model(models, free_ram_bytes=10 * 1024**3)
 
     assert selected is not None
     assert selected.model == "general:latest"
-    assert selected.task == "general"
 
 
 def test_models_over_conservative_free_ram_budget_are_rejected():
