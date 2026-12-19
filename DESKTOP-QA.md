@@ -28,6 +28,12 @@ The rebuilt per-user NSIS installer exited successfully and left the prior `wind
 
 ## Commands
 
+## 2026-12-20 current-source WebView2 screen-capture picker investigation
+
+- The isolated current-source Tauri build now sets the authenticated local API's allowed origin to `http://tauri.localhost` in both debug and packaged modes. Before this correction, the debug runtime allowed `http://127.0.0.1:5173` while the real Tauri page origin was `http://tauri.localhost`, and Voice/Vision API requests failed with 403. In an isolated QA profile, `/api/health` returned 200 after the correction.
+- Enabled WebView2's `msWebOOUI` browser UI for the configured main window and app-created detached/Mini windows while retaining Wry's other disabled features and autoplay policy. The compiled child command line contained the expected flags. Current-source Tauri build and Rust suite passed (**26 tests**); `backend/tests/test_desktop_runtime.py` passed (**4 tests**).
+- Retested `getDisplayMedia()` through the native Screen Vision UI with installed local `qwen2.5vl:3b`. The request remained pending, no source picker/window appeared, and no frame was captured or analyzed. The isolated app closed and its backend/WebView exited; unrelated app processes were untouched. Native Windows screen/window Vision remains unaccepted; the source-picker flag is an investigated workaround, not a verified fix. Browser Web Vision evidence is separate.
+
 ```powershell
 .\scripts\test-desktop.ps1
 .\scripts\build-desktop.ps1

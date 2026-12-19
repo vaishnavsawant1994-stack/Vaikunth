@@ -18,6 +18,13 @@ use tauri::{
     Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
+
+// Wry disables WebView2's out-of-process browser UI by default. On Windows,
+// that UI owns the user-visible getDisplayMedia source picker. Keep the picker
+// available in app-created WebViews while preserving Wry's other default
+// feature restrictions and autoplay behavior.
+#[cfg(target_os = "windows")]
+const WINDOWS_SCREEN_CAPTURE_BROWSER_ARGS: &str = "--enable-features=msWebOOUI --disable-features=msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
@@ -371,7 +378,10 @@ async fn desktop_open_chat_window(
         .take(80)
         .collect::<String>();
     update_detached_chat_session(&app, &id, true)?;
-    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()));
+    #[cfg(target_os = "windows")]
+    let builder = builder.additional_browser_args(WINDOWS_SCREEN_CAPTURE_BROWSER_ARGS);
+    let window = builder
         .title(format!("Vaikunth — {title}"))
         .inner_size(900.0, 720.0)
         .min_inner_size(640.0, 520.0)
@@ -447,6 +457,13 @@ fn notification_text_valid(title: &str, body: &str) -> bool {
 
 fn fresh_token() -> String {
     uuid::Uuid::new_v4().to_string() + &uuid::Uuid::new_v4().to_string()
+}
+
+fn desktop_allowed_origin() -> &'static str {
+    // Tauri serves both its packaged URL and its dev URL through the secure
+    // tauri.localhost origin. Using the underlying Vite URL in debug builds
+    // causes local Voice/Vision APIs to reject requests from the actual WebView.
+    "http://tauri.localhost"
 }
 
 fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
@@ -532,14 +549,7 @@ fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
         .map_err(|e| format!("Cannot open backend error log: {e}"))?;
     let child = command
         .env("VAIKUNTH_RUNTIME_TOKEN", &token)
-        .env(
-            "VAIKUNTH_ALLOWED_ORIGIN",
-            if cfg!(debug_assertions) {
-                "http://127.0.0.1:5173"
-            } else {
-                "http://tauri.localhost"
-            },
-        )
+        .env("VAIKUNTH_ALLOWED_ORIGIN", desktop_allowed_origin())
         .env("VAIKUNTH_RUNTIME_MODE", "desktop")
         .env(
             "VAIKUNTH_MODEL",
@@ -989,7 +999,10 @@ fn show_mini_window(app: &tauri::AppHandle, toggle: bool) -> Result<(), String> 
         return Ok(());
     }
     let saved_state = mini_window_state_file(app).and_then(|path| mini_window_state_from(&path));
-    let window = WebviewWindowBuilder::new(app, "mini-vaikunth", mini_window_url())
+    let builder = WebviewWindowBuilder::new(app, "mini-vaikunth", mini_window_url());
+    #[cfg(target_os = "windows")]
+    let builder = builder.additional_browser_args(WINDOWS_SCREEN_CAPTURE_BROWSER_ARGS);
+    let window = builder
         .title("Mini Vaikunth")
         .inner_size(460.0, 640.0)
         .min_inner_size(360.0, 420.0)
@@ -1694,6 +1707,11 @@ mod tests {
         let second = fresh_token();
         assert_eq!(first.len(), 72);
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn desktop_runtime_allows_the_tauri_webview_origin_in_dev_and_release() {
+        assert_eq!(desktop_allowed_origin(), "http://tauri.localhost");
     }
 
     #[test]
