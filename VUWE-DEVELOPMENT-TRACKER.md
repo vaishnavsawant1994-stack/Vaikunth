@@ -1,6 +1,12 @@
 # Current reconstructed acceptance count — 2026-12-19
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **20 Accepted, 0 Partial, and 73 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, and R075-R077. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **20 Accepted, 1 Partial, and 72 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, and R075-R077. Partial row: VUWE-R078. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+
+# 2026-12-19 WM-17 keyboard tab reorder implementation and native acceptance (R078 partial)
+
+- Added accessible Move earlier / Move later buttons in each tab's Actions menu, providing a keyboard-operable alternative to pointer drag. Reordering is constrained to tabs with the same pinned state and group, and boundary buttons disable correctly. Added a pure helper with tests for group, pin, missing-tab, and edge boundaries.
+- In the current-source Tauri development window, moved a synthetic tab later and back; order returned to its original state. Screenshot: `output/playwright/vuwe-r078-keyboard-tab-order-native-2026-12-19.png`.
+- Frontend tests: **286 passed**. TypeScript and Vite production build passed (**681.85 KB JS / 198.13 KB gzip**, existing large-chunk advisory). `git diff --check` passed. Web keyboard-only interaction, shortcut conflict checks, and focus-scope matrix remain unverified, so R078 and WM-17 stay open.
 
 # 2026-12-19 WM-17 command palette restore, workspace, Control Centre, cancel, and modules (R077)
 

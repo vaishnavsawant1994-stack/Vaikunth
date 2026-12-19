@@ -35,6 +35,14 @@ export function reorderWorkspaceTab<T extends PinnedWorkspaceTab>(tabs: readonly
   return next;
 }
 
+export function adjacentWorkspaceTabId<T extends PinnedWorkspaceTab & { groupId?: string }>(tabs: readonly T[], id: string, direction: -1|1): string | null {
+  const tab = tabs.find(item => item.id === id);
+  if (!tab) return null;
+  const peers = tabs.filter(item => item.pinned === tab.pinned && (item.groupId || '') === (tab.groupId || ''));
+  const index = peers.findIndex(item => item.id === id);
+  return peers[index + direction]?.id || null;
+}
+
 export function closeOtherWorkspaceTabs<T extends PinnedWorkspaceTab>(tabs: readonly T[], activeId: string): { kept: T[]; closed: T[] } {
   const kept = tabs.filter(tab => tab.id === activeId || tab.pinned);
   return { kept, closed: tabs.filter(tab => !kept.includes(tab)) };

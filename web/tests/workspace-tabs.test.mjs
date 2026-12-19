@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from '../src/workspace-tabs.ts';
+import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
@@ -24,6 +24,20 @@ test('reordering is allowed within a group and rejected across pinned boundary',
   const grouped=[{id:'p1',pinned:true},{id:'p2',pinned:true},{id:'a',pinned:false},{id:'b',pinned:false}];
   assert.deepEqual(reorderWorkspaceTab(grouped,'p2','p1').map(tab=>tab.id),['p2','p1','a','b']);
   assert.deepEqual(reorderWorkspaceTab(grouped,'a','p1').map(tab=>tab.id),grouped.map(tab=>tab.id));
+});
+
+test('keyboard reorder targets stay within the same pin and group section',()=>{
+  const grouped=[
+    {id:'pin-a',pinned:true,groupId:''},{id:'pin-b',pinned:true,groupId:''},
+    {id:'research-a',pinned:false,groupId:'research'},{id:'research-b',pinned:false,groupId:'research'},
+    {id:'ungrouped',pinned:false,groupId:''},
+  ];
+  assert.equal(adjacentWorkspaceTabId(grouped,'pin-a',-1),null);
+  assert.equal(adjacentWorkspaceTabId(grouped,'pin-a',1),'pin-b');
+  assert.equal(adjacentWorkspaceTabId(grouped,'research-a',1),'research-b');
+  assert.equal(adjacentWorkspaceTabId(grouped,'research-a',-1),null);
+  assert.equal(adjacentWorkspaceTabId(grouped,'ungrouped',-1),null);
+  assert.equal(adjacentWorkspaceTabId(grouped,'missing',1),null);
 });
 
 test('Close others keeps pinned tabs while closing unpinned tabs',()=>{
