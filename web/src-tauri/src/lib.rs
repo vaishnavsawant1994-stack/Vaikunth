@@ -451,6 +451,131 @@ fn desktop_notify(app: tauri::AppHandle, title: String, body: String) -> Result<
         .map_err(|_| "Windows notification could not be shown.".to_string())
 }
 
+#[cfg(target_os = "windows")]
+struct NativeVisionFrameCapture(std::sync::mpsc::SyncSender<Vec<u8>>);
+
+#[cfg(target_os = "windows")]
+impl windows_capture::capture::GraphicsCaptureApiHandler for NativeVisionFrameCapture {
+    type Flags = std::sync::mpsc::SyncSender<Vec<u8>>;
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn new(context: windows_capture::capture::Context<Self::Flags>) -> Result<Self, Self::Error> {
+        Ok(Self(context.flags))
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut windows_capture::frame::Frame,
+        control: windows_capture::graphics_capture_api::InternalCaptureControl,
+    ) -> Result<(), Self::Error> {
+        let width = frame.width();
+        let height = frame.height();
+        let mut padding = Vec::new();
+        let frame_buffer = frame.buffer()?;
+        let rgba = frame_buffer.as_nopadding_buffer(&mut padding);
+        let jpeg =
+            encode_native_vision_frame(width, height, rgba).map_err(std::io::Error::other)?;
+        self.0
+            .send(jpeg)
+            .map_err(|_| "Vision frame receiver closed")?;
+        control.stop();
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn encode_native_vision_frame(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let pixels = u64::from(width) * u64::from(height);
+    if width == 0 || height == 0 || pixels > 20_000_000 || rgba.len() != pixels as usize * 4 {
+        return Err("The selected window returned an invalid or oversized frame.".into());
+    }
+    let scale = (1920.0_f32 / width as f32)
+        .min(1080.0_f32 / height as f32)
+        .min(1.0);
+    let output_width = ((width as f32 * scale).round() as u32).max(1);
+    let output_height = ((height as f32 * scale).round() as u32).max(1);
+    let mut rgb = Vec::with_capacity(output_width as usize * output_height as usize * 3);
+    for y in 0..output_height {
+        let source_y = y * height / output_height;
+        for x in 0..output_width {
+            let source_x = x * width / output_width;
+            let offset = ((source_y * width + source_x) * 4) as usize;
+            rgb.extend_from_slice(&rgba[offset..offset + 3]);
+        }
+    }
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 88)
+        .encode(
+            &rgb,
+            output_width,
+            output_height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|error| format!("Could not encode the selected frame: {error}"))?;
+    Ok(jpeg)
+}
+
+#[cfg(target_os = "windows")]
+fn capture_native_vision_frame() -> Result<Option<Vec<u8>>, String> {
+    use windows_capture::{
+        capture::GraphicsCaptureApiHandler,
+        graphics_capture_picker::GraphicsCapturePicker,
+        settings::{
+            ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+            MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+        },
+    };
+
+    let Some(item) = GraphicsCapturePicker::pick_item()
+        .map_err(|error| format!("Windows capture picker failed: {error}"))?
+    else {
+        return Ok(None);
+    };
+    let (width, height) = item
+        .size()
+        .map_err(|error| format!("Could not read the selected window size: {error}"))?;
+    if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 20_000_000 {
+        return Err("The selected window or display is outside the supported capture size.".into());
+    }
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let settings = Settings::new(
+        item,
+        CursorCaptureSettings::WithoutCursor,
+        DrawBorderSettings::Default,
+        SecondaryWindowSettings::Default,
+        MinimumUpdateIntervalSettings::Default,
+        DirtyRegionSettings::Default,
+        ColorFormat::Rgba8,
+        sender,
+    );
+    NativeVisionFrameCapture::start(settings)
+        .map_err(|error| format!("Could not capture the selected window: {error}"))?;
+    receiver
+        .recv_timeout(Duration::from_secs(5))
+        .map(Some)
+        .map_err(|_| "The selected window did not provide a frame.".into())
+}
+
+#[tauri::command]
+async fn desktop_capture_screen_frame(window: WebviewWindow) -> Result<Option<Vec<u8>>, String> {
+    if window.label() != "main" {
+        return Err("Only the main Vaikunth window can start screen capture.".into());
+    }
+    window
+        .set_focus()
+        .map_err(|_| "Could not focus the Vaikunth window before capture.".to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        tauri::async_runtime::spawn_blocking(capture_native_vision_frame)
+            .await
+            .map_err(|_| "The Windows capture task could not be joined.".to_string())?
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Native screen capture is supported only on Windows.".into())
+    }
+}
+
 fn notification_text_valid(title: &str, body: &str) -> bool {
     !title.trim().is_empty() && title.len() <= 120 && body.len() <= 500
 }
@@ -1325,6 +1450,7 @@ pub fn run() {
             desktop_runtime_config,
             desktop_status,
             desktop_notify,
+            desktop_capture_screen_frame,
             desktop_execute_approved_builtin_app,
             desktop_open_chat_window,
             desktop_open_detached_chat_ids,
@@ -1927,5 +2053,26 @@ mod tests {
         );
 
         assert_eq!(path, Some(default_dir.join("window-state.json")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_vision_frame_encoder_returns_bounded_jpeg_and_rejects_invalid_frames() {
+        let mut rgba = Vec::new();
+        for pixel in [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 255, 255, 255],
+        ] {
+            rgba.extend_from_slice(&pixel);
+        }
+        let jpeg = encode_native_vision_frame(2, 2, &rgba).expect("synthetic RGBA frame encodes");
+        assert!(jpeg.starts_with(&[0xff, 0xd8]));
+        let decoded = image::load_from_memory(&jpeg).expect("encoded JPEG decodes");
+        assert_eq!((decoded.width(), decoded.height()), (2, 2));
+        assert!(encode_native_vision_frame(0, 2, &[]).is_err());
+        assert!(encode_native_vision_frame(2, 2, &[0; 15]).is_err());
+        assert!(encode_native_vision_frame(5000, 5000, &[]).is_err());
     }
 }

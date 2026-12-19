@@ -1,3 +1,11 @@
+## 2026-12-20 CHAT-L native Windows Graphics Capture path (current source)
+
+- Owner clarification: Gemini Live Voice produced an audible response and is accepted from the owner's earlier in-app confirmation. It is not the current CHAT-L blocker. The remaining gate discussed here is native Windows screen/window Vision.
+- Added a Tauri command that opens the Windows Graphics Capture Picker, captures exactly one frame from the user-selected display/window, bounds source frames to 20 million pixels, downsamples to at most 1920x1080, encodes an in-memory JPEG, and returns it only to the Vision UI for user-reviewed analysis. No image is written to disk or appended to Chat. The command is restricted to the main Tauri window; browser capture remains on its existing getDisplayMedia route.
+- Added a bounded-frame encoder regression test. Current source checks: Rust desktop **27/27**, `cargo check` passed, frontend **290/290**, TypeScript/Vite production build passed (684.72 KB JS / 199.04 KB gzip; existing chunk-size advisory). These verify source behavior and build only; they do not prove native picker selection or model analysis.
+- Actual native app code compiled and launched in a disposable QA profile with separate app data, runtime logs, setup DB, Vision/Voice/AI folders, window state, WebView profile, and Cargo target. Native UI/frame-analysis acceptance is still pending: a synthetic QA picker selection and visible local frame analysis must succeed before this gate is closed. No live user desktop content was selected or recorded in this check.
+- CHAT-L remains **Partial** until selected-frame analysis is observed in the current-source native app. Gemini Live Voice remains accepted by owner confirmation. CHAT-P/v0.8 remains unqualified.
+
 ## 2026-12-20 CHAT-L native picker investigation and Tauri origin correction
 
 - In the isolated current-source Tauri build based on `f45aced`, debug builds now identify the actual WebView origin (`http://tauri.localhost`) to the authenticated local backend. The previous debug origin (`http://127.0.0.1:5173`) disagreed with the actual page origin, causing Voice/Vision API calls to fail with 403; after correction, the disposable app's `/api/health` returned 200.
