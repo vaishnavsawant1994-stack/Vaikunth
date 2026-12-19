@@ -23,6 +23,13 @@ test('global shortcuts avoid stealing new-chat keystrokes from text entry',()=>{
  assert.equal(resolveWorkspaceShortcut({key:'f',ctrlKey:true,altKey:true},false),null);
 });
 
+test('Ctrl+Tab workspace navigation does not steal tab input from editable controls',()=>{
+ assert.equal(resolveWorkspaceShortcut({key:'Tab',ctrlKey:true},true),null);
+ assert.equal(resolveWorkspaceShortcut({key:'Tab',ctrlKey:true,shiftKey:true},true),null);
+ assert.equal(resolveWorkspaceShortcut({key:'Tab',ctrlKey:true},false),'next-tab');
+ assert.equal(resolveWorkspaceShortcut({key:'Tab',ctrlKey:true,shiftKey:true},false),'previous-tab');
+});
+
 test('command palette exposes the grid arrangement for live workspace panels',()=>{
  const commands=['balanced','primary-stack','columns','rows','grid'].map(arrangement=>command('layout-'+arrangement,'Change layout: '+arrangement,'Arrange the currently visible workspace panels'));
  assert.deepEqual(filterWorkspaceCommands(commands,'grid').map(item=>item.id),['layout-grid']);

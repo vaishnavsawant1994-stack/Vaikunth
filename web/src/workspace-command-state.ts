@@ -17,7 +17,7 @@ export function resolveWorkspaceShortcut(event:{key:string;ctrlKey?:boolean;meta
  if(event.altKey)return null;
  if(key==='p'&&event.shiftKey)return 'palette';
  if(key==='n'&&!event.shiftKey&&!editable)return 'new-chat';
- if(key==='tab')return event.shiftKey?'previous-tab':'next-tab';
+ if(key==='tab')return editable?null:event.shiftKey?'previous-tab':'next-tab';
  return null;
 }
 
