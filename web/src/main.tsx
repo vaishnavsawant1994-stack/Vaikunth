@@ -44,6 +44,7 @@ import {shouldCreateInactiveOriginChat,shouldPersistFirstMessageBeforeInference,
 import {appendBoundedHistory} from './history-window';
 import {WorkspaceCommandPalette} from './workspace-command-palette';
 import {UniversalActionDesk} from './universal-action-desk';
+import {installWorkspaceEventBridge} from './workspace-events';
 import {canOpenActionDesk} from './action-desk-state';
 import {resolveWorkspaceShortcut} from './workspace-command-state';
 import {announcePrivateFolderStateChange,subscribePrivateFolderStateChange} from './private-folder-events';
@@ -181,6 +182,7 @@ function ChatIcon() {return <svg viewBox="0 0 24 24" width="18" height="18" fill
 function SettingsIcon() {return <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.3 3h3.4l.6 2.5 2 .9 2.3-1.3 2.4 2.4-1.3 2.3.9 2 2.4.6v3.4l-2.4.6-.9 2 1.3 2.3-2.4 2.4-2.3-1.3-2 .9-.6 2.3h-3.4l-.6-2.3-2-.9-2.3 1.3L3 20.7l1.3-2.3-.9-2L1 15.8v-3.4l2.4-.6.9-2L3 7.5l2.4-2.4 2.3 1.3 2-.9.6-2.5Z" transform="translate(1 0) scale(.91)"/><circle cx="12" cy="12" r="3"/></svg>}
 function App() {
   const voice=useVoice();
+  useEffect(()=>installWorkspaceEventBridge(),[]);
   const [virtualWorkspaceRegistry,setVirtualWorkspaceRegistry]=useState<VirtualWorkspaceRegistry>(()=>readVirtualWorkspaceRegistry(localStorage));
   const [workspaceSnapshots,setWorkspaceSnapshots]=useState<WorkspaceSnapshot[]>(()=>readWorkspaceSnapshots(localStorage));
   const [automaticWorkspaceSnapshots,setAutomaticWorkspaceSnapshots]=useState(()=>readAutomaticWorkspaceSnapshots(localStorage));

@@ -1,4 +1,10 @@
 
+## 2026-12-19 cross-window canonical record refresh
+
+- Added a same-origin `BroadcastChannel` bridge for the existing `vaikunth:records-changed` invalidation event. It sends only the allowlisted event type; no record payload, Chat content, or credentials cross windows. Receivers dispatch the local event consumed by existing modules, and a marker prevents rebroadcast loops. If BroadcastChannel is unavailable, local-window behavior remains intact and no cross-window acceptance is claimed.
+- Added regression tests for peer delivery, no echo, and unavailable transport. Frontend suite: **283 passed**; TypeScript and Vite build passed (**679.12 KB JS / 197.39 KB gzip**, existing >500 KB advisory).
+- Actual isolated current-source Web acceptance had Knowledge open in one page while Action Desk in a peer page created a synthetic note. The peer library displayed it via the broadcast invalidation without reload; approved Undo removed it. Peer received one event; page errors `0`; DB integrity `ok`, FK violations `0`, synthetic record absent, action receipt `undone`. Screenshots: `.local/qa-cross-window-action-20261219/action-receipt.png` and `peer-record.png`. This accepts one Web cross-window module flow only; native detached-window synchronization and broader surface coverage remain open. VUAE-12-03 remains Partial; exact-source CI is pending.
+
 ## 2026-12-19 improve local dictation of Vaikunth's product name
 
 - Real local eSpeak synthesis of the approved synthetic reminder phrase was transcribed by the installed Whisper Tiny model. Without an initial vocabulary hint the model rendered “Vaikunth” as “make us”; with the bounded `Vaikunth` hint it returned the exact synthetic phrase. The hint is attached only to the Voice dictation endpoint; managed attachment transcription and wake-word checks remain unhinted.
