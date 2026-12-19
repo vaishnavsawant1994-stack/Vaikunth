@@ -520,7 +520,7 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 ## 2026-12-19 ? installed Mini Vaikunth Action Desk acceptance
 
 - In an isolated profile using the locally built and per-user installed package from source `4169d195`, opened Actions inside Mini Vaikunth, previewed a synthetic note without writing, explicitly approved it, observed its canonical record ID and receipt, then used approved Undo. The receipt ended `undone`; the record was absent. Read-only SQLite checks returned integrity `ok` and no foreign-key violations.
-- This adds packaged Mini Vaikunth evidence to `VUAE-12-03`; the package remains Partial because voice entry, shared request ownership, and remaining workspace surfaces are not accepted. Exact-source Windows CI run `50421459336` was in progress at the time of this entry.
+- This adds packaged Mini Vaikunth evidence to `VUAE-12-03`; the package remains Partial because voice entry, shared request ownership, and remaining workspace surfaces are not accepted. Exact-source Windows CI run `50421459336` later passed for the implementation source `4169d195a3f6df65121764e1911e50ffb7904487`.
 
 
 ## 2026-12-19 - installed Windows toast gate remains unresolved
