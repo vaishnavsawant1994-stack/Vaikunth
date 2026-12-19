@@ -557,7 +557,9 @@ fn capture_native_vision_frame() -> Result<Option<Vec<u8>>, String> {
 }
 
 #[tauri::command]
-async fn desktop_capture_screen_frame(window: WebviewWindow) -> Result<Option<Vec<u8>>, String> {
+async fn desktop_capture_screen_frame(
+    window: WebviewWindow,
+) -> Result<tauri::ipc::Response, String> {
     if window.label() != "main" {
         return Err("Only the main Vaikunth window can start screen capture.".into());
     }
@@ -566,9 +568,12 @@ async fn desktop_capture_screen_frame(window: WebviewWindow) -> Result<Option<Ve
         .map_err(|_| "Could not focus the Vaikunth window before capture.".to_string())?;
     #[cfg(target_os = "windows")]
     {
-        tauri::async_runtime::spawn_blocking(capture_native_vision_frame)
+        let frame = tauri::async_runtime::spawn_blocking(capture_native_vision_frame)
             .await
-            .map_err(|_| "The Windows capture task could not be joined.".to_string())?
+            .map_err(|_| "The Windows capture task could not be joined.".to_string())??;
+        // Return the JPEG as a raw ArrayBuffer IPC response instead of
+        // serializing every byte into the JSON number-array representation.
+        Ok(tauri::ipc::Response::new(frame.unwrap_or_default()))
     }
     #[cfg(not(target_os = "windows"))]
     {

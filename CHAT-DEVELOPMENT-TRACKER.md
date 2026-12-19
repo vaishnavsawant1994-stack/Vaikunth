@@ -1,3 +1,9 @@
+## 2026-12-20 CHAT-L native Vision binary IPC response
+
+- Changed the native one-frame capture command to return a raw Tauri IPC `ArrayBuffer` response. The Vision UI now consumes that buffer directly as an in-memory JPEG `File`; cancellation returns an empty buffer. This avoids JSON number-array serialization of image bytes and keeps the frame transient. Browser capture and explicit Analyze/local-vs-cloud policy are unchanged.
+- Current-source checks after this transport change: frontend **290/290**, TypeScript/Vite production build passed (**684.71 KB JS / 199.04 KB gzip**, existing chunk advisory); Rust desktop tests **27/27** passed. No image-frame selection or Vision model analysis was observed through the native UI in this slice.
+- This is an implementation/performance improvement, not native Vision acceptance. CHAT-L remains Partial pending selected-window frame analysis in the current-source Windows app; CHAT-P/v0.8 remains unqualified.
+
 ## 2026-12-20 CHAT-J managed attachment deletion journal cleanup
 
 - Fixed ordinary managed-file record deletion to replay the durable attachment cleanup journal after the record-deletion transaction commits. A successful unlink now also removes its journal row; if unlink fails, the row remains available for retry. The attachment blob is never unlinked before its canonical record deletion commits.
