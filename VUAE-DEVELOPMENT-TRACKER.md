@@ -1,3 +1,8 @@
+## 2026-12-19 native Action Desk local dictation retry
+
+- Reused the existing Whisper Tiny model from a separate isolated QA cache by copying it into the disposable Tauri profile; SHA-256 matched all four files in the model integrity manifest. No network download or owner profile change occurred.
+- In the current-source Tauri window, Action Desk `Dictate locally` became enabled. The real local capture flow started and stopped, then Whisper returned `No speech recognized`. No instruction was inserted, previewed, submitted, or executed; no audio went to a cloud provider. VUAE-12-02 remains Partial pending a recognized phrase and review flow.
+
 ## 2026-12-19 native Calendar due-event scheduler acceptance
 
 - In isolated current-source Tauri profile `.local/qa-vuwe-r003-native-20261219`, created a synthetic Calendar event through the actual Calendar UI with a due time in the past. The app scheduler created one durable delivery claim with a generic event kind and UTC due identity, set `delivered_at`, and released its lease. No event title or agenda was included in the claim. The event was deleted through the UI after inspection.
