@@ -10,3 +10,8 @@ export function canAcceptVisionSourceStream(mounted:boolean,generation:number,re
 export function finishVisionSourceRequest(pendingGeneration:number|null,requestGeneration:number):number|null{
  return pendingGeneration===requestGeneration?null:pendingGeneration;
 }
+
+/** Invalidate a pending browser chooser without allowing another request until it settles. */
+export function invalidateVisionSourceRequest(generation:number,pendingGeneration:number|null):{generation:number;pendingGeneration:number|null}{
+ return {generation:generation+1,pendingGeneration};
+}
