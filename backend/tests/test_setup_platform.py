@@ -183,6 +183,19 @@ def test_record_delete_retries_managed_attachment_blob_cleanup_after_unlink_fail
         assert db.execute('SELECT COUNT(*) FROM attachment_delete_cleanup WHERE id=?',(item['id'],)).fetchone()[0]==0
     assert not path.exists()
 
+def test_record_delete_clears_managed_attachment_cleanup_journal_after_success(c):
+    uploaded=c.post('/api/setup/files',files={'file':('normal-delete.txt',b'synthetic lifecycle bytes','text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    with s.db() as db:storage=db.execute('SELECT storage_name FROM attachments WHERE id=?',(item['id'],)).fetchone()['storage_name']
+    path=s.ROOT/'attachments'/storage
+    assert path.is_file()
+    deleted=c.delete('/api/setup/records/'+item['record_id'])
+    assert deleted.status_code==200,deleted.text
+    assert not path.exists()
+    with sqlite3.connect(s.ROOT/'platform.sqlite3') as db:
+        assert db.execute('SELECT COUNT(*) FROM attachment_delete_cleanup WHERE id=?',(item['id'],)).fetchone()[0]==0
+
 def test_upload_after_startup_attachment_cleanup_can_begin_transaction(c,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('retry-then-upload.txt',b'first synthetic attachment','text/plain')})
     assert uploaded.status_code==201,uploaded.text

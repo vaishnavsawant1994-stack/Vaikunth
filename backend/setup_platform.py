@@ -747,8 +747,11 @@ def delete_record(ident:str,request:Request):
             c.execute('INSERT OR IGNORE INTO attachment_delete_cleanup(id,storage_name,created) VALUES (?,?,?)',(attachment['id'],attachment['storage_name'],now()))
         c.execute('DELETE FROM records WHERE id=?',(ident,));audit(c,'deleted',r['module'],ident)
     if attachment:
-        try:attachment_path(attachment['storage_name']).unlink(missing_ok=True)
-        except OSError: pass
+        # The cleanup journal is durable recovery state. Replay it after the
+        # record deletion transaction commits so a successful immediate unlink
+        # also clears its journal row; on failure the row remains for retry.
+        with db() as cleanup_db:
+            cleanup_deleted_attachments(cleanup_db)
     return {'deleted':True}
 
 @router.get('/files')

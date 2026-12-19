@@ -1,3 +1,9 @@
+## 2026-12-20 CHAT-J managed attachment deletion journal cleanup
+
+- Fixed ordinary managed-file record deletion to replay the durable attachment cleanup journal after the record-deletion transaction commits. A successful unlink now also removes its journal row; if unlink fails, the row remains available for retry. The attachment blob is never unlinked before its canonical record deletion commits.
+- Added a success-path regression beside the existing retry-after-unlink-failure test. `backend/tests/test_setup_platform.py`: **87 passed**. Full backend suite on the combined working tree: **547 passed**.
+- This closes only the successful managed-file deletion cleanup slice. It does not accept CHAT-J's protected/generated media, OCR/transcription, archive/backup, broader format, or packaged lifecycle gates. CHAT-J remains Partial; v0.8 remains unqualified.
+
 ## 2026-12-20 CHAT-L native Windows Graphics Capture path (current source)
 
 - Owner clarification: Gemini Live Voice produced an audible response and is accepted from the owner's earlier in-app confirmation. It is not the current CHAT-L blocker. The remaining gate discussed here is native Windows screen/window Vision.
