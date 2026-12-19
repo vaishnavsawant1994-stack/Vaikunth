@@ -1,3 +1,9 @@
+## 2026-12-19 CHAT-I simplified Auto Local model selection
+
+- Removed prompt-cue model ranking and largest-model selection from Auto Local. It now honors the selected local model when that installed model passes capability and RAM checks; otherwise it selects a deterministic eligible installed tag by name. Manual model selection remains available. The RAM estimate, operating reserve, chat-capability filter, Local-only requirement, loopback Ollama restriction, and no-cloud-fallback behavior are unchanged. Main Chat and split Chat now label the control `Auto (available local)` and describe the simpler behavior.
+- Verification: `backend/tests/test_chat.py` **74 passed**; `backend/tests/test_local_model_router.py` plus the Master Chat shared-router workflow **10 passed**; frontend suite **287 passed**; TypeScript and Vite build passed (**682.32 KB JS / 198.27 KB gzip**, existing large-chunk advisory); `git diff --check` passed. Source commit: `3a019f9`.
+- This closes the unnecessary task/model-ranking implementation only. No live inference or installed-package test is claimed for this slice. Air AI consent/failure/recovery and the remaining Web/native routing acceptance remain open; CHAT-I stays Partial and v0.8 is unqualified pending its other requirements.
+
 ## 2026-12-19 CHAT-J protected MP4 local transcription in Web Chat
 
 - In isolated profile `.local/qa-chatj-protected-ui-20261219`, uploaded a synthetic audio-only MP4 to a passphrase-protected Chat. The current-source Web UI initially showed the protected folder as locked and redacted its name. After entering the test passphrase in the folder's Edit UI, opened the saved Chat's Files tab and selected **Transcribe locally**. Whisper Tiny returned `Make a local attachment pipeline test.` and the UI identified it as view-only, not saved to Knowledge.
