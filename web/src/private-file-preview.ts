@@ -15,10 +15,10 @@ export function privatePreviewKind(mediaType:string):PrivatePreviewKind{
  return null;
 }
 
-/** Only file types accepted by the local Voice transcription endpoint. */
+/** File types accepted by local transcription in a protected Chat. */
 export function privateTranscriptionSupported(mediaType:string):boolean{
  const normalized=mediaType.trim().toLowerCase().split(';',1)[0];
- return ['audio/wav','audio/x-wav','audio/mpeg','audio/ogg','audio/webm','audio/mp4'].includes(normalized);
+ return ['audio/wav','audio/x-wav','audio/mpeg','audio/ogg','audio/webm','audio/mp4','video/mp4'].includes(normalized);
 }
 
 /** Image and PDF types supported by the local Vision/OCR preprocessing path. */

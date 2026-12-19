@@ -14,10 +14,10 @@ test('protected preview declines unknown and active application formats',()=>{
     assert.equal(privatePreviewKind(mime),null,mime);
 });
 
-test('protected transcription is offered only for locally supported audio formats',()=>{
-  for(const mime of ['audio/wav','audio/x-wav','audio/mpeg','audio/ogg','audio/webm','audio/mp4','audio/wav; codecs=pcm'])
+test('protected transcription is offered only for locally supported audio and local-only MP4 video',()=>{
+  for(const mime of ['audio/wav','audio/x-wav','audio/mpeg','audio/ogg','audio/webm','audio/mp4','audio/wav; codecs=pcm','video/mp4'])
     assert.equal(privateTranscriptionSupported(mime),true,mime);
-  for(const mime of ['video/mp4','image/png','application/pdf','application/octet-stream',''])
+  for(const mime of ['video/webm','image/png','application/pdf','application/octet-stream',''])
     assert.equal(privateTranscriptionSupported(mime),false,mime);
 });
 

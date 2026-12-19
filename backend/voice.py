@@ -258,7 +258,12 @@ def local_transcribe(model_id,language,data,ext):
 def transcribe(request:Request,audio:UploadFile=File(...),local_only:bool=Form(False)):
     guard(request); p=prefs(); data=audio.file.read(MAX_BYTES+1)
     if not data or len(data)>MAX_BYTES: raise HTTPException(413,'Recording must be nonempty and no more than 25 MB.')
-    mime=(audio.content_type or '').split(';')[0]; ext={'audio/webm':'.webm','audio/ogg':'.ogg','audio/mp4':'.m4a','audio/wav':'.wav','audio/x-wav':'.wav','audio/mpeg':'.mp3'}.get(mime)
+    mime=(audio.content_type or '').split(';')[0]
+    if mime=='video/mp4':
+        if not local_only:raise HTTPException(403,'Video transcription is available only through local-only transcription.')
+        ext='.mp4'
+    else:
+        ext={'audio/webm':'.webm','audio/ogg':'.ogg','audio/mp4':'.m4a','audio/wav':'.wav','audio/x-wav':'.wav','audio/mpeg':'.mp3'}.get(mime)
     if not ext: raise HTTPException(415,'Unsupported recording format.')
     if local_only and (p.stt in vp.PROVIDERS or p.stt=='openai'):
         raise HTTPException(403,'Protected chat dictation requires an installed local listening model.')

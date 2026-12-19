@@ -115,6 +115,33 @@ def test_local_stt_adapter_with_fixture_engine(client,monkeypatch):
     client.put('/api/voice/preferences',json={'language':'mr'})
     assert client.post('/api/voice/transcribe',files={'audio':('a.wav',wav(),'audio/wav')},data={'local_only':'true'}).json()=={'text':'नमस्कार'}
 
+def test_local_only_protected_video_mp4_uses_local_whisper(client,monkeypatch):
+    import sys,types
+    from pathlib import Path
+    media=b'\x00\x00\x00\x18ftypisomsynthetic-local-video'
+    class Whisper:
+        def __init__(self,path,**kw):assert kw['local_files_only'] and kw['device']=='cpu'
+        def transcribe(self,path,**kw):
+            assert Path(path).suffix=='.mp4' and Path(path).read_bytes()==media
+            assert kw['language']=='en' and kw['vad_filter']
+            return [types.SimpleNamespace(text=' local protected video transcript ')],None
+    monkeypatch.setitem(sys.modules,'faster_whisper',types.SimpleNamespace(WhisperModel=Whisper))
+    monkeypatch.setattr(voice,'installed',lambda _:True)
+    client.put('/api/voice/preferences',json={'language':'en'})
+    response=client.post('/api/voice/transcribe',files={'audio':('private.mp4',media,'video/mp4')},data={'local_only':'true'})
+    assert response.status_code==200 and response.json()=={'text':'local protected video transcript'}
+
+def test_video_mp4_transcription_requires_local_only_and_never_uses_cloud(client,monkeypatch):
+    from backend import voice_providers as vp
+    monkeypatch.setattr(voice,'cloud_key',lambda:'test-only-key')
+    monkeypatch.setattr(vp,'transcribe',lambda *args,**kwargs:pytest.fail('Protected MP4 transcription must not reach a cloud provider.'))
+    assert client.put('/api/voice/preferences',json={'stt':'openai','cloud_allowed':True}).status_code==200
+    media=b'\x00\x00\x00\x18ftypisomsynthetic-local-video'
+    files={'audio':('private.mp4',media,'video/mp4')}
+    assert client.post('/api/voice/transcribe',files=files).status_code==403
+    local=client.post('/api/voice/transcribe',files=files,data={'local_only':'true'})
+    assert local.status_code==403 and 'local listening model' in local.json()['detail']
+
 def test_protected_dictation_rejects_cloud_transcription(client,monkeypatch):
     monkeypatch.setattr(voice,'cloud_key',lambda:'test-only-key')
     assert client.put('/api/voice/preferences',json={'stt':'openai','cloud_allowed':True}).status_code==200
