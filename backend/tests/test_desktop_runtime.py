@@ -38,6 +38,31 @@ def test_desktop_preflight_rejects_untrusted_origin(monkeypatch):
         assert 'access-control-allow-origin' not in response.headers
 
 
+def test_desktop_runtime_refuses_to_start_without_token_or_desktop_mode():
+    root = Path(__file__).resolve().parents[2]
+    cases = (
+        ({'VAIKUNTH_RUNTIME_MODE': 'desktop'}, 'desktop runtime token is required'),
+        ({'VAIKUNTH_RUNTIME_TOKEN': 'launch-gate-test-secret'}, 'desktop runtime mode is required'),
+        ({'VAIKUNTH_RUNTIME_TOKEN': 'launch-gate-test-secret', 'VAIKUNTH_RUNTIME_MODE': 'web'}, 'desktop runtime mode is required'),
+    )
+    for index, (required, expected) in enumerate(cases):
+        env = os.environ.copy()
+        for name in ('VAIKUNTH_RUNTIME_MODE', 'VAIKUNTH_RUNTIME_TOKEN'):
+            env.pop(name, None)
+        env.update(required)
+        result = subprocess.run(
+            [sys.executable, '-m', 'backend.desktop_runtime', '--port', str(57000 + index)],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 2
+        assert expected in result.stderr
+        assert 'launch-gate-test-secret' not in result.stderr
+
+
 def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
     root = Path(__file__).resolve().parents[2]
     for cycle in range(5):
@@ -79,6 +104,8 @@ def test_desktop_backend_starts_and_shuts_down_cleanly(tmp_path):
             stopped = httpx.post(base + '/api/desktop/shutdown', headers={'X-Vaikunth-Token': token, 'Origin': 'http://tauri.localhost'}, timeout=2, trust_env=False)
             assert stopped.status_code == 200 and stopped.json()['stopping']
             assert process.wait(timeout=8) == 0
+            log_file.flush()
+            assert token not in log_path.read_text(errors='replace')
             with socket.socket() as check:
                 check.bind(('127.0.0.1', port))
         finally:
