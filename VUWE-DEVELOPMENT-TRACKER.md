@@ -749,3 +749,11 @@ Each package must be updated with exact code and acceptance evidence as it close
 
 - Fixed a viewport-change edge case in `web/src/floating-pane-state.ts`: restoring a maximized floating Chat now clamps its saved position and dimensions to the current viewport, including viewports smaller than the usual 320 x 280 minimum. Added regressions for off-screen restore coordinates and undersized windows. Focused Node tests: **6/6 passed**; `npm run build` passed (677.84 KB JS / 197.07 KB gzip; existing large-chunk advisory).
 - `VUWE-R024` remains **Not accepted**: these are source and unit-test results only; required Web/native resize, focus, restart, and installed-package evidence remains outstanding. Exact-source Windows CI for the current changes is pending.
+
+# 2026-12-19 WM-08 Mini Vaikunth native inference and restore acceptance
+
+- Fixed Mini Vaikunth startup so its saved always-on-top preference is applied before native creation/move/resize events can persist state. Added Rust regression `mini_window_applies_saved_topmost_preference_before_creation_events`.
+- Isolated native Tauri acceptance: opened Mini Vaikunth from the main window, completed one synthetic local `llama3.2:latest` inference and verified the response in the originating Mini conversation. Auto-save was off; the isolated SQLite database has `integrity_check=ok`, no foreign-key violations, and no saved test chats/messages.
+- Moved/resized the Mini window at 125% display scale, used its Open Vaikunth control to restore the minimized main window, restarted the app, and verified restored geometry plus `always_on_top=true`. Malformed/empty geometry handling is covered by Rust regressions.
+- `scripts/test-desktop.ps1` passed: 25 Rust tests, Cargo check, and 3 runtime/security tests. Focused Mini Rust tests passed 4/4.
+- Acceptance register: VUWE-R036 and R038 accepted on current development source. R035 remains unaccepted pending explicit application/backend shutdown-ownership evidence; R037 voice, R039-R042 multi-monitor, and installer-specific gates remain open. This does not qualify WM-08, VUWE, or v0.8.

@@ -45,6 +45,15 @@ struct MiniWindowState {
     always_on_top: bool,
 }
 
+fn mini_window_state_from(path: &Path) -> Option<MiniWindowState> {
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn mini_window_initial_always_on_top(saved: Option<&MiniWindowState>) -> bool {
+    saved.is_some_and(|state| state.always_on_top)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MonitorBounds {
     x: i32,
@@ -862,16 +871,8 @@ fn restore_detached_window(app: &tauri::AppHandle, window: &WebviewWindow) {
     }
 }
 
-fn restore_mini_window(app: &tauri::AppHandle) {
-    let (Some(path), Some(window)) = (
-        mini_window_state_file(app),
-        app.get_webview_window("mini-vaikunth"),
-    ) else {
-        return;
-    };
-    let Ok(saved) = std::fs::read(&path).and_then(|bytes| {
-        serde_json::from_slice::<MiniWindowState>(&bytes).map_err(std::io::Error::other)
-    }) else {
+fn restore_mini_window(window: &WebviewWindow, saved: Option<MiniWindowState>) {
+    let Some(saved) = saved else {
         return;
     };
     let monitors = window.available_monitors().unwrap_or_default();
@@ -987,16 +988,20 @@ fn show_mini_window(app: &tauri::AppHandle, toggle: bool) -> Result<(), String> 
         let _ = window.set_focus();
         return Ok(());
     }
+    let saved_state = mini_window_state_file(app).and_then(|path| mini_window_state_from(&path));
     let window = WebviewWindowBuilder::new(app, "mini-vaikunth", mini_window_url())
         .title("Mini Vaikunth")
         .inner_size(460.0, 640.0)
         .min_inner_size(360.0, 420.0)
         .resizable(true)
-        .always_on_top(false)
+        // Apply the saved preference before creating the native window. Its initial
+        // move/resize events can fire during creation and persist the current window
+        // state, so starting at false would overwrite a saved true preference.
+        .always_on_top(mini_window_initial_always_on_top(saved_state.as_ref()))
         .build()
         .map_err(|_| "Mini Vaikunth window could not be created.".to_string())?;
     let _ = window.center();
-    restore_mini_window(app);
+    restore_mini_window(&window, saved_state);
     let _ = window.set_focus();
     Ok(())
 }
@@ -1796,6 +1801,21 @@ mod tests {
         let encoded = serde_json::to_vec(&state).unwrap();
         let decoded: MiniWindowState = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(decoded, state);
+    }
+
+    #[test]
+    fn mini_window_applies_saved_topmost_preference_before_creation_events() {
+        let saved = MiniWindowState {
+            geometry: SavedWindow {
+                x: 60,
+                y: 75,
+                width: 520,
+                height: 700,
+            },
+            always_on_top: true,
+        };
+        assert!(mini_window_initial_always_on_top(Some(&saved)));
+        assert!(!mini_window_initial_always_on_top(None));
     }
 
     #[test]
