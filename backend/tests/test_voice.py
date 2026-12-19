@@ -108,7 +108,7 @@ def test_local_stt_adapter_with_fixture_engine(client,monkeypatch):
         def __init__(self,path,**kw):
             assert kw['local_files_only'] and kw['device']=='cpu'
         def transcribe(self,path,**kw):
-            assert kw['language']=='mr' and kw['vad_filter']
+            assert kw['language']=='mr' and kw['vad_filter'] and kw['initial_prompt']=='Vaikunth'
             return [types.SimpleNamespace(text=' नमस्कार ')],None
     monkeypatch.setitem(sys.modules,'faster_whisper',types.SimpleNamespace(WhisperModel=Whisper))
     monkeypatch.setattr(voice,'installed',lambda _:True)
@@ -138,7 +138,7 @@ def test_local_only_protected_video_mp4_uses_local_whisper(client,monkeypatch):
         def __init__(self,path,**kw):assert kw['local_files_only'] and kw['device']=='cpu'
         def transcribe(self,path,**kw):
             assert Path(path).suffix=='.mp4' and Path(path).read_bytes()==media
-            assert kw['language']=='en' and kw['vad_filter']
+            assert kw['language']=='en' and kw['vad_filter'] and kw['initial_prompt'] is None
             return [types.SimpleNamespace(text=' local protected video transcript ')],None
     monkeypatch.setitem(sys.modules,'faster_whisper',types.SimpleNamespace(WhisperModel=Whisper))
     monkeypatch.setattr(voice,'installed',lambda _:True)

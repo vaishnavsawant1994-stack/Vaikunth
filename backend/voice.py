@@ -242,7 +242,7 @@ def remove(model:str,request:Request):
         shutil.rmtree(ROOT/'models'/model,ignore_errors=True); shutil.rmtree(ROOT/'models'/(model+'.resume'),ignore_errors=True); JOBS.pop(model,None)
     return {'installed':False}
 
-def local_transcribe(model_id,language,data,ext):
+def local_transcribe(model_id,language,data,ext,initial_prompt=None):
     if entry(model_id)['kind']!='stt' or not installed(model_id): raise HTTPException(409,'Download your selected local listening model first.')
     try: from faster_whisper import WhisperModel
     except ImportError: raise HTTPException(503,'Install the optional voice dependencies first.')
@@ -250,7 +250,7 @@ def local_transcribe(model_id,language,data,ext):
         with tempfile.TemporaryDirectory() as tmp:
             file=Path(tmp)/('recording'+ext);file.write_bytes(data)
             model=WhisperModel(str(ROOT/'models'/model_id),device='cpu',compute_type='int8',local_files_only=True)
-            options={'language':None if language=='auto' else language}
+            options={'language':None if language=='auto' else language,'initial_prompt':initial_prompt}
             segments,_=model.transcribe(str(file),vad_filter=True,**options)
             text=' '.join(s.text.strip() for s in segments if s.text.strip()).strip()
             # VAD can discard very short utterances (for example a brief dictated
@@ -284,7 +284,9 @@ def transcribe(request:Request,audio:UploadFile=File(...),local_only:bool=Form(F
                 r=c.post(OPENAI+'/audio/transcriptions',headers=headers,files={'file':('recording'+ext,data,mime)},data={'model':'gpt-transcribe',**({'language':p.language} if p.language!='auto' else {})}); r.raise_for_status(); text=r.json()['text']
         except (httpx.HTTPError,ValueError,KeyError): raise HTTPException(502,'Cloud transcription failed; no fallback was used.')
     else:
-        text=local_transcribe(p.stt,p.language,data,ext)
+        # Give the app's own short dictation flow a lightweight brand-name hint;
+        # attachment and wake-word transcription deliberately remain unhinted.
+        text=local_transcribe(p.stt,p.language,data,ext,initial_prompt='Vaikunth' if ext!='.mp4' else None)
     if not isinstance(text,str): raise HTTPException(502,'Invalid transcription response.')
     return {'text':text.strip()}
 

@@ -1,4 +1,9 @@
 
+## 2026-12-19 improve local dictation of Vaikunth's product name
+
+- Real local eSpeak synthesis of the approved synthetic reminder phrase was transcribed by the installed Whisper Tiny model. Without an initial vocabulary hint the model rendered “Vaikunth” as “make us”; with the bounded `Vaikunth` hint it returned the exact synthetic phrase. The hint is attached only to the Voice dictation endpoint; managed attachment transcription and wake-word checks remain unhinted.
+- Added regression coverage that the local Voice transcription route supplies the hint. `backend/tests/test_voice.py -q`: **19 passed**; protected attachment transcription tests: **3 passed**. This is synthetic speech/model evidence only; the participant's recording remains unrecognized and VUAE-12-02 remains Partial. Exact-source CI is pending.
+
 ## 2026-12-19 short-utterance retry for local dictation
 
 - Local Whisper now retries once without voice-activity detection only when the normal local VAD pass returns no text. This addresses short utterances that VAD can filter out while preserving local-only processing and the existing provider-selection/privacy boundary; it does not persist audio.
