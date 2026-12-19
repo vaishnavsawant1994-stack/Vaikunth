@@ -1,3 +1,9 @@
+## 2026-12-19 Notification Centre narrow-window header correction
+
+- The 390 x 844 Web acceptance pass exposed a collision between the command shortcut and connection status in the shared header. At widths up to 460 px, the Commands trigger is compacted to an ellipsis with an explicit accessible name, and the connection status becomes an indicator-only button with a descriptive accessible label. Wider layouts are unchanged.
+- Rechecked the current Web app at 390 x 844: the Notification Centre heading, summary, refresh control and empty state all remained inside the viewport, and the header controls no longer overlapped. Screenshot: `output/playwright/notification-centre-web-mobile-2026-12-19.png` (local ignored QA evidence).
+- Frontend regressions: **277 passed**; TypeScript and Vite production build passed (**676.03 KB JS / 196.65 KB gzip**, existing >500 KB chunk advisory). This is a Web responsive interaction result; no native or installer claim is made.
+
 ## 2026-12-19 installed-package acceptance for fixed Calculator action
 
 - Built and installed the current working source locally with `scripts/build-desktop.ps1` into the isolated per-user profile `.local/qa-vuae-calculator-20261219`; no owner app data was used. The unsigned NSIS installer was 118.48 MiB, SHA-256 `503705df893760bf2019e6f16d6945376a918e3f81073abcb667124be2e6f187`.
