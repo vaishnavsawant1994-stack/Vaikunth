@@ -1,4 +1,11 @@
 
+## 2026-12-19 voice dictation cancellation and local phrase attempt
+
+- Fixed the pending-request dead end across main Chat, Action Desk, Mini Vaikunth and Setup Voice. While microphone permission or transcription is pending, the user can cancel; Action Desk cannot be dismissed by backdrop during that state, and closing it explicitly cancels. The shared Voice cancellation path invalidates the request epoch, aborts an active transcription, and stops a microphone stream if a late permission result arrives.
+- Actual isolated Web UI exercised the unresolved-permission state with a controlled pending `getUserMedia` promise in the main Chat and Action Desk. In both surfaces the Cancel dictation control appeared, cancellation returned Chat controls to enabled state, and the UI reported the request cancelled. This tests cancellation UI behavior, not physical capture.
+- Also attempted the approved phrase ?remind me to review Vaikunth tomorrow at 9 AM? in the isolated local-only Web Chat using installed Whisper Tiny. The browser had microphone permission and enumerated a Realtek microphone, but Whisper returned ?No speech recognized?; no chat submission or reminder action occurred. No audio was sent to a cloud provider. VUAE-12-02 remains partial; actual recognized speech and preview/approval remain open.
+- Local frontend suite: **281 passed**; TypeScript and Vite production build passed (**678.50 KB JS / 197.15 KB gzip**, existing large-chunk advisory). These source changes are pending commit and exact-source CI.
+
 ## 2026-12-19 Notification Centre exact-source CI
 
 - Windows CI Run `50431620217` passed for exact source `9e3c8d56fe304a5e791cf0429e20193f406ec431`, including backend/frontend/native/runtime checks, NSIS generation, checksum and artifact upload. The unsigned artifact is 118,726,760 bytes; artifact ZIP digest `sha256:98ad556cd28d332a5526fa5cf7da0f78b0d300e8ac92bb96f508240c7043a663`. This does not claim installed-package acceptance.
