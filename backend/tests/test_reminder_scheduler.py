@@ -16,6 +16,42 @@ def add_reminder(client, title, due):
     return ident
 
 
+def test_notification_centre_history_contains_only_acknowledged_local_schedule_events(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
+    client = TestClient(main.app)
+    due = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    reminder_id = add_reminder(client, 'Delivered QA reminder', due)
+    timer = sp.Record(module='automation', kind='timer', title='Undelivered QA timer', content='must stay out until delivered', due=due)
+    timer_id = str(uuid.uuid4()); at = sp.now()
+    with sp.db() as db:
+        db.execute('INSERT INTO records VALUES (?,?,?,?,?)', (timer_id, timer.module, timer.model_dump_json(), at, at))
+
+    owner = str(uuid.uuid4())
+    claims = client.post('/api/scheduler/reminders/claim', json={'owner_id': owner}).json()['claims']
+    reminder_claim = next(item for item in claims if item['kind'] == 'reminder')
+    timer_claim = next(item for item in claims if item['kind'] == 'timer')
+    assert client.post('/api/scheduler/reminders/ack', json={'owner_id': owner, 'event_id': reminder_claim['event_id']}).status_code == 200
+    assert client.post('/api/scheduler/reminders/release', json={'owner_id': owner, 'event_id': timer_claim['event_id']}).status_code == 200
+
+    response = client.get('/api/scheduler/reminders/history?limit=10')
+    assert response.status_code == 200
+    body = response.json()['notifications']
+    assert len(body) == 1
+    assert body[0] == {
+        'event_id': reminder_claim['event_id'],
+        'record_id': reminder_id,
+        'module': 'automation',
+        'kind': 'reminder',
+        'title': 'Delivered QA reminder',
+        'content': 'Delivered QA reminder',
+        'due': due,
+        'delivered_at': body[0]['delivered_at'],
+    }
+    assert body[0]['delivered_at']
+    assert client.get('/api/scheduler/reminders/history?limit=0').status_code == 422
+    assert client.get('/api/scheduler/reminders/history?limit=101').status_code == 422
+
+
 def test_due_calendar_event_uses_private_idempotent_delivery_claim(monkeypatch, tmp_path):
     monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
     client = TestClient(main.app)

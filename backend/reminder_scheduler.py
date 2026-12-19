@@ -3,7 +3,7 @@ import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend import setup_platform as sp, voice
@@ -61,6 +61,40 @@ def _due_events(c):
         event_id = hashlib.sha256(f"{row['id']}\0{due_text}".encode()).hexdigest()
         result.append((due, row['id'], event_id, record.kind))
     return sorted(result)
+
+
+@router.get('/history')
+def notification_history(http_request: Request, limit: int = Query(default=100, ge=1, le=100)):
+    """Return the latest locally delivered schedule notifications for the in-app centre."""
+    voice.guard(http_request)
+    with sp.db() as c:
+        rows = c.execute('''SELECT d.event_id,d.reminder_id,d.due,d.delivered_at,r.module,r.payload
+            FROM reminder_delivery_claims d JOIN records r ON r.id=d.reminder_id
+            WHERE d.delivered_at!=''
+            ORDER BY d.delivered_at DESC,d.created DESC LIMIT ?''', (limit,)).fetchall()
+    notifications = []
+    for row in rows:
+        try:
+            record = sp.Record.model_validate_json(row['payload'])
+        except (ValueError, TypeError):
+            continue
+        if row['module'] == 'communication' and record.kind != 'calendar_event':
+            continue
+        if row['module'] == 'automation' and record.kind not in {'reminder', 'alarm', 'timer'}:
+            continue
+        if row['module'] not in {'automation', 'communication'}:
+            continue
+        notifications.append({
+            'event_id': row['event_id'],
+            'record_id': row['reminder_id'],
+            'module': row['module'],
+            'kind': record.kind,
+            'title': record.title,
+            'content': record.content[:600],
+            'due': row['due'],
+            'delivered_at': row['delivered_at'],
+        })
+    return {'notifications': notifications}
 
 
 @router.post('/claim')

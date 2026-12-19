@@ -4,9 +4,10 @@ import {fetchManagedFile} from './managed-file-access';
 import {managedFileRemovalConfirmation} from './managed-file-removal';
 import {platformApi,PlatformSetup,modules} from './platform';
 import {CalendarPage} from './calendar';
+import {NotificationCentre} from './notifications';
 import type {ModuleId,Preferences,ChatMessage} from './platform';
 export const navigation = [
- ['search','Search','search'],['home','Home','home'],['conversations','Conversations','chat'],['today','Today','calendar'],['calendar','Calendar','calendar'],['memory','Memory / Second Brain','memory'],['knowledge','Knowledge','book'],['workspace','Workspaces','case'],['projects','Projects','folder'],['tasks','Tasks & Reminders','check'],['agents','Agents','bot'],['automation','Automation','clock'],['skills','Skills & Tools','tools'],['creation','Create','create'],['files','My Files','file'],['devices','Connected Devices','device'],
+ ['search','Search','search'],['home','Home','home'],['conversations','Conversations','chat'],['today','Today','calendar'],['notifications','Notification Centre','clock'],['calendar','Calendar','calendar'],['memory','Memory / Second Brain','memory'],['knowledge','Knowledge','book'],['workspace','Workspaces','case'],['projects','Projects','folder'],['tasks','Tasks & Reminders','check'],['agents','Agents','bot'],['automation','Automation','clock'],['skills','Skills & Tools','tools'],['creation','Create','create'],['files','My Files','file'],['devices','Connected Devices','device'],
 ] as const;
 export type Page=typeof navigation[number][0]|'profile'|'chat';
 export type Saved={id:string;module:string;kind:string;title:string;content:string;updated:string;status:string;due?:string;tags:string};
@@ -28,6 +29,7 @@ function ManagedFiles(){const [files,setFiles]=useState<ManagedFile[]>([]);const
 type Props={page:Page;prefs:Preferences;onPreferences:(p:Preferences)=>void;onDraft:(s:string)=>void;onConversation:(m:ChatMessage[],id?:string)=>void;onExisting:(p:'ai'|'voice'|'vision')=>void;onNavigate:(p:Page)=>void;onNew:()=>void};
 export function EverydayPage(props:Props){const {page,onNavigate}=props;const [tab,setTab]=useState(0);const [query,setQuery]=useState('');const [results,setResults]=useState<Omit<Saved,'content'>[]>([]);const [due,setDue]=useState<Saved[]>([]);const [tasks,setTasks]=useState<Saved[]>([]);const [counts,setCounts]=useState<Record<string,number>>({});const [status,setStatus]=useState('');const [busy,setBusy]=useState(false);const [target,setTarget]=useState<{module:ModuleId;kind?:string;query:string;id:string}|null>(null);
  if(page==='calendar')return <section className="everyday-page" aria-label="Vaikunth Calendar"><header className="everyday-header"><div className="eyebrow">VAIKUNTH / PLAN</div><h1>Calendar</h1></header><CalendarPage/></section>;
+ if(page==='notifications')return <section className="everyday-page" aria-label="Notification Centre"><header className="everyday-header"><div className="eyebrow">VAIKUNTH / EVERYDAY</div><h1>Notification Centre</h1></header><NotificationCentre onNavigate={onNavigate}/></section>;
  const module=routes[page]||(page==='skills'?{module:tab===0?'skills':'tools'}:page==='tasks'?{module:tab===0?'workspace':'automation',kind:tab===0?'task':undefined}:page==='files'?{module:tab===0?'knowledge':'creation',kind:tab===0?'document':undefined}:undefined) as {module:ModuleId;kind?:string}|undefined;
  async function refresh(){setBusy(true);setStatus('');try{const [a,b,c]=await Promise.all([platformApi('/status'),platformApi('/automation/due'),platformApi('/records?module=workspace&kind=task&limit=300')]);setCounts(a.counts);setDue(b.records);setTasks(c.records.filter((r:Saved)=>r.status==='active'||r.status==='review'));}catch(e){setStatus(e instanceof Error?e.message:'Could not load data.');}finally{setBusy(false);}}
  useEffect(()=>{if(page==='home'||page==='today')void refresh();},[page]);
