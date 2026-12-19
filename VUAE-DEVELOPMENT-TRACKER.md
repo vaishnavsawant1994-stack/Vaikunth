@@ -515,3 +515,9 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 - Added a server-side preflight that rejects a compound execution payload containing the same existing record target more than once. This protects the execution boundary even if a caller bypasses the normal compound-preview endpoint and submits individually approved previews; rejection occurs before any action writes.
 - Added a regression that creates one task, submits separate completion and rename previews for that same task as an approved compound, expects HTTP 422, and verifies canonical task fields and record counts are unchanged. Focused Action Engine suite passed **50 tests**. Integrated local verification: **533 backend tests**, **273 frontend tests**, TypeScript/Vite build passed (**673.04 KB JS / 195.89 KB gzip**), Rust **24 passed**, runtime/security **3 passed**.
 - This adds a safe execution-boundary requirement to VUAE-01; it does not mark the Action Engine package complete or substitute for live UI acceptance. Exact-source Windows CI is pending.
+
+
+## 2026-12-19 ? installed Mini Vaikunth Action Desk acceptance
+
+- In an isolated profile using the locally built and per-user installed package from source `4169d195`, opened Actions inside Mini Vaikunth, previewed a synthetic note without writing, explicitly approved it, observed its canonical record ID and receipt, then used approved Undo. The receipt ended `undone`; the record was absent. Read-only SQLite checks returned integrity `ok` and no foreign-key violations.
+- This adds packaged Mini Vaikunth evidence to `VUAE-12-03`; the package remains Partial because voice entry, shared request ownership, and remaining workspace surfaces are not accepted. Exact-source Windows CI run `50421459336` was in progress at the time of this entry.
