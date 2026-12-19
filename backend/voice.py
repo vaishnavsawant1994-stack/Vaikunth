@@ -250,8 +250,16 @@ def local_transcribe(model_id,language,data,ext):
         with tempfile.TemporaryDirectory() as tmp:
             file=Path(tmp)/('recording'+ext);file.write_bytes(data)
             model=WhisperModel(str(ROOT/'models'/model_id),device='cpu',compute_type='int8',local_files_only=True)
-            segments,_=model.transcribe(str(file),language=None if language=='auto' else language,vad_filter=True)
-            return ' '.join(s.text.strip() for s in segments)
+            options={'language':None if language=='auto' else language}
+            segments,_=model.transcribe(str(file),vad_filter=True,**options)
+            text=' '.join(s.text.strip() for s in segments if s.text.strip()).strip()
+            # VAD can discard very short utterances (for example a brief dictated
+            # reminder). Retry locally without VAD only when the filtered pass is
+            # empty; this does not change provider selection or persist audio.
+            if not text:
+                segments,_=model.transcribe(str(file),vad_filter=False,**options)
+                text=' '.join(s.text.strip() for s in segments if s.text.strip()).strip()
+            return text
     except Exception: raise HTTPException(422,'Local transcription failed. Verify the model and recording.')
 
 @router.post('/transcribe')

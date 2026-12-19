@@ -115,6 +115,21 @@ def test_local_stt_adapter_with_fixture_engine(client,monkeypatch):
     client.put('/api/voice/preferences',json={'language':'mr'})
     assert client.post('/api/voice/transcribe',files={'audio':('a.wav',wav(),'audio/wav')},data={'local_only':'true'}).json()=={'text':'नमस्कार'}
 
+def test_local_stt_retries_short_utterance_without_vad(client,monkeypatch):
+    import sys,types
+    calls=[]
+    class Whisper:
+        def __init__(self,path,**kw):pass
+        def transcribe(self,path,**kw):
+            calls.append(kw['vad_filter'])
+            result=[] if kw['vad_filter'] else [types.SimpleNamespace(text=' remind me tomorrow ')]
+            return result,None
+    monkeypatch.setitem(sys.modules,'faster_whisper',types.SimpleNamespace(WhisperModel=Whisper))
+    monkeypatch.setattr(voice,'installed',lambda _:True)
+    response=client.post('/api/voice/transcribe',files={'audio':('a.wav',wav(),'audio/wav')},data={'local_only':'true'})
+    assert response.status_code==200 and response.json()=={'text':'remind me tomorrow'}
+    assert calls==[True,False]
+
 def test_local_only_protected_video_mp4_uses_local_whisper(client,monkeypatch):
     import sys,types
     from pathlib import Path

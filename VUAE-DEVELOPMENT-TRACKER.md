@@ -1,4 +1,10 @@
 
+## 2026-12-19 short-utterance retry for local dictation
+
+- Local Whisper now retries once without voice-activity detection only when the normal local VAD pass returns no text. This addresses short utterances that VAD can filter out while preserving local-only processing and the existing provider-selection/privacy boundary; it does not persist audio.
+- Added a fixture regression proving an empty VAD result retries with `vad_filter=False` and returns the local transcript. `backend/tests/test_voice.py -q`: **19 passed**. The full backend suite was started but did not produce a final result during this session, so no full-suite pass is claimed. Exact-source CI is pending.
+- This code change cannot recover speech that was not captured. The participant phrase attempt returned “No speech recognized”; no reminder was created or submitted. VUAE-12-02 remains Partial and awaits a later recognized-phrase acceptance.
+
 ## 2026-12-19 voice dictation cancellation and local phrase attempt
 
 - Fixed the pending-request dead end across main Chat, Action Desk, Mini Vaikunth and Setup Voice. While microphone permission or transcription is pending, the user can cancel; Action Desk cannot be dismissed by backdrop during that state, and closing it explicitly cancels. The shared Voice cancellation path invalidates the request epoch, aborts an active transcription, and stops a microphone stream if a late permission result arrives.
