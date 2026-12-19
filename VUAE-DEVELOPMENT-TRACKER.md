@@ -1,3 +1,9 @@
+
+## 2026-12-19 Notification Centre exact-source CI
+
+- Windows CI Run `50431620217` passed for exact source `9e3c8d56fe304a5e791cf0429e20193f406ec431`, including backend/frontend/native/runtime checks, NSIS generation, checksum and artifact upload. The unsigned artifact is 118,726,760 bytes; artifact ZIP digest `sha256:98ad556cd28d332a5526fa5cf7da0f78b0d300e8ac92bb96f508240c7043a663`. This does not claim installed-package acceptance.
+- This proves configured CI checks and artifact generation only. The new Notification Centre has actual isolated Web acceptance; this CI artifact has not been installed for feature interaction, and visible Windows toast delivery remains a separate open gate. VUAE-12 and v0.8 are not qualified.
+
 ## 2026-12-19 Notification Centre narrow-window header correction
 
 - The 390 x 844 Web acceptance pass exposed a collision between the command shortcut and connection status in the shared header. At widths up to 460 px, the Commands trigger is compacted to an ellipsis with an explicit accessible name, and the connection status becomes an indicator-only button with a descriptive accessible label. Wider layouts are unchanged.
