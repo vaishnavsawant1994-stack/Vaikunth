@@ -1,3 +1,8 @@
+## 2026-12-19 distinguish quiet input from local transcription failure
+
+- After the native Action Desk returned `No speech recognized` with Whisper Tiny installed, added per-capture in-memory speech-meter status to the empty-transcript message. It now distinguishes audio above Vaikunth's speech threshold that Whisper could not transcribe from input that stayed below the threshold. If the meter is unavailable, the existing neutral message remains. Audio and meter values are not persisted.
+- Focused `web/tests/voice-request.test.mjs`: **5 passed**; full frontend suite: **289 passed**; TypeScript/Vite build passed (**683.33 KB JS / 198.55 KB gzip**, existing >500 KB advisory). The participant's native phrase still has no recognized transcript; no Action Desk preview or reminder was created. VUAE-12-02 remains Partial.
+
 ## 2026-12-19 native Action Desk local dictation retry
 
 - Reused the existing Whisper Tiny model from a separate isolated QA cache by copying it into the disposable Tauri profile; SHA-256 matched all four files in the model integrity manifest. No network download or owner profile change occurred.

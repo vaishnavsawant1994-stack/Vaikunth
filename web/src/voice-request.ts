@@ -8,6 +8,13 @@ export function canStartVoiceCapture(mode:'transcribe'|'test',localOnly:boolean,
   return mode!=='transcribe'||!localOnly||localModelReady;
 }
 
+/** Distinguish quiet microphone input from audio that reached local transcription. */
+export function localEmptyTranscriptionNotice(speechEnergyDetected:boolean|null):string{
+ if(speechEnergyDetected===true)return "Audio crossed Vaikunth's speech meter, but local Whisper returned no words. Try speaking closer or check the selected listening model.";
+ if(speechEnergyDetected===false)return 'Vaikunth did not detect speech-level audio. Check the selected microphone, its permissions, and input level.';
+ return 'No speech recognized.';
+}
+
 export function applyIfCurrentVoiceRequest(
   requestEpoch: number,
   activeEpoch: number,

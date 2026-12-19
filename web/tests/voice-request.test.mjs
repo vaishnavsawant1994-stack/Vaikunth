@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applyIfCurrentVoiceRequest,canStartVoiceCapture,discardFailedVoiceRecording,discardVoiceRecording,isCurrentVoiceRequest} from '../src/voice-request.ts';
+import {applyIfCurrentVoiceRequest,canStartVoiceCapture,discardFailedVoiceRecording,discardVoiceRecording,isCurrentVoiceRequest,localEmptyTranscriptionNotice} from '../src/voice-request.ts';
 
 test('local-only dictation is blocked before microphone capture unless its local model is ready',()=>{
  assert.equal(canStartVoiceCapture('transcribe',true,false),false);
@@ -40,4 +40,10 @@ test('cancelling after recorder stop still discards the queued stop event and re
  assert.equal(recorder.ondataavailable,null);
  assert.equal(stopCalls,0);
  assert.equal(trackStops,1);
+});
+
+test('empty local transcription distinguishes detected input from a quiet microphone',()=>{
+ assert.match(localEmptyTranscriptionNotice(true),/speech meter/);
+ assert.match(localEmptyTranscriptionNotice(false),/did not detect speech-level audio/);
+ assert.equal(localEmptyTranscriptionNotice(null),'No speech recognized.');
 });
