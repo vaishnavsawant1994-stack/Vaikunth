@@ -4,6 +4,12 @@ const BRIDGED_DETAIL='__vaikunthCrossWindow';
 type ChannelLike=BroadcastChannel;
 type ChannelFactory=(name:string)=>BroadcastChannel;
 
+/** Subscribe to a generic invalidation signal without exposing record contents. */
+export function subscribeWorkspaceRecordChanges(target:Pick<EventTarget,'addEventListener'|'removeEventListener'>,onChange:()=>void):()=>void{
+ target.addEventListener(WORKSPACE_RECORDS_CHANGED,onChange);
+ return ()=>target.removeEventListener(WORKSPACE_RECORDS_CHANGED,onChange);
+}
+
 /** Relay only a generic invalidation signal between same-origin Vaikunth windows.
  * Record contents, chat text, credentials, and action payloads never cross this channel.
  */

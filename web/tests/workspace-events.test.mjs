@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {installWorkspaceEventBridge,WORKSPACE_RECORDS_CHANGED} from '../src/workspace-events.ts';
+import {installWorkspaceEventBridge,subscribeWorkspaceRecordChanges,WORKSPACE_RECORDS_CHANGED} from '../src/workspace-events.ts';
 
 class FakeChannel{
  static peers=new Map();static messages=[];
@@ -34,4 +34,14 @@ test('unsupported cross-window transport leaves local events available',()=>{
  target.dispatchEvent(new Event(WORKSPACE_RECORDS_CHANGED));
  assert.equal(calls,1);
  dispose();
+});
+
+test('workspace views can refresh on record invalidation and unsubscribe on unmount',()=>{
+ const target=new EventTarget();let calls=0;
+ const dispose=subscribeWorkspaceRecordChanges(target,()=>calls++);
+ target.dispatchEvent(new Event(WORKSPACE_RECORDS_CHANGED));
+ assert.equal(calls,1);
+ dispose();
+ target.dispatchEvent(new Event(WORKSPACE_RECORDS_CHANGED));
+ assert.equal(calls,1);
 });

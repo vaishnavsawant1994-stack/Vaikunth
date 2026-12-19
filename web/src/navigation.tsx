@@ -5,6 +5,7 @@ import {managedFileRemovalConfirmation} from './managed-file-removal';
 import {platformApi,PlatformSetup,modules} from './platform';
 import {CalendarPage} from './calendar';
 import {NotificationCentre} from './notifications';
+import {subscribeWorkspaceRecordChanges} from './workspace-events';
 import type {ModuleId,Preferences,ChatMessage} from './platform';
 export const navigation = [
  ['search','Search','search'],['home','Home','home'],['conversations','Conversations','chat'],['today','Today','calendar'],['notifications','Notification Centre','clock'],['calendar','Calendar','calendar'],['memory','Memory / Second Brain','memory'],['knowledge','Knowledge','book'],['workspace','Workspaces','case'],['projects','Projects','folder'],['tasks','Tasks & Reminders','check'],['agents','Agents','bot'],['automation','Automation','clock'],['skills','Skills & Tools','tools'],['creation','Create','create'],['files','My Files','file'],['devices','Connected Devices','device'],
@@ -33,6 +34,7 @@ export function EverydayPage(props:Props){const {page,onNavigate}=props;const [t
  const module=routes[page]||(page==='skills'?{module:tab===0?'skills':'tools'}:page==='tasks'?{module:tab===0?'workspace':'automation',kind:tab===0?'task':undefined}:page==='files'?{module:tab===0?'knowledge':'creation',kind:tab===0?'document':undefined}:undefined) as {module:ModuleId;kind?:string}|undefined;
  async function refresh(){setBusy(true);setStatus('');try{const [a,b,c]=await Promise.all([platformApi('/status'),platformApi('/automation/due'),platformApi('/records?module=workspace&kind=task&limit=300')]);setCounts(a.counts);setDue(b.records);setTasks(c.records.filter((r:Saved)=>r.status==='active'||r.status==='review'));}catch(e){setStatus(e instanceof Error?e.message:'Could not load data.');}finally{setBusy(false);}}
  useEffect(()=>{if(page==='home'||page==='today')void refresh();},[page]);
+ useEffect(()=>{if(page!=='home'&&page!=='today')return;return subscribeWorkspaceRecordChanges(window,()=>void refresh());},[page]);
  async function search(){if(!query.trim())return;setBusy(true);setStatus('');setResults([]);setTarget(null);try{const r=await platformApi('/navigation/search?query='+encodeURIComponent(query));setResults(r.records);if(!r.records.length)setStatus('No matching local records.');}catch(e){setStatus(e instanceof Error?e.message:'Search failed.');}finally{setBusy(false);}}
  const title=navigation.find(x=>x[0]===page)?.[1]||'My Profile';
  return <section className="everyday-page" aria-label={title}><header className="everyday-header"><div className="eyebrow">VAIKUNTH / EVERYDAY</div><h1>{title}</h1></header>

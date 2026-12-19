@@ -1,3 +1,11 @@
+## 2026-12-19 Today/Home live refresh from Action Desk in the native development window
+
+- Reproduced a cross-surface stale view: an approved synthetic task created from the global Action Desk did not appear in Today, and the task remained visible after approved Undo until manual Refresh. `EverydayPage` already loads the right canonical task/reminder data, but Home/Today did not subscribe to the shared `vaikunth:records-changed` invalidation used by Calendar and platform record views.
+- Added a payload-free workspace-event subscription helper and subscribed Home/Today to refresh on local or bridged record invalidation. Added a regression test confirming invocation and unsubscribe cleanup.
+- Frontend regression: **284 passed**; TypeScript/Vite production build passed (**679.44 KB JS / 197.50 KB gzip**, existing >500 KB advisory).
+- In the actual isolated current-source Tauri development window, opened Today, used the global Action Desk to preview and explicitly approve a synthetic task, and observed Today update immediately without reload. Approved Undo removed the task and updated the record count immediately. Repeated this flow to capture actual acceptance screenshots. WebView console/page errors: **0**. Read-only SQLite check: integrity `ok`, FK violations `0`, matching synthetic records `0`, four synthetic `task.create` receipts `undone`.
+- Screenshots: `output/playwright/vuae-global-actions-live-refresh-native-2026-12-19.png` (task visible after approval) and `output/playwright/vuae-global-actions-live-refresh-undo-native-2026-12-19.png` (task removed after Undo). This verifies current-source development-window synchronization only. The installed Windows package, Home dashboard, other workspace modules and cross-window/tab ownership remain open; VUAE-12-03 remains Partial and v0.8 remains unqualified pending wider gates and exact-source CI.
+
 
 ## 2026-12-19 cross-window canonical record refresh
 
