@@ -1,3 +1,8 @@
+## 2026-12-19 native detached-window Action Desk synchronization
+
+- In isolated current-source Tauri profile `.local/qa-vuwe-r003-native-20261219`, opened a synthetic Chat in a native detached WebView, previewed and explicitly approved `Create note: VUAE detached QA 20261219`, and observed the canonical receipt. An already-open Knowledge panel in the primary WebView displayed the new note without reload. Approved Undo changed the receipt to `undone`; the primary Knowledge panel removed the note without reload.
+- Read-only SQLite check after cleanup: integrity `ok`, foreign-key violations `0`, synthetic note count `0`. This accepts one current-source development-window detached-to-primary invalidation flow; installed-package, broader workspace surfaces, Voice and shared request ownership remain open. VUAE-12-03 remains Partial.
+
 ## 2026-12-19 clarify local Action Desk dictation availability
 
 - A direct probe through the Web Vite server returned HTTP 500 because that server's configured API target was not running. The separate isolated Tauri QA page remained available and its Dictate control correctly stayed disabled because that profile had no installed selected STT model. No recording or transcript was available and no action was submitted.
