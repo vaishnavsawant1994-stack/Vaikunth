@@ -286,7 +286,10 @@ def transcribe(request:Request,audio:UploadFile=File(...),local_only:bool=Form(F
     else:
         # Give the app's own short dictation flow a lightweight brand-name hint;
         # attachment and wake-word transcription deliberately remain unhinted.
-        text=local_transcribe(p.stt,p.language,data,ext,initial_prompt='Vaikunth' if ext!='.mp4' else None)
+        if ext=='.mp4':
+            text=local_transcribe(p.stt,p.language,data,ext)
+        else:
+            text=local_transcribe(p.stt,p.language,data,ext,initial_prompt='Vaikunth')
     if not isinstance(text,str): raise HTTPException(502,'Invalid transcription response.')
     return {'text':text.strip()}
 
