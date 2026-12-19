@@ -671,6 +671,27 @@ def test_audio_attachment_transcription_uses_only_selected_local_model(c,monkeyp
     record=c.get('/api/setup/records',params={'module':'knowledge','query':'local audio transcript'}).json()['records'][0]
     assert record['id']==uploaded.json()['record_id'] and 'Vaikunth local audio transcript' in record['content']
 
+@pytest.mark.parametrize(('filename','media_type','data','extension'),[
+    ('clip.mp3','audio/mpeg',b'ID3\x04\x00\x00\x00\x00\x00\x00synthetic-mp3','.mp3'),
+    ('clip.mp4','video/mp4',b'\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2synthetic-mp4','.mp4'),
+])
+def test_supported_audio_video_attachments_use_selected_local_whisper(c,monkeypatch,filename,media_type,data,extension):
+    uploaded=c.post('/api/setup/files',files={'file':(filename,data,media_type)})
+    assert uploaded.status_code==201,uploaded.text
+    class VoicePrefs:stt='whisper-tiny';language='en'
+    monkeypatch.setattr(s.voice,'prefs',lambda:VoicePrefs())
+    monkeypatch.setattr(s.voice,'installed',lambda model:model=='whisper-tiny')
+    calls=[]
+    monkeypatch.setattr(s.voice,'local_transcribe',lambda model,language,blob,ext:(calls.append((model,language,blob,ext)) or 'Vaikunth local media transcript'))
+
+    response=c.post('/api/setup/files/'+uploaded.json()['id']+'/transcribe')
+
+    assert response.status_code==200,response.text
+    assert response.json()=={'transcript':'Vaikunth local media transcript','model':'whisper-tiny','local_only':True,'record_id':uploaded.json()['record_id']}
+    assert calls==[('whisper-tiny','en',data,extension)]
+    record=c.get('/api/setup/records',params={'module':'knowledge','query':'local media transcript'}).json()['records'][0]
+    assert record['id']==uploaded.json()['record_id'] and 'Vaikunth local media transcript' in record['content']
+
 def test_audio_attachment_transcription_never_falls_back_to_cloud(c,monkeypatch):
     uploaded=c.post('/api/setup/files',files={'file':('clip.wav',b'RIFF'+bytes([24,0,0,0])+b'WAVEfmt ','audio/wav')});assert uploaded.status_code==201
     class VoicePrefs:stt='openai';language='en'
