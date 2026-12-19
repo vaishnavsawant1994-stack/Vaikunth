@@ -370,6 +370,36 @@ def test_protected_media_attachment_preserves_mime_and_requires_unlocked_folder(
     assert unlocked.status_code==200
     assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").content==payload
 
+def test_protected_mp4_transcription_stays_local_transient_and_key_gated(c,monkeypatch):
+    folder,chat=make_protected_chat(c,'Synthetic protected MP4 transcription')
+    payload=b'\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2synthetic-audio-track'
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('private.mp4',payload,'video/mp4')})
+    assert uploaded.status_code==201,uploaded.text
+    item=uploaded.json()
+    with s.db() as db:
+        before=db.execute('SELECT storage_name FROM private_attachments WHERE id=?',(item['id'],)).fetchone()
+    blob=(s.ROOT/'attachments'/before['storage_name']).read_bytes()
+    assert blob.startswith(b'VPA1') and payload not in blob
+
+    class VoicePrefs:stt='whisper-tiny';language='en'
+    monkeypatch.setattr(s.voice,'prefs',lambda:VoicePrefs())
+    monkeypatch.setattr(s.voice,'installed',lambda model:model=='whisper-tiny')
+    calls=[]
+    monkeypatch.setattr(s.voice,'local_transcribe',lambda model,language,data,ext:(calls.append((model,language,data,ext)) or 'Protected synthetic video transcript'))
+
+    content=c.get(f"/api/setup/chat-private/files/{item['id']}/content")
+    assert content.status_code==200 and content.content==payload
+    transcript=c.post('/api/voice/transcribe',files={'audio':('private.mp4',content.content,'video/mp4')},data={'local_only':'true'})
+    assert transcript.status_code==200 and transcript.json()=={'text':'Protected synthetic video transcript'}
+    assert calls==[('whisper-tiny','en',payload,'.mp4')]
+    with s.db() as db:
+        assert db.execute("SELECT COUNT(*) FROM records WHERE module='knowledge' AND payload LIKE '%Protected synthetic video transcript%'").fetchone()[0]==0
+        current=db.execute('SELECT storage_name FROM private_attachments WHERE id=?',(item['id'],)).fetchone()
+        assert (s.ROOT/'attachments'/current['storage_name']).read_bytes()==blob
+
+    assert c.post(f"/api/chat-workspace/folders/{folder['id']}/lock").status_code==200
+    assert c.get(f"/api/setup/chat-private/files/{item['id']}/content").status_code==423
+
 def test_private_attachment_requires_a_protected_canonical_chat_and_same_key_scope(c):
     ordinary=c.post('/api/chat-workspace/chats',json={'title':'Synthetic ordinary attachment chat','messages':[{'role':'user','content':'Ordinary.'}]})
     assert ordinary.status_code==201
