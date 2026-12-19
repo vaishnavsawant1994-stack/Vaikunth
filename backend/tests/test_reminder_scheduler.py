@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import uuid
 
 from fastapi.testclient import TestClient
@@ -254,6 +255,27 @@ def test_future_and_completed_reminders_are_not_claimed(monkeypatch, tmp_path):
         record = sp.Record.model_validate_json(row['payload']).model_copy(update={'status': 'done'})
         db.execute('UPDATE records SET payload=? WHERE id=?', (record.model_dump_json(), completed))
     assert client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())}).json()['claims'] == []
+
+
+def test_malformed_naive_due_record_does_not_break_valid_due_claims(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, 'ROOT', tmp_path / 'setup')
+    client = TestClient(main.app)
+    valid_due = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    malformed_id = add_reminder(client, 'Legacy naive due reminder', valid_due)
+    valid_id = add_reminder(client, 'Valid due reminder', valid_due)
+
+    # Simulate a malformed legacy payload that bypassed current Pydantic validation.
+    with sp.db() as db:
+        payload = json.loads(db.execute('SELECT payload FROM records WHERE id=?', (malformed_id,)).fetchone()['payload'])
+        payload['due'] = '2027-01-15T09:00:00'
+        db.execute('UPDATE records SET payload=? WHERE id=?', (json.dumps(payload), malformed_id))
+
+    response = client.post('/api/scheduler/reminders/claim', json={'owner_id': str(uuid.uuid4())})
+    assert response.status_code == 200
+    claims = response.json()['claims']
+    assert len(claims) == 1
+    assert claims[0]['kind'] == 'reminder'
+    assert claims[0]['event_id'] == hashlib.sha256(f'{valid_id}\0{valid_due}'.encode()).hexdigest()
 
 
 def test_due_countdown_timer_is_delivered_and_can_be_dismissed(monkeypatch,tmp_path):

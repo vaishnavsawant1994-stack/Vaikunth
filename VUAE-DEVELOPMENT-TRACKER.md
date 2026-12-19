@@ -638,3 +638,7 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 - Real isolated Web acceptance on Today: opened global Actions, previewed synthetic task `Global Actions acceptance 20261219` with no write before approval, explicitly approved it, and verified the canonical task appeared in Tasks & Reminders without a page reload. Approved Undo removed the task immediately from the live view.
 - Disposable DB: integrity `ok`, foreign-key violations `0`, records `0`; one minimal action receipt remains with status `undone`. Browser console had no errors. Local frontend suite: 283 passed; TypeScript/Vite build passed (679.28 KB JS / 197.45 KB gzip; existing large-chunk advisory). Screenshot: `output/playwright/vuae-global-actions-today-web-2026-12-19.png`.
 - This closes only the web global-entry/canonical task synchronization slice. VUAE-12-03 remains Partial pending module-specific surfaces, tabs, split/detached windows and native packaged cross-surface acceptance.
+## 2026-12-19 malformed legacy scheduler payload regression
+
+- Added a disposable-database regression that bypasses current `Record` validation to insert a timezone-naive legacy due value, then verifies the scheduler skips it and still claims a separate valid due reminder. The existing model-validation error handling already provides this behavior; no extra runtime branch was needed.
+- `backend/tests/test_reminder_scheduler.py`: **13 passed**. This adds regression evidence only; it does not accept OS notification display, packaged delivery, or any broader VUAE/CHAT-P gate.
