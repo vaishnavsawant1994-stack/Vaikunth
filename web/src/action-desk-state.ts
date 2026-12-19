@@ -13,6 +13,13 @@ export function localDictationAvailable(selectedModel:string,engineReady:boolean
   return engineReady&&!!models?.some(model=>model.id===selectedModel&&model.kind==='stt'&&model.installed);
 }
 
+export function localDictationUnavailableReason(engineReady:boolean|null,selectedModel:string,models:readonly {id:string;kind:string;installed:boolean}[]|null|undefined):string|null{
+  if(engineReady===null)return 'Local voice status is unavailable. Check the Vaikunth backend connection and try again. Audio is never sent to a cloud provider.';
+  if(!engineReady)return 'Local speech recognition is unavailable. Check the installed Whisper runtime in Setup Voice. Audio is never sent to a cloud provider.';
+  if(!models?.some(model=>model.id===selectedModel&&model.kind==='stt'&&model.installed))return 'Download and select an installed local listening model in Setup Voice to dictate actions. Audio is never sent to a cloud provider.';
+  return null;
+}
+
 export function canOpenActionDesk(scope:ActionDeskScope):boolean{
   return !scope.temporary&&!scope.folder&&!scope.project&&!scope.task&&!(scope.linked_files?.length)&&!(scope.linked_memories?.length);
 }

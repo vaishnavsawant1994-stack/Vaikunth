@@ -1236,7 +1236,7 @@ function App() {
           </>}
         </div>
       </div>
-    </dialog><WorkspaceCommandPalette open={commandPaletteOpen} commands={workspaceCommands} onClose={()=>setCommandPaletteOpen(false)}/><UniversalActionDesk open={actionDeskOpen&&actionDeskEligible} onClose={()=>setActionDeskOpen(false)} onDictate={onText=>void voice.capture(onText,'transcribe',true,true)} dictationReady={voice.localDictationReady} voiceRecording={voice.recording} voiceBusy={voice.busy} voiceNotice={voice.notice} onStopVoice={voice.stop} onCancelVoice={voice.cancelCapture}/></div>;
+    </dialog><WorkspaceCommandPalette open={commandPaletteOpen} commands={workspaceCommands} onClose={()=>setCommandPaletteOpen(false)}/><UniversalActionDesk open={actionDeskOpen&&actionDeskEligible} onClose={()=>setActionDeskOpen(false)} onDictate={onText=>void voice.capture(onText,'transcribe',true,true)} dictationReady={voice.localDictationReady} dictationUnavailableReason={voice.localDictationUnavailableReason||undefined} voiceRecording={voice.recording} voiceBusy={voice.busy} voiceNotice={voice.notice} onStopVoice={voice.stop} onCancelVoice={voice.cancelCapture}/></div>;
 }
 const root=createRoot(document.getElementById('root')!);
 const miniVaikunthWindow=new URLSearchParams(window.location.search).get('miniVaikunth')==='1'||('__TAURI_INTERNALS__' in window&&getCurrentWindow().label==='mini-vaikunth');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canOpenActionDesk,isCompoundActionInstruction,localDictationAvailable,normalizeActionDictation} from '../src/action-desk-state.ts';
+import {canOpenActionDesk,isCompoundActionInstruction,localDictationAvailable,localDictationUnavailableReason,normalizeActionDictation} from '../src/action-desk-state.ts';
 
 test('local-only unscoped chats can open the deterministic Action Desk',()=>{
   assert.equal(canOpenActionDesk({temporary:false}),true);
@@ -46,4 +46,12 @@ test('Action Desk requests the microphone only when the selected local speech mo
   assert.equal(localDictationAvailable('openai',true,models),false);
   assert.equal(localDictationAvailable('voice-en',true,models),false);
   assert.equal(localDictationAvailable('whisper-tiny',true,null),false);
+});
+
+test('dictation availability explains backend, runtime, and missing-model failures distinctly',()=>{
+  const installed=[{id:'whisper-tiny',kind:'stt',installed:true}];
+  assert.match(localDictationUnavailableReason(null,'whisper-tiny',installed),/backend connection/i);
+  assert.match(localDictationUnavailableReason(false,'whisper-tiny',installed),/Whisper runtime/i);
+  assert.match(localDictationUnavailableReason(true,'whisper-base',installed),/Download and select/i);
+  assert.equal(localDictationUnavailableReason(true,'whisper-tiny',installed),null);
 });

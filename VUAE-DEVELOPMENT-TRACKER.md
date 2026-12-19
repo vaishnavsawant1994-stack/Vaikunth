@@ -1,3 +1,10 @@
+## 2026-12-19 clarify local Action Desk dictation availability
+
+- In an isolated local Vaikunth page with the development API stopped, `GET /api/voice/status` returned HTTP 500 and the Dictate control correctly remained disabled. The existing help text incorrectly instructed the owner to download a model despite the actual backend-status failure; no recording or transcript was available and no action was submitted.
+- Added a shared availability-reason helper so Action Desk now distinguishes unreachable voice status, unavailable Whisper runtime, and a missing/uninstalled selected listening model. Main Chat and Mini Vaikunth provide the same specific reason; the control still refuses to activate without an installed local STT model.
+- `web/tests/action-desk-state.test.mjs`: **7 passed**. TypeScript/Vite build passed (**683.01 KB JS / 198.45 KB gzip**, existing >500 KB advisory); `git diff --check` passed. The complete baseline immediately before this slice was **544 backend / 287 frontend passed**; desktop checks passed **25 Rust tests**, Cargo check and **4 runtime/security tests**. These broad results precede this frontend-only change.
+- No microphone was activated in this check. Human phrase transcription, Action Desk execution, installed-package Voice, and VUAE-12 acceptance remain open; exact-source CI is pending.
+
 ## 2026-12-19 Today/Home live refresh from Action Desk in the native development window
 
 - Reproduced a cross-surface stale view: an approved synthetic task created from the global Action Desk did not appear in Today, and the task remained visible after approved Undo until manual Refresh. `EverydayPage` already loads the right canonical task/reminder data, but Home/Today did not subscribe to the shared `vaikunth:records-changed` invalidation used by Calendar and platform record views.
