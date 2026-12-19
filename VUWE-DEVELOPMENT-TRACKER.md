@@ -1,6 +1,12 @@
 # Current reconstructed acceptance count — 2026-12-19
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **19 Accepted, 0 Partial, and 74 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, R075, and R076. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **20 Accepted, 0 Partial, and 73 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, and R075-R077. This current count supersedes older summaries below. WM-02 and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+
+# 2026-12-19 WM-17 command palette restore, workspace, Control Centre, cancel, and modules (R077)
+
+- Current-source Web acceptance in isolated synthetic data exercised workspace switching, reference-only snapshot restore, Control Centre, Calendar, and cancellation of a local synthetic inference request. The cancelled request remained associated with its origin Chat and ended cancelled with 0 active / 0 queued requests. The request POST returned HTTP 409 at the cancellation boundary after the cancel endpoint succeeded; this expected abort response is recorded rather than hidden.
+- Current-source Tauri development-window acceptance exercised palette switching between Personal and a disposable workspace, opened Control Centre and Calendar, and cancelled a local synthetic Qwen request in its originating unsaved Chat. Control Centre reported `cancelled ? llama3.2:latest` and `0 active / 0 queued`. A reference-only snapshot was saved in Personal, then restored after switching away and back; Vaikunth reported `Restored 2 eligible tabs`. Screenshot: `output/playwright/vuwe-r077-native-snapshot-restore-2026-12-19.png`.
+- This accepts reconstructed row VUWE-R077 for Web + Tauri development-window behavior. The browser cancellation produced the expected HTTP 409 abort response; no speech transcription or reminder was verified/created. Installed-package acceptance remains separate; WM-17 and the full VUWE remain incomplete.
 
 # 2026-12-19 WM-17 command palette workspace operations (R076)
 
