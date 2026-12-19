@@ -589,3 +589,10 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 - In the main window, previewed and explicitly approved a synthetic Knowledge note. The detached peer received the generic `vaikunth:records-changed` event with only the bridge marker on create; approved Undo delivered a second invalidation. The canonical Action Engine receipt ended `undone`.
 - Closed the detached window through the native dock command, moved the synthetic chat to Recently Deleted, and permanently deleted it via Chat UI. SQLite integrity was `ok`, `foreign_key_check` returned no rows, canonical record count was 0, and one `undone` action audit receipt remained.
 - This demonstrates cross-window invalidation delivery in the current-source Tauri development runtime. It does not demonstrate visible module refresh in each surface, installed-package behavior at this commit, tab/split refresh, or cross-surface inference ownership; VUAE-12-03 and CHAT-O stay partial. The first startup attempt used an incorrect project root and failed; the corrected isolated launch succeeded.
+
+
+## 2026-12-19 native detached Knowledge panel live refresh
+
+- In a second isolated current-source Tauri run, opened the Knowledge panel in the detached Chat WebView while main Chat Action Desk was open. The actual panel showed no match before approval, displayed the approved synthetic note without reload after create, and returned to its empty state without reload after approved Undo.
+- Receipt ended `undone`; final profile had SQLite integrity `ok`, no FK violations, 0 records, 0 chat metadata rows, 0 messages, and two `undone` action receipts. The synthetic conversation was removed with the canonical local API after the native test runtime was closed.
+- This accepts current-source development-window UI refresh for main Chat Action Desk to detached Knowledge panel. It does not establish installed-package behavior at this source, refresh in all workspace modules, tabs, split panes, or cross-surface request ownership. VUAE-12-03 remains Partial.
