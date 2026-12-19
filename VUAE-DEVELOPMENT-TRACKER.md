@@ -521,3 +521,8 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 
 - In an isolated profile using the locally built and per-user installed package from source `4169d195`, opened Actions inside Mini Vaikunth, previewed a synthetic note without writing, explicitly approved it, observed its canonical record ID and receipt, then used approved Undo. The receipt ended `undone`; the record was absent. Read-only SQLite checks returned integrity `ok` and no foreign-key violations.
 - This adds packaged Mini Vaikunth evidence to `VUAE-12-03`; the package remains Partial because voice entry, shared request ownership, and remaining workspace surfaces are not accepted. Exact-source Windows CI run `50421459336` was in progress at the time of this entry.
+
+
+## 2026-12-19 - installed Windows toast gate remains unresolved
+
+- In the isolated current-source install, invoked Vaikunth's generic "Test Windows notification" control. The call returned without an application error, but the immediate lower-right desktop capture contained no readable toast. The taskbar showed the Do Not Disturb bell; I did not change the owner's OS notification preferences. This does not establish successful visual delivery. `VUAE-03-05` remains Partial pending readable toast evidence and installed tray/restart acceptance.
