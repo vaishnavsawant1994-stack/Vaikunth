@@ -1,0 +1,14 @@
+# Requirements traceability
+
+| Scope | Authoritative detailed source | Current checked count | Master mapping |
+|---|---|---:|---|
+| CHAT-A through CHAT-P | `CHAT-DEVELOPMENT-TRACKER.md`, `CHAT-WORKSPACE-QA.md` | 16 phases; latest supplied count 10 accepted, 5 partial, 1 pending | `MASTER-COMPLETION-CHECKLIST.md` CHAT table |
+| VUAE | `VUAE-ACCEPTANCE-REGISTER.md`, `VUAE-DEVELOPMENT-TRACKER.md` | 77 tracked rows: 73 accepted, 4 partial, 0 pending; VUAE-09 currently has no row coverage | Master VUAE table; VUAE-09 remains NOT STARTED |
+| VUWE | `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`, `VUWE-DEVELOPMENT-TRACKER.md` | 93 reconstructed rows: 27 accepted, 5 partial, 61 not accepted | Master VUWE table |
+| Voice | `VOICE-COMPLETION-QA.md`, `VOICE-QA.md` | Current deltas are in dated CHAT-L / VUAE tracker entries | CHAT-L, VUAE-12 |
+| Vision | `VISION-QA.md`, dated CHAT-L tracker entries | Web image/camera/screen accepted as recorded; native Windows selected-frame acceptance open | CHAT-L |
+| Native desktop | `DESKTOP-QA.md`, `DESKTOP-ARCHITECTURE.md` | Tauri source/build evidence exists; installed lifecycle/release gates remain | CHAT-O, CHAT-P, VUWE-R093 |
+| Setup platform and navigation | `PLATFORM-QA.md`, `SIDEBAR-QA.md`, `AGENTS.md` | 25 Settings modules must be preserved; inert connection/agent references are not executable | Project scope audit; do not claim beyond recorded evidence |
+| Project roadmap | `FEATURE-ROADMAP.md` | Contains both approved work and future proposals; reconcile scope before implementation | `RELEASE-READINESS.md` and `BLOCKERS-AND-RISKS.md` |
+
+New requirements must cite their existing source, exact acceptance evidence and parent task. Do not duplicate or silently change approved requirements. VUAE-09 requirements must be added after confirming the approved minimal connected-service scope and permission model.
