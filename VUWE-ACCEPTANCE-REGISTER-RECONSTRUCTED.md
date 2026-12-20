@@ -106,7 +106,7 @@ Evidence shorthand: **Web** means real browser interaction against the Vaikunth 
 
 ## Allocation and status
 
-The reconstructed allocation covers WM-01 through WM-20 with 93 unique local row IDs (11 packages have 5 rows, 8 packages have 4 rows, and WM-20 has 6 rows). This allocation is a bookkeeping aid only; it is not evidence that the original specification used this per-package distribution. **1/93 reconstructed requirements is accepted**; the remaining 92 require their stated evidence. Preserve the approved 20-package scope and any original wording/IDs if they later become available; reconcile rather than silently replacing this reconstructed mapping.
+The reconstructed allocation covers WM-01 through WM-20 with 93 unique local row IDs (11 packages have 5 rows, 8 packages have 4 rows, and WM-20 has 6 rows). This allocation is a bookkeeping aid only; it is not evidence that the original specification used this per-package distribution. **Current table count: 27 Accepted, 5 Partial, and 61 Not accepted (93 total).** This replaces stale totals in older dated notes below; those notes remain historical snapshots. The count summarizes the rows' recorded statuses and does not qualify any package or release. Preserve the approved 20-package scope and any original wording/IDs if they later become available; reconcile rather than silently replacing this reconstructed mapping.
 
 ## Accepted item evidence
 

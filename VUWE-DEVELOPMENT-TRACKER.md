@@ -796,3 +796,8 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Updated item-level register `VUWE-R024` from Not accepted to **Partial** for the observed Web behavior. Web keyboard-focus restoration and Native Windows/installed-package geometry, focus, and restart acceptance remain outstanding; R024 is not fully accepted. This supersedes the 2026-12-19 note that Web runtime checks had not yet been performed.
 - Exact-source Windows CI run **50547470870** completed successfully for commit `09f588ae9d51bb2dfcfd2b520b930feb611cc975`.
 - CHAT-L clarification: Gemini Live Voice is accepted on current-source Web based on the real short call and user's audible confirmation; the remaining CHAT-L blocker is **native Windows screen/window Vision capture and analysis**, not Gemini Live Voice. See the 2026-12-20 CHAT-L acceptance entry in `CHAT-DEVELOPMENT-TRACKER.md`.
+
+## 2026-12-20 Reconcile reconstructed VUWE register total
+
+- Recounted the 93 current item rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`: **27 Accepted, 5 Partial, 61 Not accepted**. Replaced the stale `1/93` current-total sentence in the register; dated historical entries remain historical snapshots.
+- This corrects bookkeeping only. Accepted rows retain their listed evidence scope; it does not accept any package, imply installed-package qualification, or qualify v0.8. WM-01 through WM-20 and the final release gates remain open as specified by their row-level requirements.
