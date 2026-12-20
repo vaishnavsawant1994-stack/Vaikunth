@@ -335,3 +335,7 @@ A synthetic Agent task was held at `awaiting_approval`, the isolated Vaikunth ba
 ## 2026-12-21 CHAT-N Web cross-module Agent-output visibility
 
 The real current-source Web UI showed Agent-created canonical task in a Chat workspace Tasks panel, Agent-created Knowledge note in a Knowledge panel, and Agent-created reminder in the Reminders view. Each had explicit approval and then receipt-based Undo. All synthetic records/Chats were removed; DB integrity `ok`, FK violations `0`, records `0`, Agent runs `0`. No browser page errors. This accepts three Web cross-module output paths only. Project and Calendar UI navigation and installed/native cross-surface behavior remain open; CHAT-N remains Partial.
+
+## 2026-12-21 CHAT-N explicit compound request fidelity
+
+A live local-model attempt for an explicit two-action request exposed title drift: the 0.5B model returned generic action titles. That run was canceled without approval or record creation. The implementation now recognizes the narrow exact task-then-Knowledge-note request form deterministically. Current-source API acceptance returned both requested titles and exact note text, with each action separately awaiting approval; no action was executed. The temporary chats/runs were purged and the isolated DB passed integrity and FK checks. Agent Chat plus Universal Actions regressions: **98 passed**. This does not accept general model planning or packaged/native UI and restart lifecycle; CHAT-N remains Partial.
