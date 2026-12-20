@@ -7,6 +7,7 @@
 | VUWE | `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`, `VUWE-DEVELOPMENT-TRACKER.md` | 93 reconstructed rows: 27 accepted, 5 partial, 61 not accepted | Master VUWE table |
 | Voice | `VOICE-COMPLETION-QA.md`, `VOICE-QA.md` | Current deltas are in dated CHAT-L / VUAE tracker entries | CHAT-L, VUAE-12 |
 | Vision | `VISION-QA.md`, dated CHAT-L tracker entries | Web image/camera/screen accepted as recorded; native Windows selected-frame acceptance open | CHAT-L |
+| Protected installed media | `CHAT-WORKSPACE-QA.md`, `CHAT-DEVELOPMENT-TRACKER.md` 2026-12-20 addendum | Installed local QA package: encrypted MP3/MP4 upload; local Whisper requests; MP3 exact-byte hash round-trip; transient/no-cloud checks; lock denial; cleanup/integrity. Tiny transcript quality is poor. Broader CHAT-J gates remain open. | CHAT-J |
 | Native desktop | `DESKTOP-QA.md`, `DESKTOP-ARCHITECTURE.md` | Tauri source/build evidence exists; installed lifecycle/release gates remain | CHAT-O, CHAT-P, VUWE-R093 |
 | Setup platform and navigation | `PLATFORM-QA.md`, `SIDEBAR-QA.md`, `AGENTS.md` | 25 Settings modules must be preserved; inert connection/agent references are not executable | Project scope audit; do not claim beyond recorded evidence |
 | Project roadmap | `FEATURE-ROADMAP.md` | Contains both approved work and future proposals; reconcile scope before implementation | `RELEASE-READINESS.md` and `BLOCKERS-AND-RISKS.md` |

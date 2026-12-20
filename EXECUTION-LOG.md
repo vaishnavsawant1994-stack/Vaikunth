@@ -1,5 +1,13 @@
 # Vaikunth execution log
 
+## 2026-12-20 - installed protected-media functional slice
+
+- Current `main` source `692055eb929242ced9e3dd4238c6a45a4d0287db`; exact-source Windows CI `50571728018` was in progress at last check. Its parent source `b2a22e7415f7ce9bbeb31a62682c4931368decaa` passed run `50570421369`.
+- Safely installed an isolated local QA build with a unique product identifier and Start Menu folder, preserving all existing per-user installs. Whisper Tiny was downloaded through the app's explicit model UI. A local-only synthetic Chat used installed Qwen, then a protected passphrase + current-account folder accepted synthetic media.
+- Protected MP3 and MP4 uploads appeared encrypted; both local transcription API calls returned `200`, with no cloud route. MP3 unlocked download returned `200`, 24,076 bytes and source-matching SHA-256. Tiny transcript quality was poor. While locked, message and attachment-content requests returned `423`. Removed the private blobs; final media check was SQLite integrity `ok`, FK `0`, attachment rows/files `0`. Isolated profile retains one synthetic folder/key and two-message Chat.
+- CHAT-J remains PARTIAL for broader media, OCR/playback, archive/backup, installer lifecycle and transcription quality. Native CHAT-L picker interaction remains open. The required Computer Use skill's `node_repl`/`sky` tool is unavailable in this session, so no OS picker interaction was attempted.
+- Documentation-only source commits in this slice: `eec75e9`, `2b89436`, `b2a22e7`, `692055e`; the project worktree is clean. No source implementation changed in this installed acceptance slice.
+
 ## 2026-12-20 - master execution baseline
 
 - Read the supplied master prompt and repository `AGENTS.md`; confirmed repository `F:\Vaikunth`, branch `main`, clean worktree, HEAD `67e943dbd6b498d91d0b04ec52e3872c4f7f033e`, origin `vaishnavsawant1994-stack/Vaikunth`.
