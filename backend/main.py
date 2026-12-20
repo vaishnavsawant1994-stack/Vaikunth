@@ -440,7 +440,9 @@ async def _plan_agent_run_locked(chat_id:str,body:chat_agents.PlanRequest):
     raw=response.get('message',{}).get('content') if isinstance(response,dict) and isinstance(response.get('message'),dict) else None
     try:
         if not isinstance(raw,str):raise ValueError()
-        plan=chat_agents.AgentPlan.model_validate_json(raw)
+        latest_user_request=next((message['content'] for message in reversed(selected) if message['role']=='user'), '')
+        normalized=chat_agents.normalize_model_plan_json(raw,latest_user_request)
+        plan=chat_agents.AgentPlan.model_validate_json(normalized)
     except (ValueError,ValidationError):
         raise HTTPException(502,'The local model returned an invalid agent plan; no action was saved.')
     return chat_agents.save_plan(chat_id,body.request_id,body.revision,model,plan)

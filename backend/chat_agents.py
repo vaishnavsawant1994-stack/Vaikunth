@@ -236,6 +236,31 @@ def plan_response_schema(max_tasks=5):
     return schema
 
 
+def normalize_model_plan_json(raw: str, latest_user_request: str) -> str:
+    """Drop model-invented dates from actions whose contract has no due field.
+
+    Local models sometimes emit a schema-valid-looking, stale `due` value for
+    ordinary tasks or notes even when the user asked for no schedule. Those
+    actions do not support a due date here, so remove only that unsupported
+    field when the latest user request contains no scheduling intent. Explicit
+    scheduling requests remain subject to strict timezone/future-date checks.
+    """
+    value = json.loads(raw)
+    if not isinstance(value, dict) or not isinstance(value.get('tasks'), list):
+        return raw
+    request = latest_user_request.casefold()
+    scheduling_requested = bool(re.search(
+        r'\b(?:remind(?:er)?|calendar|schedule(?:d)?|due|deadline|tomorrow|today|next week|'
+        r'next month|at \d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{4}-\d{2}-\d{2})\b',
+        request,
+    ))
+    if not scheduling_requested:
+        for task in value['tasks']:
+            if isinstance(task, dict) and task.get('kind') not in ('reminder', 'calendar_event'):
+                task.pop('due', None)
+    return json.dumps(value, ensure_ascii=False)
+
+
 class RunDecision(Strict):
     revision: str = Field(min_length=1, max_length=64)
     # Kept for API compatibility with clients that already send this field.

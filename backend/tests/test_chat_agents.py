@@ -50,6 +50,32 @@ def plan(api, chat, request_id=None, model='synthetic-local:latest'):
     })
 
 
+def test_model_invented_due_is_removed_from_unscheduled_task_and_note_plan(api, monkeypatch):
+    chat=saved(api)
+    fake_local_planner(monkeypatch,[{
+        'summary':'Prepare two local actions.',
+        'tasks':[
+            {'kind':'task','title':'Review local workflow','description':'Verify the installed task path.','due':'2024-03-15T10:00:00+02:00'},
+            {'kind':'note','title':'Record QA evidence','description':'Summarize the synthetic acceptance.','due':'2024-03-15T10:30:00+02:00'},
+        ],
+    }])
+    result=plan(api,chat)
+    assert result.status_code==200,result.text
+    assert [step['tool'] for step in result.json()['steps']]==['create_workspace_task','create_knowledge_note']
+    assert [step['arguments']['due'] for step in result.json()['steps']]==['','']
+    with sp.db() as c:
+        assert c.execute('SELECT COUNT(*) FROM action_receipts').fetchone()[0]==0
+        assert c.execute('SELECT COUNT(*) FROM records').fetchone()[0]==1  # only the saved synthetic Chat
+
+
+def test_model_plan_does_not_strip_dates_when_user_requested_scheduling():
+    raw=json.dumps({'summary':'Schedule it.','tasks':[{
+        'kind':'reminder','title':'Synthetic reminder','description':'Review QA','due':'2027-01-02T09:00:00Z',
+    }]})
+    normalized=chat_agents.normalize_model_plan_json(raw,'Create a reminder for this task due tomorrow at 9 AM.')
+    assert json.loads(normalized)['tasks'][0]['due']=='2027-01-02T09:00:00Z'
+
+
 def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatch):
     source=api.post(P+'/folders',json={'name':'Synthetic Agent migration source'}).json()
     destination=api.post(P+'/folders',json={'name':'Synthetic Agent migration destination'}).json()
