@@ -28,7 +28,7 @@ import {canOpenSplitConversation,existingBookmarkTargetTab,hasConversationChange
 import {queuedAssistantProvenanceIndex} from './chat-provenance-index';
 import {loadFolderScopedDraft as loadDraftContent} from './chat-recovery';
 import {SerializedTaskQueue} from './draft-recovery-queue';
-import {detachedChatDockEligible,restoreDetachedChats} from './detached-chat-restore';
+import {detachedChatDockEligible,dockedDraftsConflict,restoreDetachedChats} from './detached-chat-restore';
 import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
 import {existingConversationTabIndex,workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
 import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab as reorderTabsByPin,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from './workspace-tabs';
@@ -971,7 +971,72 @@ function App() {
   function loadConversation(m:Message[],id?:string){if(id){void chatApi<ChatDocument>('/chats/'+encodeURIComponent(id)+'?include_messages=false').then(openDocument).catch(e=>setSavedNotice(String(e.message||e)));return;}if(navigationBlocked||busy.current)return;createWorkspaceTab();setMessages(m);setDraft('');setError('');setUseContext(false);setContextCount(0);setSavedNotice('');setDetailTab('Chat');navigate('chat');settingsDialog.current?.close();}
   async function applyDocument(c:ChatDocument,dockDraft=''){const request=++historyRequest.current;createIdempotencyKey.current='';appendIdempotency.current='';const transferredDraft=dockDraft.slice(0,12000)||(detachedChatDraft?.chatId===c.id?detachedChatDraft.content:'');if(transferredDraft)detachedChatDraft=null;setActiveChat({...c,messages:[]});setNewMeta(c.meta);setTemporary(false);setMessages([]);historySnapshot.current=[];setHistoryOffset(0);setHistoryTotal(c.message_count||0);setHistoryLoading(true);setDraft(transferredDraft);setError('');setUseContext(false);setContextPreview('');setContextSourceCitations([]);setContextCount(0);setSavedNotice('');setDetailTab('Chat');setEditIndex(null);setChatPanel(true);navigate('chat');settingsDialog.current?.close();try{const total=c.message_count||0,offset=Math.max(0,total-50);const page=await chatApi<{messages:Message[];offset:number;total:number;revision:string}>('/chats/'+c.id+'/messages?offset='+offset+'&limit=50');if(request!==historyRequest.current)return;setMessages(page.messages);historySnapshot.current=page.messages;setActiveChat({...c,revision:page.revision,messages:page.messages});setHistoryOffset(page.offset);setHistoryTotal(page.total);}catch(e){if(request===historyRequest.current)setError(e instanceof Error?e.message:'Could not load conversation history.');}finally{if(request===historyRequest.current)setHistoryLoading(false);}}
   function openDocument(c:ChatDocument){if(navigationBlocked||saveInFlight.current||c.meta.archived||c.meta.deleted)return;const existing=tabsRef.current.find(t=>t.chat?.id===c.id);if(existing){switchTab(existing.id);return;}createWorkspaceTab();void applyDocument(c);}
-  async function focusDockedConversation(c:ChatDocument,transferredDraft=''){if(c.meta.archived||c.meta.deleted)return;const safeDraft=transferredDraft.slice(0,12000);const existing=tabsRef.current.find(tab=>tab.chat?.id===c.id);if(existing){try{const total=c.message_count||0,offset=Math.max(0,total-50);const page=await chatApi<{messages:Message[];offset:number;total:number;revision:string}>('/chats/'+encodeURIComponent(c.id)+'/messages?offset='+offset+'&limit=50');const current=tabsRef.current.find(tab=>tab.id===existing.id);if(!current)return;const chat={...c,meta:current.meta,revision:page.revision,messages:page.messages};const draftToKeep=safeDraft||current.draft;updateWorkspaceTab(existing.id,{chat,messages:page.messages,meta:current.meta,historySnapshot:page.messages,historyOffset:page.offset,historyTotal:page.total,draft:draftToKeep,createKey:'',appendKey:''});if(activeTabIdRef.current===existing.id){historyRequest.current++;historySnapshot.current=page.messages;setActiveChat(chat);setMessages(page.messages);setHistoryOffset(page.offset);setHistoryTotal(page.total);setNewMeta(current.meta);setDraft(draftToKeep);}if(navigationBlocked||saveInFlight.current){setSavedNotice('The detached Chat is safe in its existing tab; finish the active save or capture before switching to it.');return;}if(existing.id!==activeTabIdRef.current){switchTab(existing.id);if(activeTabIdRef.current!==existing.id){setSavedNotice('The detached Chat is safe in its existing tab; unsaved split-pane state prevented switching.');return;}}setPage('chat');setChatPanel(true);setDetailTab('Chat');}catch(error){setSavedNotice('The detached Chat draft was received, but its latest history could not be refreshed: '+(error instanceof Error?error.message:'history load failed'));}return;}if(navigationBlocked||saveInFlight.current){if(pendingDockedChats.current.size<8)pendingDockedChats.current.set(c.id,{chat:c,draft:safeDraft});setSavedNotice('The detached Chat was returned and is queued until this workspace is ready.');return;}const previous=activeTabIdRef.current;createWorkspaceTab();if(activeTabIdRef.current===previous){if(pendingDockedChats.current.size<8)pendingDockedChats.current.set(c.id,{chat:c,draft:safeDraft});setSavedNotice('The detached Chat is queued until the current workspace can open a new tab.');return;}void applyDocument(c,safeDraft);}
+  async function focusDockedConversation(c:ChatDocument,transferredDraft=''){
+    if(c.meta.archived||c.meta.deleted)return;
+    const safeDraft=transferredDraft.slice(0,12000);
+    const existing=tabsRef.current.find(tab=>tab.chat?.id===c.id);
+    if(existing){
+      try{
+        const total=c.message_count||0,offset=Math.max(0,total-HISTORY_WINDOW);
+        const page=await chatApi<{messages:Message[];offset:number;total:number;revision:string}>('/chats/'+encodeURIComponent(c.id)+'/messages?offset='+offset+'&limit='+HISTORY_WINDOW);
+        const current=tabsRef.current.find(tab=>tab.id===existing.id);
+        if(!current)return;
+        const currentDraft=existing.id===activeTabIdRef.current?draft:current.draft;
+        const separateDraftView=dockedDraftsConflict(currentDraft,safeDraft);
+        if(navigationBlocked||saveInFlight.current){
+          if(pendingDockedChats.current.size<8)pendingDockedChats.current.set(c.id,{chat:c,draft:safeDraft});
+          setSavedNotice('The detached Chat is safe in its existing window until this workspace is ready.');
+          return;
+        }
+        const chat={...c,meta:current.meta,revision:page.revision,messages:page.messages};
+        updateWorkspaceTab(existing.id,{chat,messages:page.messages,meta:current.meta,historySnapshot:page.messages,historyOffset:page.offset,historyTotal:page.total,draft:currentDraft,createKey:'',appendKey:''});
+        if(activeTabIdRef.current===existing.id){
+          historyRequest.current++;historySnapshot.current=page.messages;setActiveChat(chat);setMessages(page.messages);setHistoryOffset(page.offset);setHistoryTotal(page.total);setNewMeta(current.meta);setDraft(currentDraft);
+        }
+        if(separateDraftView){
+          const previous=activeTabIdRef.current;
+          createWorkspaceTab();
+          if(activeTabIdRef.current===previous){
+            if(pendingDockedChats.current.size<8)pendingDockedChats.current.set(c.id,{chat,draft:safeDraft});
+            setSavedNotice('The detached Chat draft is queued so neither unsaved draft is replaced.');
+            return;
+          }
+          void applyDocument(chat,safeDraft);
+          setSavedNotice('Opened another view of this Chat so both unsaved drafts are preserved.');
+          return;
+        }
+        const draftToKeep=safeDraft||currentDraft;
+        if(draftToKeep!==currentDraft){
+          updateWorkspaceTab(existing.id,{draft:draftToKeep});
+          if(activeTabIdRef.current===existing.id)setDraft(draftToKeep);
+        }
+        if(existing.id!==activeTabIdRef.current){
+          switchTab(existing.id);
+          if(activeTabIdRef.current!==existing.id){
+            setSavedNotice('The detached Chat is safe in its existing tab; unsaved split-pane state prevented switching.');
+            return;
+          }
+        }
+        setPage('chat');setChatPanel(true);setDetailTab('Chat');
+      }catch(error){
+        setSavedNotice('The detached Chat draft was received, but its latest history could not be refreshed: '+(error instanceof Error?error.message:'history load failed'));
+      }
+      return;
+    }
+    if(navigationBlocked||saveInFlight.current){
+      if(pendingDockedChats.current.size<8)pendingDockedChats.current.set(c.id,{chat:c,draft:safeDraft});
+      setSavedNotice('The detached Chat was returned and is queued until this workspace is ready.');
+      return;
+    }
+    const previous=activeTabIdRef.current;
+    createWorkspaceTab();
+    if(activeTabIdRef.current===previous){
+      if(pendingDockedChats.current.size<8)pendingDockedChats.current.set(c.id,{chat:c,draft:safeDraft});
+      setSavedNotice('The detached Chat is queued until the current workspace can open a new tab.');
+      return;
+    }
+    void applyDocument(c,safeDraft);
+  }
   dockedConversationHandler.current=focusDockedConversation;
   useEffect(()=>{if(navigationBlocked||savingChat||saveInFlight.current||!pendingDockedChats.current.size)return;const queued=[...pendingDockedChats.current.values()];pendingDockedChats.current.clear();for(const item of queued)focusDockedConversation(item.chat,item.draft);},[navigationBlocked,savingChat]);
   useEffect(()=>{const id=detachedChatId||new URLSearchParams(window.location.search).get('detachedChat');if(!desktopShell||!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||!restorePreferencesLoaded||!splitRestoreReady||detachedChatRestoreStarted.current)return;detachedChatRestoreStarted.current=true;let active=true;void chatApi<ChatDocument>('/chats/'+encodeURIComponent(id)+'?include_messages=false').then(chat=>{if(!active)return;if(chat.meta.archived||chat.meta.deleted){setSavedNotice('Detached conversation is archived or deleted and cannot be opened.');return;}const existing=tabsRef.current.find(tab=>tab.chat?.id===id);if(existing){if(existing.id!==activeTabIdRef.current)switchTab(existing.id);else{const duplicatePane=splitChatIds.indexOf(id);if(duplicatePane>=0)closeSplitPane(duplicatePane);}setPage('chat');setChatPanel(true);setDetailTab('Chat');return;}if(navigationBlocked||saveInFlight.current){detachedChatRestoreStarted.current=false;return;}createWorkspaceTab();void applyDocument(chat);}).catch(error=>{detachedChatRestoreStarted.current=false;if(active)setSavedNotice('Detached conversation could not be opened: '+(error instanceof Error?error.message:'invalid conversation'));});return()=>{active=false;}},[restorePreferencesLoaded,splitRestoreReady,navigationBlocked]);

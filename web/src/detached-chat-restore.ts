@@ -4,6 +4,11 @@ export function detachedChatDockEligible(state:{detachedChatId:string|null;activ
  return !!state.detachedChatId&&state.activeChatId===state.detachedChatId&&(!state.recoveryEnabled||state.recoveryReadyFor===state.detachedChatId)&&!state.hasEdit&&!state.saving&&!state.requestActive&&state.queuedRequests===0&&state.messagesUnchanged;
 }
 
+/** Keep two distinct unsaved composers in separate views of the same canonical Chat. */
+export function dockedDraftsConflict(existingDraft:string,transferredDraft:string):boolean{
+ return !!existingDraft.trim()&&!!transferredDraft.trim()&&existingDraft!==transferredDraft;
+}
+
 export async function restoreDetachedChats(
   chatIds:string[],
   open:(chatId:string)=>Promise<unknown>,

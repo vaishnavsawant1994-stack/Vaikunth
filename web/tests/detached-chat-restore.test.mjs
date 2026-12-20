@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {detachedChatDockEligible,restoreDetachedChats} from '../src/detached-chat-restore.ts';
+import {detachedChatDockEligible,dockedDraftsConflict,restoreDetachedChats} from '../src/detached-chat-restore.ts';
+
+test('different unsaved composers require separate views of the same canonical Chat',()=>{
+  assert.equal(dockedDraftsConflict('main draft','detached draft'),true);
+  assert.equal(dockedDraftsConflict('same draft','same draft'),false);
+  assert.equal(dockedDraftsConflict('   ','detached draft'),false);
+  assert.equal(dockedDraftsConflict('main draft',''),false);
+});
 
 test('detached docking requires the exact restored chat and clean saved state while transferring drafts',()=>{
   const ready={detachedChatId:'d176eb95-c992-4d03-8189-c51c150c91c1',activeChatId:'d176eb95-c992-4d03-8189-c51c150c91c1',recoveryEnabled:true,recoveryReadyFor:'d176eb95-c992-4d03-8189-c51c150c91c1',hasEdit:false,saving:false,requestActive:false,queuedRequests:0,messagesUnchanged:true};
