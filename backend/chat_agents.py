@@ -356,22 +356,73 @@ def _run(c, run_id):
 
 
 def migrate_chat_scope(c,chat_id:str,old_folder_id:str,new_folder_id:str):
-    """Rekey unexecuted Agent plans with their canonical conversation.
+    """Rekey Agent plans while retaining only validated opaque action receipts.
 
-    Agent outputs that already created records or durable Action Engine
-    receipts are rejected here because their derived records/undo payloads
-    need a coordinated scope migration of their own.
+    Agent create actions explicitly export their canonical output to a shared
+    Vaikunth module. Their Action Engine receipt contains only the stable
+    record ID. Validate that relationship, and for protected-origin runs also
+    require the per-action export audit, before changing any encrypted plan
+    data. Malformed, unaudited, or content-bearing receipts remain fail-closed.
     """
     ensure_tables(c)
     runs=c.execute('SELECT run_id,summary FROM chat_agent_runs WHERE chat_id=? ORDER BY created,run_id',(chat_id,)).fetchall()
     for run in runs:
-        steps=c.execute('SELECT step_index,arguments,record_id,last_error FROM chat_agent_steps WHERE run_id=? ORDER BY step_index',(run['run_id'],)).fetchall()
+        steps=c.execute('SELECT step_index,tool,arguments,status,record_id,last_error FROM chat_agent_steps WHERE run_id=? ORDER BY step_index',(run['run_id'],)).fetchall()
+        export_counts={'chat_agent_private_action_export_approved':0,'chat_agent_private_task_export_approved':0}
         for step in steps:
             try:action_key=str(uuid.uuid5(uuid.UUID(run['run_id']),f"step:{step['step_index']}"))
             except (ValueError,TypeError,AttributeError) as exc:
                 raise HTTPException(409,'Agent run identity is invalid; resolve it before changing protected scope.') from exc
-            if step['record_id'] or c.execute('SELECT 1 FROM action_receipts WHERE idempotency_key=? LIMIT 1',(action_key,)).fetchone():
-                raise HTTPException(409,'Agent runs with created records or action receipts must be resolved before changing protected scope.')
+            receipt=c.execute('SELECT action,result_json,status FROM action_receipts WHERE idempotency_key=?',(action_key,)).fetchone()
+            if not receipt:
+                if step['record_id'] or step['status']=='completed':
+                    raise HTTPException(409,'An Agent output is missing its Action Engine receipt; resolve it before changing protected scope.')
+                continue
+            expected_action={
+                'create_workspace_task':'task.create',
+                'create_knowledge_note':'note.create',
+                'create_local_reminder':'reminder.create',
+                'create_calendar_event':'calendar_event.create',
+                'create_workspace_project':'project.create',
+            }.get(step['tool'])
+            if not expected_action or receipt['action']!=expected_action:
+                raise HTTPException(409,'An Agent Action Engine receipt does not match its approved tool; resolve it before changing protected scope.')
+            try:receipt_data=json.loads(receipt['result_json'])
+            except (TypeError,ValueError) as exc:
+                raise HTTPException(409,'An Agent Action Engine receipt is invalid; resolve it before changing protected scope.') from exc
+            record_id=receipt_data.get('record_id') if isinstance(receipt_data,dict) else None
+            try:record_id=str(uuid.UUID(record_id))
+            except (ValueError,TypeError,AttributeError) as exc:
+                raise HTTPException(409,'An Agent Action Engine receipt is invalid; resolve it before changing protected scope.') from exc
+            if set(receipt_data)!={'record_id'}:
+                raise HTTPException(409,'An Agent Action Engine receipt contains additional data; resolve it before changing protected scope.')
+            live_record=c.execute('SELECT module,payload FROM records WHERE id=?',(record_id,)).fetchone()
+            if receipt['status']=='completed':
+                expected_record={
+                    'task.create':('workspace','task'),
+                    'note.create':('knowledge','note'),
+                    'reminder.create':('automation','reminder'),
+                    'calendar_event.create':('communication','calendar_event'),
+                    'project.create':('workspace','project'),
+                }[expected_action]
+                try:record=sp.Record.model_validate_json(live_record['payload']) if live_record else None
+                except (TypeError,ValueError) as exc:
+                    raise HTTPException(409,'An Agent Action Engine receipt points to an invalid canonical output; resolve it before changing protected scope.') from exc
+                if step['status']!='completed' or step['record_id']!=record_id or not live_record or (live_record['module'],record.kind if record else '')!=expected_record:
+                    raise HTTPException(409,'An Agent Action Engine receipt does not match its canonical output; resolve it before changing protected scope.')
+            elif receipt['status']=='undone':
+                if step['status']!='completed' or step['record_id'] or live_record:
+                    raise HTTPException(409,'An undone Agent Action Engine receipt still has a canonical output; resolve it before changing protected scope.')
+            else:
+                raise HTTPException(409,'An Agent Action Engine receipt has an unsupported status; resolve it before changing protected scope.')
+            if cw.folder_is_key_protected(c,old_folder_id):
+                event='chat_agent_private_action_export_approved' if expected_action=='note.create' else 'chat_agent_private_task_export_approved'
+                export_counts[event]+=1
+        if cw.folder_is_key_protected(c,old_folder_id):
+            for event,required in export_counts.items():
+                approved=c.execute('SELECT COUNT(*) FROM audit WHERE action=? AND module=? AND record_id=?',(event,'knowledge' if event=='chat_agent_private_action_export_approved' else 'workspace',run['run_id'])).fetchone()[0]
+                if approved!=required:
+                    raise HTTPException(409,'A completed private Agent action has no matching export-consent audit; resolve it before changing protected scope.')
         summary=cw.reveal_private_json(c,old_folder_id,f"agent-run:{run['run_id']}:summary",run['summary'])
         c.execute('UPDATE chat_agent_runs SET summary=? WHERE run_id=?',(cw.protect_private_json(c,new_folder_id,f"agent-run:{run['run_id']}:summary",summary),run['run_id']))
         for step in steps:
