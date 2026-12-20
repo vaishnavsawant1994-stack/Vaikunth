@@ -1018,9 +1018,9 @@ function App() {
     if(!floatingSplitPanes[conversationId]||splitChatIds[index]!==conversationId)return;
     if(navigationBlocked||saveInFlight.current||state.pending||state.saving||state.paging){setSavedNotice('Wait for the current Chat operation to finish before moving this pane.');return;}
     if(!showChatForFloatingAction())return;
-    const existing=tabsRef.current.find(tab=>tab.chat?.id===conversationId);
+    let existing=tabsRef.current.find(tab=>tab.chat?.id===conversationId);
     const incomingMessages=[...state.messages,...state.unsaved];
-    const disposition=splitPaneTabTransferDisposition(existing?{hasUnsaved:!!existing.draft.trim()||JSON.stringify(existing.messages)!==JSON.stringify(existing.chat?.messages||[]),draft:existing.draft,messages:existing.messages}:null,{hasUnsaved:state.unsaved.length>0||!!state.draft.trim(),draft:state.draft,messages:incomingMessages});
+    let disposition=splitPaneTabTransferDisposition(existing?{hasUnsaved:!!existing.draft.trim()||JSON.stringify(existing.messages)!==JSON.stringify(existing.chat?.messages||[]),draft:existing.draft,messages:existing.messages}:null,{hasUnsaved:state.unsaved.length>0||!!state.draft.trim(),draft:state.draft,messages:incomingMessages});
     if(disposition==='conflict'){setSavedNotice('This conversation already has different unsaved work in another tab. Save or resolve that tab before moving the floating pane.');return;}
     if(state.recoveryId){
       try{
@@ -1031,7 +1031,10 @@ function App() {
         await chatApi('/drafts/'+encodeURIComponent(state.recoveryId),'DELETE');
       }catch{setSavedNotice('The split draft recovery record could not be transferred safely. The floating pane is still open.');return;}
     }
-    if(splitChatIds[index]!==conversationId){setSavedNotice('The split layout changed while the pane was moving. The pane remains open.');return;}
+    if(splitChatIdsRef.current[index]!==conversationId){setSavedNotice('The split layout changed while the pane was moving. The pane remains open.');return;}
+    existing=tabsRef.current.find(tab=>tab.chat?.id===conversationId);
+    disposition=splitPaneTabTransferDisposition(existing?{hasUnsaved:!!existing.draft.trim()||JSON.stringify(existing.messages)!==JSON.stringify(existing.chat?.messages||[]),draft:existing.draft,messages:existing.messages}:null,{hasUnsaved:state.unsaved.length>0||!!state.draft.trim(),draft:state.draft,messages:incomingMessages});
+    if(disposition==='conflict'){setSavedNotice('This conversation acquired different unsaved work during the move. The floating pane remains open.');return;}
     let targetId:string;
     if(existing){
       targetId=existing.id;
