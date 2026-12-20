@@ -185,3 +185,8 @@ On the installed unsigned package from CI `50076619476` (application source `d9d
 ## 2026-12-20 CHAT-J consolidated phase status
 
 The 2026-12-16 open-gates block above is historical and superseded for CHAT-J by the 2026-12-20 installed protected-media evidence. Its only named CHAT-J-specific acceptance gate—installed protected MP3/MP4 upload and local transcription—passed in the isolated installed QA package. Installed protected PNG OCR and two-page scanned-PDF OCR also passed. Earlier installed archive/backup evidence remains valid, and focused current-source regressions for encrypted protected Chat archive attachment restore and managed attachment backup/restore passed 2/2. CHAT-J is **Implemented / accepted** for its consolidated phase scope. Transcription quality limitations have no approved numeric acceptance threshold. Installer upgrade/reinstall remains CHAT-O/P; whole-database encryption and derived-data boundaries remain CHAT-M. Do not infer v0.8 qualification.
+
+## 2026-12-20 CHAT-L native current-source selected-window Vision acceptance
+
+- Owner-confirmed interaction in the isolated current-source Tauri app: selected the synthetic Notepad window in the Windows Capture Picker; the selected-frame preview appeared; local Qwen Vision returned a result identifying the synthetic Notepad text; Stop turned Vision off and cleared the preview/session.
+- No screenshot was independently captured because the Computer Use `node_repl`/`@oai/sky` tool was unavailable in this session. This is current-source native development-window evidence, not installed-package acceptance. CHAT-L is accepted for its phase scope; installer acceptance remains CHAT-O/P.
