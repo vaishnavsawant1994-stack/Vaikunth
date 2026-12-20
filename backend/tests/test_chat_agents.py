@@ -162,6 +162,20 @@ def test_agent_plan_with_explicitly_exported_record_and_receipt_migrates_with_ch
     assert api.get(P+f"/agent-runs/{run['run_id']}").json()['steps'][0]['result']['task']['id']==task_id
     assert api.get('/api/setup/records',params={'module':'workspace','record_id':task_id}).json()['records'][0]['title']=='Synthetic approved task'
     assert api.get('/api/setup/records',params={'module':'knowledge','record_id':note_id}).json()['records'][0]['title']=='Synthetic approved note'
+    for output_receipt in (receipt_id,note_receipt_id):
+        undone=api.post(f'/api/actions/receipts/{output_receipt}/undo',json={'approved':True})
+        assert undone.status_code==200 and undone.json()['status']=='undone',undone.text
+    assert api.get('/api/setup/records',params={'module':'workspace','record_id':task_id}).status_code==404
+    assert api.get('/api/setup/records',params={'module':'knowledge','record_id':note_id}).status_code==404
+    current=api.get(P+f"/chats/{chat['id']}").json()
+    protected_meta=dict(current['meta']);protected_meta['folder']=destination['id']
+    moved_back_private=api.put(P+f"/chats/{chat['id']}/organize",json={'title':current['title'],'tags':current['tags'],'revision':current['revision'],'meta':protected_meta})
+    assert moved_back_private.status_code==200,moved_back_private.text
+    ordinary_meta=dict(moved_back_private.json()['meta']);ordinary_meta['folder']=ordinary['id']
+    moved_back_out=api.put(P+f"/chats/{chat['id']}/organize",json={'title':moved_back_private.json()['title'],'tags':moved_back_private.json()['tags'],'revision':moved_back_private.json()['revision'],'meta':ordinary_meta})
+    assert moved_back_out.status_code==200,moved_back_out.text
+    final_run=api.get(P+f"/agent-runs/{run['run_id']}").json()
+    assert [step['result']['action_receipt_status'] for step in final_run['steps']]==['undone','undone']
 
 
 def test_agent_scope_migration_rejects_completed_action_without_export_audit(api,monkeypatch):
