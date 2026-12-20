@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Baseline:** `67e943dbd6b498d91d0b04ec52e3872c4f7f033e`, `main`; exact-source Windows CI `50559750169` passed and its unsigned artifact is available.
+**Source baseline:** `0924cb60ef40579edb6015e5584b6f6746ea373c`, `main`; exact-source Windows CI `50564819414` passed and produced an unsigned installer artifact (118,905,628 bytes, SHA-256 `30eb99ff5df63d46a6e8a18cbf881e4186ae6cfdcb996992930ffd8d6521b803`).
 
 ## Active package: CHAT-J - installed protected MP3/MP4
 
@@ -13,6 +13,10 @@
 ## Next package: CHAT-L - native Windows Vision
 
 - Reuse the existing Tauri Graphics Capture picker and raw binary IPC. In isolated current-source app, select only the synthetic QA window, confirm the JPEG preview, run explicitly local Qwen Vision, inspect result, then stop/cancel and verify resources/results clear. Keep Gemini Live Voice recorded as accepted. If the picker fails, diagnose API/owner-window/permission/thread/IPC behavior; do not repeatedly relabel an unobserved path as accepted.
+
+## VUWE continuation checkpoint - R023
+
+- Floating `Move to tab` is implemented in commits `5098b70` and `0924cb6`; frontend tests (295/295) and TypeScript/Vite passed. Browser interaction did not complete, so VUWE-R023 remains Not accepted and the VUWE total remains 27/93. Continue with the CHAT-J acceptance gate above, then CHAT-L; return to R023 for runtime diagnosis and acceptance.
 
 ## Other remaining Advanced Chat
 

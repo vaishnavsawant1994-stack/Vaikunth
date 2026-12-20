@@ -2,6 +2,8 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
+Current source implementation: `0924cb60ef40579edb6015e5584b6f6746ea373c`. Exact-source Windows CI run `50564819414` passed and produced an unsigned development installer (118,905,628 bytes, SHA-256 `30eb99ff5df63d46a6e8a18cbf881e4186ae6cfdcb996992930ffd8d6521b803`). This does not satisfy installed-package acceptance.
+
 ## Gate checklist
 
 - [ ] Current exact-source Windows CI succeeds for release candidate and uploads installer/checksum. Baseline run `50559750169` passed for `67e943d`; its artifact ZIP hash was verified.

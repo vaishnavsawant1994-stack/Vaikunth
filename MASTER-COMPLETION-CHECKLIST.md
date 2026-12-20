@@ -1,6 +1,6 @@
 # Master Completion Checklist
 
-**Current source:** `main` at `67e943dbd6b498d91d0b04ec52e3872c4f7f033e` (2026-12-20). **Exact-source Windows CI:** run `50559750169` passed; artifact is available (118,911,626 bytes; GitHub digest `sha256:7de996c571318b811c2790df35bf9cdd4959e4009c148a58fa69a5d670ac1319`).
+**Current source implementation:** `0924cb60ef40579edb6015e5584b6f6746ea373c` (2026-12-20). Exact-source Windows CI run `50564819414` passed. It produced unsigned artifact `vaikunth-windows-unsigned` (118,905,628 bytes; digest `sha256:30eb99ff5df63d46a6e8a18cbf881e4186ae6cfdcb996992930ffd8d6521b803`).
 
 This is the package-level execution ledger. Detailed phase requirements remain in the linked CHAT, VUAE and VUWE registers. `ACCEPTED` means the phase/package acceptance recorded by its authoritative tracker; implementation alone is not acceptance.
 

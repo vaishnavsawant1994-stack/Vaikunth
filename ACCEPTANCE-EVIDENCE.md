@@ -8,7 +8,7 @@
 | CHAT-M privacy | CHAT tracker and `SECURITY.md` | Protected-folder safeguards exist; SQLite-wide encryption is not implemented. Validate derived-data and package boundaries.
 | VUAE items | `VUAE-ACCEPTANCE-REGISTER.md` | 73/77 item rows accepted; 4 partial. Acceptance rows do not imply package completion.
 | VUWE items | `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` | 27/93 accepted, 5 partial, 61 not accepted. Requirement IDs are reconstructed; retain this limitation.
-| Exact-source CI | GitHub Windows workflow | Run 50559750169 passed for exact HEAD `67e943d`. Artifact `vaikunth-windows-unsigned` is available (118,911,626 bytes; digest `sha256:7de996c571318b811c2790df35bf9cdd4959e4009c148a58fa69a5d670ac1319`).
+| Exact-source CI | GitHub Windows workflow | Run 50564819414 passed for source `0924cb6`; its unsigned artifact is 118,905,628 bytes with digest `sha256:30eb99ff5df63d46a6e8a18cbf881e4186ae6cfdcb996992930ffd8d6521b803`. This is development CI evidence, not installed-package or release qualification.
 | Prior Windows CI | GitHub Windows workflow | Run 50558925536 succeeded for `a4698af`; does not verify later source automatically.
 | Local regression evidence | CHAT/VUAE/VUWE trackers | Counts are from different source checkpoints; always label exact source and do not combine as one current full-suite result.
 

@@ -812,3 +812,5 @@ Each package must be updated with exact code and acceptance evidence as it close
 - The exact-source CI run for the preceding documentation commit `dabaa393990d9848b6d85bc582f4b4badd64fa44` (run **50562224962**) completed successfully. It does not cover this source change; a new CI run is needed after commit/push.
 
 - Follow-up hardening before the next commit: the async transfer now rechecks the current split ID through its ref after draft-store awaits and re-resolves the target tab, preventing stale closures from closing or overwriting a changed workspace. Re-ran `npm test -- --run` (**295 passed**) and `npm run build` (TypeScript/Vite passed; 688.50 KB JS, 200.06 KB gzip; existing chunk advisory). This correction is not yet covered by GitHub CI.
+
+- Exact-source Windows CI run **50564819414** passed for source `0924cb60ef40579edb6015e5584b6f6746ea373c`; it includes backend/frontend checks, native Rust/runtime checks and unsigned NSIS artifact generation. This still does not supply the missing successful R023 browser interaction or native UI transfer acceptance.
