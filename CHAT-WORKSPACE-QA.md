@@ -331,3 +331,7 @@ Current-source Playwright Web acceptance in an isolated QA profile configured a 
 ## 2026-12-21 CHAT-N durable pending-run recovery across backend restart
 
 A synthetic Agent task was held at `awaiting_approval`, the isolated Vaikunth backend process was stopped and restarted against the same QA profile, and the same stable run ID/step returned still pending. After restart, explicit approval created a completed Action Engine receipt and confirmed Undo removed the task. Final isolated DB: integrity `ok`, foreign-key violations `0`, records `0`, Agent runs `0`. This proves local backend persistence and safe continuation after restart; it is not packaged/native UI restart acceptance. CHAT-N remains Partial pending native/package lifecycle and cross-surface acceptance.
+
+## 2026-12-21 CHAT-N Web cross-module Agent-output visibility
+
+The real current-source Web UI showed Agent-created canonical task in a Chat workspace Tasks panel, Agent-created Knowledge note in a Knowledge panel, and Agent-created reminder in the Reminders view. Each had explicit approval and then receipt-based Undo. All synthetic records/Chats were removed; DB integrity `ok`, FK violations `0`, records `0`, Agent runs `0`. No browser page errors. This accepts three Web cross-module output paths only. Project and Calendar UI navigation and installed/native cross-surface behavior remain open; CHAT-N remains Partial.
