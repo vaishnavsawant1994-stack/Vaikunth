@@ -16,7 +16,15 @@ async function api<T>(path:string,init?:RequestInit):Promise<T>{
 export function UniversalActionDesk({open,onClose,onDictate,dictationReady=false,dictationUnavailableReason='',voiceRecording=false,voiceBusy=false,voiceNotice='',onStopVoice=()=>{},onCancelVoice=()=>{}}:{open:boolean;onClose:()=>void;onDictate?:(onText:(text:string)=>void)=>void;dictationReady?:boolean;dictationUnavailableReason?:string;voiceRecording?:boolean;voiceBusy?:boolean;voiceNotice?:string;onStopVoice?:()=>void;onCancelVoice?:()=>void}){
  const [instruction,setInstruction]=useState('');const [plans,setPlans]=useState<Plan[]>([]);const [key,setKey]=useState('');const [receipts,setReceipts]=useState<Receipt[]>([]);const [history,setHistory]=useState<ReceiptSummary[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false);const [nativeDesktop,setNativeDesktop]=useState(false);
  async function refresh(){try{setHistory((await api<{receipts:ReceiptSummary[]}>('/receipts')).receipts);}catch(e){setError(e instanceof Error?e.message:'Could not load action history.');}}
- useEffect(()=>{if(open)void refresh();},[open]);
+ useEffect(()=>{
+  if(!open){
+   // A preview is a single explicit-approval session. Do not carry its
+   // instruction, preview or approval key into a later visit to the desk.
+   setInstruction('');setPlans([]);setKey('');setReceipts([]);setError('');
+   return;
+  }
+  void refresh();
+ },[open]);
  useEffect(()=>{if(!open)return;let alive=true;void import('@tauri-apps/api/core').then(({isTauri})=>{if(alive)setNativeDesktop(isTauri());}).catch(()=>{if(alive)setNativeDesktop(false);});return()=>{alive=false;};},[open]);
  async function preview(event:FormEvent){
   event.preventDefault();setBusy(true);setError('');setReceipts([]);setPlans([]);
