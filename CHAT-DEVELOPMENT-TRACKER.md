@@ -1,3 +1,10 @@
+## 2026-12-20 CHAT-M protected local AI derived data
+
+- Removed the unsafe/incomplete blanket refusal for local AI analysis and automatic titles in key-protected folders. The endpoints now require the protected-folder key to be unlocked, decrypt canonical message bodies only in memory for the loopback Ollama request, and keep locked folders gated with HTTP 423.
+- Existing encrypted storage paths now cover generated suggestion payloads, summary versions and private conversation metadata/title. Added `test_unlocked_protected_chat_uses_local_ai_for_sealed_analysis_and_auto_title`, which verifies local request payloads, encrypted-at-rest output and locked-folder rejection; model output is mocked, so this is an API/privacy regression, not live inference acceptance.
+- Verification: full `scripts/test-all.ps1` passed **548 backend tests**, **296 frontend tests**, TypeScript and Vite (690.41 KB JS / 200.61 KB gzip; existing chunk advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and desktop runtime/security **4/4**.
+- Remaining CHAT-M gates include protected cross-scope move/delete and migration handling, restart/installed-package acceptance, derived-data coverage outside these local analysis/title paths, and the documented whole-SQLite encryption limitation. CHAT-M and v0.8 remain partial/unqualified.
+
 ## 2026-12-20 CHAT-L native Windows capture picker did not complete
 
 - Reopened the native Graphics Capture route in an isolated Tauri profile with a synthetic Notepad window. The Vision UI entered “Waiting for the browser or Windows source picker”; a `Windows Capture Picker` window was observed initially, then disappeared. The UI remained waiting, no frame preview appeared, and no local analysis request was made.

@@ -1501,6 +1501,62 @@ def test_private_ai_analysis_and_summary_history_are_sealed_and_backup_safe(api,
     assert len(restored_history)==1 and restored_history[0]['summary']=='SYNTHETIC_SUMMARY_SECRET'
 
 
+def test_unlocked_protected_chat_uses_local_ai_for_sealed_analysis_and_auto_title(api,monkeypatch):
+    from backend.ai_setup import Selection
+    protected=folder(api,'Synthetic local analysis folder')
+    phrase='synthetic local analysis unlock phrase'
+    configured=api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+    assert configured.status_code==200,configured.text
+    chat=create(api,'Protected conversation title',meta={'folder':protected['id']})
+    calls=[]
+    output={'title':'Protected local summary title','summary':'SYNTHETIC_PROTECTED_SUMMARY_MARKER','tags':['private'],
+        'folder_suggestion':'','decisions':[],'task_suggestions':[],'memory_suggestions':[],
+        'knowledge_suggestions':[],'open_questions':[],'next_steps':[]}
+    async def fake_ollama(method,path,**kwargs):
+        calls.append((method,path,kwargs))
+        if path=='/api/tags':return {'models':[{'name':'local:3b'}]}
+        if len([call for call in calls if call[1]=='/api/chat'])==1:
+            return {'message':{'content':json.dumps(output)}}
+        return {'message':{'content':json.dumps({'title':'Protected local AI title'})}}
+    monkeypatch.setattr(main.ai_setup,'selection',lambda:Selection(provider='local',model='local:3b'))
+    monkeypatch.setattr(main,'ollama_request',fake_ollama)
+
+    analyzed=api.post(P+f"/chats/{chat['id']}/analyze",json={'revision':chat['revision'],'model':'local:3b'})
+    assert analyzed.status_code==200,analyzed.text
+    assert analyzed.json()['analysis']['summary']=='SYNTHETIC_PROTECTED_SUMMARY_MARKER'
+    analysis_request=next(call[2]['json'] for call in calls if call[1]=='/api/chat')
+    assert 'hello there' in analysis_request['messages'][1]['content']
+    accepted=api.post('/api/chat-workspace/analysis/'+analyzed.json()['id']+'/decision',json={
+        'action':'accept','revision':chat['revision'],'apply_summary':True})
+    assert accepted.status_code==200,accepted.text
+    current=api.get(P+f"/chats/{chat['id']}").json()
+    titled=api.post(P+f"/chats/{chat['id']}/auto-title",json={
+        'revision':current['revision'],'expected_title':current['title'],'model':'local:3b'})
+    assert titled.status_code==200,titled.text
+    assert titled.json()['title']=='Protected local AI title'
+    title_request=[call[2]['json'] for call in calls if call[1]=='/api/chat'][-1]
+    assert 'hello there' in title_request['messages'][1]['content']
+
+    with sp.db() as c:
+        suggestion=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(analyzed.json()['id'],)).fetchone()
+        summary=c.execute('SELECT summary FROM chat_summary_versions WHERE chat_id=?',(chat['id'],)).fetchone()
+        record=c.execute('SELECT payload FROM records WHERE id=?',(chat['id'],)).fetchone()
+        assert suggestion['payload'].startswith('private1.')
+        assert summary['summary'].startswith('private1.')
+        stored_record=json.loads(record['payload'])
+        assert stored_record['title']=='Private conversation'
+        assert 'Protected local AI title' not in record['payload']
+        assert 'SYNTHETIC_PROTECTED_SUMMARY_MARKER' not in suggestion['payload']+summary['summary']
+
+    locked=api.post(P+f"/folders/{protected['id']}/lock")
+    assert locked.status_code==200,locked.text
+    blocked_analysis=api.post(P+f"/chats/{chat['id']}/analyze",json={'revision':titled.json()['revision'],'model':'local:3b'})
+    blocked_title=api.post(P+f"/chats/{chat['id']}/auto-title",json={
+        'revision':titled.json()['revision'],'expected_title':titled.json()['title'],'model':'local:3b'})
+    assert blocked_analysis.status_code==423 and blocked_title.status_code==423
+    assert len([call for call in calls if call[1]=='/api/chat'])==2
+
+
 def test_local_ai_analysis_rejects_unknown_folders_and_deduplicates_suggestions(api,monkeypatch):
     from backend.ai_setup import Selection
     chat=create(api,'Suggestion sanitization')

@@ -261,10 +261,14 @@ async def analyze_chat(chat_id:str,body:chat_workspace.AnalyzeRequest,http_reque
     with chat_workspace.store() as c:
         item=chat_workspace.conversation(c,chat_id,include_messages=False)
         if item['meta']['archived'] or item['meta']['deleted']:raise HTTPException(409,'Restore this conversation before analyzing it.')
-        if chat_workspace.folder_is_key_protected(c,item['meta']['folder']):raise HTTPException(409,'AI analysis and summary storage for key-protected folders is not available until protected derived-data storage is implemented.')
+        chat_workspace.private_folder_key(c,item['meta']['folder'])
         if item['revision']!=body.revision:raise HTTPException(409,'Conversation changed; reload before analysis.')
-        rows=c.execute('SELECT ordinal,message_id,role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 40',(chat_id,)).fetchall()[::-1]
+        rows=[dict(row) for row in c.execute('SELECT ordinal,message_id,role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 40',(chat_id,)).fetchall()[::-1]]
         if not rows:raise HTTPException(409,'Add and save at least one message before analysis.')
+        # Protected message bodies are decrypted only after the folder key has
+        # been unlocked, then sent exclusively to the loopback local model.
+        for row in rows:
+            row['content']=chat_workspace.reveal_chat_content(c,item['meta']['folder'],row['message_id'],row['content'])
         available_folders=[chat_workspace.folder(c,r['id']).name for r in c.execute('SELECT id FROM chat_folders') if not chat_workspace.folder_is_key_protected(c,r['id'])]
     model=ai_setup.valid_model(body.model or item['meta']['preferred_model'] or ai_setup.selection().model)
     try:
@@ -302,12 +306,14 @@ async def auto_title_chat(chat_id:str,body:chat_workspace.AutoTitleRequest,http_
         raise HTTPException(403,'Automatic titles require loopback local AI.')
     with chat_workspace.store() as c:
         item=chat_workspace.conversation(c,chat_id,include_messages=False)
-        if chat_workspace.folder_is_key_protected(c,item['meta']['folder']):raise HTTPException(409,'Automatic title storage for key-protected folders is not available until protected metadata storage is implemented.')
+        chat_workspace.private_folder_key(c,item['meta']['folder'])
         if item['meta']['archived'] or item['meta']['deleted']:
             raise HTTPException(409,'Restore this conversation before renaming it.')
         if item['revision']!=body.revision or item['title']!=body.expected_title:
             raise HTTPException(409,'Conversation changed or was renamed; automatic title was not applied.')
-        rows=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 12',(chat_id,)).fetchall()[::-1]
+        rows=[dict(row) for row in c.execute('SELECT message_id,role,content FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 12',(chat_id,)).fetchall()[::-1]]
+        for row in rows:
+            row['content']=chat_workspace.reveal_chat_content(c,item['meta']['folder'],row['message_id'],row['content'])
     if not rows:
         raise HTTPException(409,'Save at least one message before generating a title.')
     model=ai_setup.valid_model(body.model or item['meta']['preferred_model'] or ai_setup.selection().model)

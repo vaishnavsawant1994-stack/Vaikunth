@@ -108,3 +108,9 @@
 - Recounted the 93 VUWE status cells directly: **27 Accepted, 6 Partial, 60 Not accepted**. Corrected the stale table footer that said 5 Partial / 61 Not accepted; no requirement status changed.
 - CHAT remains 11/16 accepted, 4 partial, 1 pending; VUAE remains 73/77 accepted, 4 partial. Release remains NOT READY. Native selected-frame Vision remains an outstanding user-interaction and implementation acceptance gate.
 - Documentation-only reconciliation; application source and acceptance evidence were not changed.
+
+## 2026-12-20 - protected local AI derived-data slice
+
+- Implemented unlocked-only protected-folder local analysis and auto-title. Canonical message content is decrypted in memory for loopback Ollama; suggestion, summary-version and conversation metadata/title writes use the existing folder-key encryption. Locked calls return HTTP 423 before model requests.
+- Regression: protected API analysis, summary acceptance and title update with a mocked loopback model, ciphertext checks and lock denial. The full `scripts/test-all.ps1` passed **548 backend tests**, **296 frontend tests**, TypeScript and Vite (690.41 KB JS / 200.61 KB gzip; existing chunk advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4**.
+- No live local-model or Web/native UI acceptance was claimed. CHAT-M remains Partial; cross-scope move/delete/migration, restart and installed-package acceptance are outstanding.
