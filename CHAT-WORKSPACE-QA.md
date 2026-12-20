@@ -306,3 +306,12 @@ Result: the currently implemented protected surfaces have explicit storage/read/
 - In the installed Agent UI, sent a synthetic two-action request and chose local `llama3.2:latest`. The model returned one concrete task (it did not honor the requested two-action count); the UI presented it as `awaiting_approval`. The preview had `due:""`; before approval, SQLite showed zero Workspace/Knowledge actions and zero Action receipts.
 - Explicit approval created exactly one canonical Workspace task and completed receipt. Confirmed Undo removed that canonical record and retained an `undone` receipt. Final isolated DB: zero Workspace/Knowledge records, one Agent run/step, one undone task receipt, `integrity_check=ok`, zero FK violations.
 - This accepts one model-planned local task preview/approval/undo path in the patched installed app. It proves the normalization fix can coexist with real local inference and prevents an invented date. It does not accept multi-action completeness, notes/reminders/calendar/projects from general model output, recovery/cancellation, or all CHAT-N requirements. Exact-source Windows CI `50657165581` passed for the implementation commit.
+
+### CHAT-M status reconciliation
+
+Older QA entries above that say CHAT-M remains Partial predate the source-level derived-data review and installed-package privacy/restart acceptance recorded above. The current phase status is **Accepted for its documented scope**. Unsupported scope migrations remain fail-closed, non-empty protected-folder deletion remains guarded, and whole-SQLite/profile encryption is not claimed. Installer upgrade/reinstall is tracked under CHAT-O/P.
+
+### CHAT-N installed model-planned two-action cancel/undo acceptance
+
+- Fresh isolated current-source install from `b50726321fd6c581e7845b7cb747bdd12713db0b` produced exactly two requested local-model actions. The installed UI held both for approval; only the task was approved. The remaining Knowledge note was cancelled; the run showed `cancelled · 1/2 actions completed`. Confirmed task Undo removed the canonical Workspace row and kept an `undone` receipt. Final isolated DB had zero action records, SQLite integrity `ok`, and zero FK violations.
+- This accepts that exact-count planner/cancel/undo path only. CHAT-N remains Partial for other registered tools, retry/recovery and broader integration. CI `50659698047` was in progress at the checkpoint.
