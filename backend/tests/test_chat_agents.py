@@ -107,7 +107,7 @@ def test_explicit_two_action_task_note_request_preserves_exact_titles_without_mo
     assert all(step['status']=='awaiting_approval' for step in steps)
 
 
-@pytest.mark.parametrize('user_text,tool,title,description',[ 
+@pytest.mark.parametrize('user_text,tool,title,description',[
     ('Create a task titled Review the local Agent workflow.', 'create_workspace_task',
      'Review the local Agent workflow', 'Complete the explicitly requested local task.'),
     ('Create a Knowledge note titled Agent QA evidence with the content: The current-source workflow passed approval and undo.',
