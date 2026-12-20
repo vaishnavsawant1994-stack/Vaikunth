@@ -178,3 +178,5 @@ On the installed unsigned package from CI `50076619476` (application source `d9d
 ## 2026-12-19 CHAT-I final acceptance
 
 - The authoritative tracker now records CHAT-I as implemented/accepted for its simplified approved scope. Exact-source Windows CI run `50485328069` passed for `bab7fc23f1127964f30c3b6329156d69a0b36c46`. Current-source installed-package Local AI main/split/floating/detached paths and cancellation/restart/retry lifecycle were exercised in isolated profiles; the stable-ID retry was validated with a loopback-only deterministic stub after an excessive real local generation timed out. Web main and package split Air AI evidence are recorded separately. No extra provider call was made. CHAT-J/L/M/N/O remain partial; CHAT-P/v0.8 remain unqualified.
+
+- Installed protected PNG OCR: synthetic 900×220 image uploaded as encrypted; actual Files UI local OCR returned exact text `VAIKUNTH PRIVATE OCR QA 2026`; removed through UI and verified empty state. This closes only the protected PNG OCR slice; PDF/page OCR and remaining CHAT-J scope are open.

@@ -2759,3 +2759,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 
 - Re-ran the existing current-source automated tests for encrypted protected-Chat archive restore with a private attachment and attachment ID remapping, plus encrypted managed-attachment backup/restore: `2 passed` (`backend/tests/test_chat_workspace.py::test_v4_encrypted_archive_rekeys_private_attachments_after_id_remap`, `backend/tests/test_setup_platform.py::test_encrypted_backup_roundtrips_managed_attachment`).
 - This reuses existing regression coverage; it is not installed-package acceptance and does not establish every protected backup/export case. Protected archive round-trip and the separate managed-file v3 backup test now have fresh local passing results. CHAT-J remains Partial.
+
+## 2026-12-20 CHAT-J installed protected OCR acceptance
+
+- In the side-by-side installed QA package, generated a synthetic 900×220 PNG containing `VAIKUNTH PRIVATE OCR QA 2026`, uploaded it through the protected Files UI, and confirmed the row was marked encrypted.
+- Clicked the actual installed `Extract text locally` control. Tesseract returned the exact phrase `VAIKUNTH PRIVATE OCR QA 2026` in the Files view. No file text was submitted to Chat or Knowledge.
+- Removed the synthetic attachment through the UI confirmation and verified the empty private-attachment state. This accepts one installed protected PNG OCR path only; PDFs, scanned PDFs/page selection, other image formats and broader packaged file lifecycle remain open. CHAT-J remains Partial.

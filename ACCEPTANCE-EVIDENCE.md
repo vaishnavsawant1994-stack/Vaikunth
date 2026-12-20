@@ -26,3 +26,8 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 
 - Focused current-source pytest run passed 2 tests: encrypted protected Chat archive restore with private attachment ID remapping; encrypted managed-attachment backup/restore with tamper and idempotent-restore checks.
 - These are backend/API regression results, not installed UI acceptance. Other protected attachment backup/export/restore combinations and broader media lifecycle remain open.
+
+### CHAT-J installed protected OCR slice (2026-12-20)
+
+- Uploaded a generated synthetic 900×220 PNG through the installed protected Files UI; its metadata row showed it was encrypted. Local `Extract text locally` returned the exact fixture phrase, `VAIKUNTH PRIVATE OCR QA 2026`.
+- Removed the exact fixture through the UI and observed the empty private attachments state. This accepts only the installed protected PNG OCR workflow; scanned PDF/page OCR and wider file lifecycle are still open.
