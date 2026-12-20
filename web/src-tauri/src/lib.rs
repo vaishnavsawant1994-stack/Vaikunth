@@ -35,6 +35,11 @@ struct DetachedChatSessionLock(Mutex<()>);
 struct DesktopShutdownRequested(AtomicBool);
 struct KeepRemindersInTray(AtomicBool);
 struct DetachedChatDrafts(Mutex<HashMap<String, (String, Instant)>>);
+#[derive(Clone, Serialize)]
+struct DockedChatEvent {
+    chat_id: String,
+    draft: String,
+}
 const DETACHED_CHAT_DRAFT_TTL: Duration = Duration::from_secs(60);
 
 fn take_detached_chat_draft(
@@ -447,6 +452,7 @@ fn desktop_dock_chat_window(
     app: tauri::AppHandle,
     window: WebviewWindow,
     chat_id: String,
+    draft: Option<String>,
 ) -> Result<(), String> {
     let id = dockable_chat_id_for_label(window.label(), &chat_id)
         .ok_or_else(|| "This detached window cannot dock a different conversation.".to_string())?;
@@ -458,8 +464,18 @@ fn desktop_dock_chat_window(
     let _ = main.unminimize();
     main.set_focus()
         .map_err(|_| "Main Vaikunth window could not be focused.".to_string())?;
-    main.emit("desktop-dock-chat", &id)
-        .map_err(|_| "The conversation could not be sent to the main workspace.".to_string())?;
+    let draft = draft.unwrap_or_default();
+    if draft.len() > 48_000 {
+        return Err("The composer draft is too large to transfer safely.".to_string());
+    }
+    main.emit(
+        "desktop-dock-chat",
+        DockedChatEvent {
+            chat_id: id.clone(),
+            draft,
+        },
+    )
+    .map_err(|_| "The conversation could not be sent to the main workspace.".to_string())?;
     window
         .close()
         .map_err(|_| "The detached window could not be closed after docking.".to_string())?;

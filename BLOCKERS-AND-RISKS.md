@@ -2,7 +2,7 @@
 
 | ID | Risk / blocker | Scope | Status | Mitigation / next action |
 |---|---|---|---|---|
-| B-01 | Earlier exact-source CI run `50585128894` remains in progress; latest exact-HEAD CI is green | All release work | MONITOR | Run `50585686074` passed on exact HEAD `109176dbf22c773963b916bcfe5487cf66b2333a`: backend/frontend checks, TypeScript/Vite, Rust, desktop runtime/security, NSIS build, checksum and artifact upload. Track the older run to terminal state; no release qualification is implied.
+| B-01 | New changes require a fresh exact-source Windows CI result | All release work | OPEN - pending push | Previous current-source run `50586904457` passed on `dbe027d202f22850eeaf48e67478adbd8bf88e12`; the current dock-back patch is not yet pushed or covered by GitHub CI. Run `50585128894` is now completed successfully. Push the verified source slice and inspect CI for that exact commit.
 | B-02 | Native Windows Graphics Capture picker disappeared without returning a result | CHAT-L | OPEN - picker lifecycle/evidence | Isolated native UI remained pending after the picker window disappeared; no frame was produced. Inspect picker async state, thread/dispatcher, cancellation and IPC with a focused diagnostic before repeating.
 | B-03 | Installer upgrade/reinstall lifecycle remains open after CHAT-J phase acceptance | CHAT-O/P | OPEN - release acceptance | CHAT-J consolidated attachment scope is accepted. Use isolated install/data locations and checksummed synthetic records to verify upgrade, reinstall, uninstall and preservation without touching owner registrations.
 | B-04 | VUAE-09 is named but has no item-level requirements in the checked-in register | VUAE | OPEN - scope/traceability | Define minimal approved connected-service acceptance; require explicit provider credentials, scopes and consent. Keep inert references non-executable.
@@ -12,6 +12,8 @@
 | B-08 | Historical project summaries are stale | Project | OPEN - documentation | Add dated current-state summary and keep historical checkpoint intact.
 | B-09 | Entire SQLite profile is not encrypted; some extracted Knowledge is ordinary local data | CHAT-M/security | Known limitation | Match actual approved threat model; do not claim full-profile encryption; preserve protected-folder and backup encryption guarantees.
 | B-10 | Floating Chat transfer is only partially accepted | VUWE-R023 | OPEN - installed-package acceptance | Current-source Web and Tauri grouped-tab, split and detached-window draft transfer passed. The new native window retained the exact draft and saved history, and the isolated DB passed integrity/FK checks after cleanup. Installed-package transfer remains open; keep R023 Partial. |
+
+| B-10 | Detached-window request/cancellation state has not been accepted across dock/undock transfer | VUWE-R023 / CHAT-E | OPEN - acceptance | Draft and saved-history round trips now pass in the installed package. Add and verify explicit behavior for an in-flight request and cancellation before accepting the full reconstructed R023 row.
 
 No risk justifies bypassing permissions, owner data isolation or explicit cloud consent. A blocked hardware or service test does not stop independent software work.
 

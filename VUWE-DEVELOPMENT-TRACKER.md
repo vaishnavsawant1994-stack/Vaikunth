@@ -1,6 +1,13 @@
+## 2026-12-20 VUWE-R023 installed-package return docking with draft
+
+- Fixed the native return path so ?Dock to main? remains available with unsaved composer text. The Tauri event carries a bounded transient `{chat_id, draft}` payload; recovery storage is left intact during transfer. The main window applies the draft to the matching canonical tab or a newly opened tab, and still blocks docking during edits, saving, active requests, queued requests, or changed saved messages.
+- Installed the rebuilt 0.7.0 QA-only package side-by-side at `.local/qa-vuwe-r023-installed-20261220/install`. Actual local-only inference used `smollm2:135m`; the synthetic saved conversation was branched, opened in split view, and detached with `R023 installed package detached draft survives transfer` in the composer. Clicking `Dock to main` closed the detached window, left one main window, preserved the exact draft and retained the same `2 of 2 messages loaded` history. No page errors were observed. The isolated SQLite DB passed `integrity_check=ok`, foreign-key check was empty, and `chat_drafts` remained 0.
+- `web/npm test`: **295/295**; `web/npm run build`: TypeScript and Vite passed. `cargo test --manifest-path web/src-tauri/Cargo.toml`: **28/28**. `scripts/test-desktop.ps1` passed profile checks, Rust **28/28**, Cargo check and runtime/security **4/4** after `cargo fmt`.
+- R023 remains **Partial** because in-flight/cancelled request-state preservation across transfer has not been accepted. This closes the installed-package draft return path only; it does not qualify WM-05 or VUWE as a whole.
+
 # Current reconstructed acceptance count - 2026-12-20
 
-A recount of all 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` records **27 Accepted, 6 Partial, and 60 Not accepted**. This corrects stale current-total statements in earlier tracker summaries. VUWE-R023 remains Partial; the tab-group Web route was added to its evidence on this date. The reconstructed register does not establish package qualification, and installed-package/integrated acceptance remains open.
+A recount of all 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` records **27 Accepted, 6 Partial, and 60 Not accepted**. This corrects stale current-total statements in earlier tracker summaries. VUWE-R023 remains Partial: Web and native/installed draft-preserving routes are recorded, while in-flight request/cancellation preservation remains open. The reconstructed register does not establish package qualification.
 
 ## 2026-12-20 VUWE-R023 floating Chat transfer into grouped tab
 
