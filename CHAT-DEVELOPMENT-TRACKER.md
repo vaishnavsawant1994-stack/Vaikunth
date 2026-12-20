@@ -1,3 +1,9 @@
+## 2026-12-20 CHAT-N current-source Web cancellation before Agent execution
+
+- In isolated profile `.local/qa-chatn-agent-ui-20261220`, the current-source Web UI was opened with Local-only Agent mode and `qwen2.5:0.5b-instruct`. A synthetic saved Chat containing `Create one task: VAIKUNTH_CHATN_CANCEL_QA_20261220` opened the real Summary → Supervised Agent Chat panel. The deterministic exact-request planner showed one `awaiting_approval` task and stated that no change would occur before explicit approval.
+- Clicking `Cancel remaining steps` changed the run to `cancelled`, displayed `Cancelled before execution.`, and removed the approval button. SQLite verification showed no task record or Action Engine receipt; database integrity was `ok` with zero FK violations. The synthetic Chat was moved to Recently Deleted and permanently purged through its API; final profile counts were zero records, runs, steps, and receipts. Browser console had **0 errors and 0 warnings** (one React DevTools informational message).
+- The small local Chat model generated an unrelated answer to the synthetic wording; it was not treated as model-quality or inference acceptance. Agent planning used the deterministic exact-request parser; no task was approved or created. This accepts only current-source Web cancellation of a pending, unapproved Agent action. Partial-run cancellation semantics already have backend regression coverage; installed-package Agent UI, broader native recovery/cancellation, and all package-level integration gates remain open. CHAT-N remains **Partial** and CHAT-P/v0.8 remains unqualified.
+
 ## 2026-12-20 isolated native Vision launch and Vite watcher recovery
 
 - Diagnosed why the fresh isolated Tauri QA window showed `ERR_CONNECTION_REFUSED`: the shared Vite watcher terminated with `EBUSY` while traversing a locked WebView2 `Cookies` database under `web/.local`.

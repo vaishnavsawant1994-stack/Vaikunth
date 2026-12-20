@@ -232,3 +232,10 @@ The 2026-12-16 open-gates block above is historical and superseded for CHAT-J by
 ## 2026-12-20 CHAT-M protected data separate-process restart acceptance
 
 - A two-process isolated test used a temporary `VAIKUNTH_SETUP_DIR`. Process one created a passphrase-protected folder and synthetic chat; process two reopened the same database with no inherited in-memory key. The folder reported locked and chat read returned HTTP **423** until explicit unlock; after unlock the exact message returned. Raw SQLite contained no synthetic marker; integrity `ok`, foreign-key check empty. `test_protected_folder_requires_unlock_after_real_process_restart` passed **1/1**; complete `backend/tests/test_chat_workspace.py` passed **166/166**. This is real backend process restart evidence, not installed-package restart acceptance.
+
+
+## 2026-12-20 CHAT-N current-source Web cancellation acceptance
+
+- In disposable profile `.local/qa-chatn-agent-ui-20261220`, a saved Local-only Agent Chat used the exact deterministic request `Create one task: VAIKUNTH_CHATN_CANCEL_QA_20261220`. The Web Summary panel showed one task awaiting approval and explicitly stated no change would occur before approval.
+- The visible `Cancel remaining steps` action changed the run to `cancelled`, reported cancellation before execution, and removed its approval control. SQLite showed no task/Action Engine receipt and passed integrity and FK checks. The Chat was permanently purged after acceptance; final counts for records, Agent runs/steps and receipts were zero. Browser console errors/warnings: **0**.
+- The 0.5B model's normal Chat reply was unrelated, so no model-quality result is claimed; Agent planning for this exact request took the deterministic parser path. This is Web pending-plan cancellation evidence only. Installed-package UI, broader native Agent recovery/cancellation, and complete CHAT-N scope remain open.
