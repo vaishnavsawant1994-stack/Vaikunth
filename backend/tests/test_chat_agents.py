@@ -114,6 +114,9 @@ def test_agent_plan_with_explicitly_exported_record_and_receipt_migrates_with_ch
     fake_local_planner(monkeypatch,[{'summary':'Synthetic executed plan','tasks':[
         {'kind':'task','title':'Synthetic approved task','description':'Existing Action Engine receipt.'},
         {'kind':'note','title':'Synthetic approved note','description':'A separately authorized Knowledge export.'},
+        {'kind':'reminder','title':'Synthetic approved reminder','description':'A separately authorized scheduled action.','due':'2035-01-02T09:00:00+05:30'},
+        {'kind':'calendar_event','title':'Synthetic approved event','description':'A separately authorized calendar action.','due':'2035-01-03T09:00:00+05:30'},
+        {'kind':'project','title':'Synthetic approved project','description':'A separately authorized project action.'},
     ]}])
     created_plan=plan(api,chat)
     assert created_plan.status_code==200,created_plan.text
@@ -122,12 +125,18 @@ def test_agent_plan_with_explicitly_exported_record_and_receipt_migrates_with_ch
     assert refused.status_code==403
     approved=api.post(P+f"/agent-runs/{run['run_id']}/steps/0/approve",json={'revision':chat['revision'],'allow_private_task_export':True})
     assert approved.status_code==200,approved.text
-    task_id=approved.json()['steps'][0]['result']['task']['id']
-    receipt_id=approved.json()['steps'][0]['result']['action_receipt_id']
-    note_approved=api.post(P+f"/agent-runs/{run['run_id']}/steps/1/approve",json={'revision':chat['revision'],'allow_private_action_export':True})
-    assert note_approved.status_code==200,note_approved.text
-    note_id=note_approved.json()['steps'][1]['result']['record']['id']
-    note_receipt_id=note_approved.json()['steps'][1]['result']['action_receipt_id']
+    for index,kind in enumerate(('note','reminder','calendar_event','project'),start=1):
+        permission='allow_private_action_export' if kind=='note' else 'allow_private_task_export'
+        decision=api.post(P+f"/agent-runs/{run['run_id']}/steps/{index}/approve",json={'revision':chat['revision'],permission:True})
+        assert decision.status_code==200,decision.text
+    output_run=decision.json()
+    outputs=[step['result']['record'] for step in output_run['steps']]
+    receipts=[step['result']['action_receipt_id'] for step in output_run['steps']]
+    output_ids=[item['id'] for item in outputs]
+    expected=[('Synthetic approved task','workspace','task'),('Synthetic approved note','knowledge','note'),
+        ('Synthetic approved reminder','automation','reminder'),('Synthetic approved event','communication','calendar_event'),
+        ('Synthetic approved project','workspace','project')]
+    assert [(item['title'],item['module'],item['kind']) for item in outputs]==expected
     metadata=dict(chat['meta']);metadata['folder']=destination['id']
     moved=api.put(P+f"/chats/{chat['id']}/organize",json={'title':chat['title'],'tags':chat['tags'],'revision':chat['revision'],'meta':metadata})
     assert moved.status_code==200,moved.text
@@ -135,22 +144,20 @@ def test_agent_plan_with_explicitly_exported_record_and_receipt_migrates_with_ch
     restored=api.get(P+f"/agent-runs/{run['run_id']}")
     assert restored.status_code==200,restored.text
     results=[step['result'] for step in restored.json()['steps']]
-    assert results[0]['task']['id']==task_id and results[0]['task']['title']=='Synthetic approved task'
-    assert results[0]['action_receipt_id']==receipt_id and results[0]['action_receipt_status']=='completed'
-    assert results[1]['record']['id']==note_id and results[1]['record']['title']=='Synthetic approved note'
-    assert results[1]['action_receipt_id']==note_receipt_id and results[1]['action_receipt_status']=='completed'
+    assert [result['record']['id'] for result in results]==output_ids
+    assert [result['action_receipt_id'] for result in results]==receipts
+    assert [result['action_receipt_status'] for result in results]==['completed']*5
+    assert results[0]['task']['id']==output_ids[0]
     with cw.store() as c:
         run_row=c.execute('SELECT summary FROM chat_agent_runs WHERE run_id=?',(run['run_id'],)).fetchone()
         step_rows=c.execute('SELECT arguments,record_id FROM chat_agent_steps WHERE run_id=? ORDER BY step_index',(run['run_id'],)).fetchall()
-        receipt=c.execute('SELECT action,result_json,status FROM action_receipts WHERE id=?',(receipt_id,)).fetchone()
-        note_receipt=c.execute('SELECT action,result_json,status FROM action_receipts WHERE id=?',(note_receipt_id,)).fetchone()
         assert run_row['summary'].startswith('private1.') and 'Synthetic executed plan' not in run_row['summary']
         assert all(step['arguments'].startswith('private1.') for step in step_rows)
-        assert 'Synthetic approved task' not in step_rows[0]['arguments'] and 'Synthetic approved note' not in step_rows[1]['arguments']
-        assert [step['record_id'] for step in step_rows]==[task_id,note_id]
-        assert tuple(receipt)==('task.create',json.dumps({'record_id':task_id},separators=(',',':')),'completed')
-        assert tuple(note_receipt)==('note.create',json.dumps({'record_id':note_id},separators=(',',':')),'completed')
-        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_private_task_export_approved' AND record_id=?",(run['run_id'],)).fetchone()[0]==1
+        assert all(title not in step['arguments'] for title,_,_ in expected for step in step_rows)
+        assert [step['record_id'] for step in step_rows]==output_ids
+        receipt_rows=[c.execute('SELECT action,result_json,status FROM action_receipts WHERE id=?',(receipt_id,)).fetchone() for receipt_id in receipts]
+        assert [tuple(row) for row in receipt_rows]==[(action,json.dumps({'record_id':ident},separators=(',',':')),'completed') for action,ident in zip(('task.create','note.create','reminder.create','calendar_event.create','project.create'),output_ids)]
+        assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_private_task_export_approved' AND record_id=?",(run['run_id'],)).fetchone()[0]==4
         assert c.execute("SELECT COUNT(*) FROM audit WHERE action='chat_agent_private_action_export_approved' AND record_id=?",(run['run_id'],)).fetchone()[0]==1
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
@@ -159,14 +166,14 @@ def test_agent_plan_with_explicitly_exported_record_and_receipt_migrates_with_ch
     next_meta=dict(current['meta']);next_meta['folder']=ordinary['id']
     moved_out=api.put(P+f"/chats/{chat['id']}/organize",json={'title':current['title'],'tags':current['tags'],'revision':current['revision'],'meta':next_meta})
     assert moved_out.status_code==200,moved_out.text
-    assert api.get(P+f"/agent-runs/{run['run_id']}").json()['steps'][0]['result']['task']['id']==task_id
-    assert api.get('/api/setup/records',params={'module':'workspace','record_id':task_id}).json()['records'][0]['title']=='Synthetic approved task'
-    assert api.get('/api/setup/records',params={'module':'knowledge','record_id':note_id}).json()['records'][0]['title']=='Synthetic approved note'
-    for output_receipt in (receipt_id,note_receipt_id):
+    assert [step['result']['record']['id'] for step in api.get(P+f"/agent-runs/{run['run_id']}").json()['steps']]==output_ids
+    for record_id,(title,module,_) in zip(output_ids,expected):
+        assert api.get('/api/setup/records',params={'module':module,'record_id':record_id}).json()['records'][0]['title']==title
+    for output_receipt in receipts:
         undone=api.post(f'/api/actions/receipts/{output_receipt}/undo',json={'approved':True})
         assert undone.status_code==200 and undone.json()['status']=='undone',undone.text
-    assert api.get('/api/setup/records',params={'module':'workspace','record_id':task_id}).status_code==404
-    assert api.get('/api/setup/records',params={'module':'knowledge','record_id':note_id}).status_code==404
+    for record_id,(_,module,_) in zip(output_ids,expected):
+        assert api.get('/api/setup/records',params={'module':module,'record_id':record_id}).status_code==404
     current=api.get(P+f"/chats/{chat['id']}").json()
     protected_meta=dict(current['meta']);protected_meta['folder']=destination['id']
     moved_back_private=api.put(P+f"/chats/{chat['id']}/organize",json={'title':current['title'],'tags':current['tags'],'revision':current['revision'],'meta':protected_meta})
@@ -175,7 +182,7 @@ def test_agent_plan_with_explicitly_exported_record_and_receipt_migrates_with_ch
     moved_back_out=api.put(P+f"/chats/{chat['id']}/organize",json={'title':moved_back_private.json()['title'],'tags':moved_back_private.json()['tags'],'revision':moved_back_private.json()['revision'],'meta':ordinary_meta})
     assert moved_back_out.status_code==200,moved_back_out.text
     final_run=api.get(P+f"/agent-runs/{run['run_id']}").json()
-    assert [step['result']['action_receipt_status'] for step in final_run['steps']]==['undone','undone']
+    assert [step['result']['action_receipt_status'] for step in final_run['steps']]==['undone']*5
 
 
 def test_agent_scope_migration_rejects_completed_action_without_export_audit(api,monkeypatch):
