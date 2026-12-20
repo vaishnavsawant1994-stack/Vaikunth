@@ -2743,6 +2743,43 @@ def test_chat_scope_migration_refuses_linked_master_chat_workflows(api):
         assert row['chat_id']==saved['id']
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
+def test_chat_scope_migration_refuses_legacy_knowledge_attachment_without_mutation(api):
+    protected=folder(api,'Synthetic linked-file migration target')
+    assert api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic linked-file migration phrase'}).status_code==200
+    saved=create(api,'Synthetic linked-file migration source')
+    content=b'SYNTHETIC_LINKED_FILE_SCOPE_MIGRATION_CONTENT'
+    uploaded=api.post('/api/setup/files',files={'file':('synthetic-linked-migration.txt',content,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment_id=uploaded.json()['id']
+    file_id=uploaded.json()['record_id']
+    current=api.get(P+f"/chats/{saved['id']}").json()
+    metadata={**current['meta'],'linked_files':[file_id]}
+    linked=api.put(P+f"/chats/{saved['id']}/organize",json={
+        'title':current['title'],'tags':current['tags'],'revision':current['revision'],'meta':metadata})
+    assert linked.status_code==200,linked.text
+    before=api.get(P+f"/chats/{saved['id']}").json()
+    file_before=api.get('/api/setup/files/'+attachment_id+'/download')
+    assert file_before.status_code==200 and file_before.content==content
+    with chat_workspace.store() as c:
+        linked_payload_before=c.execute('SELECT payload FROM records WHERE id=?',(file_id,)).fetchone()['payload']
+
+    next_meta={**before['meta'],'folder':protected['id']}
+    moved=api.put(P+f"/chats/{saved['id']}/organize",json={
+        'title':before['title'],'tags':before['tags'],'revision':before['revision'],'meta':next_meta})
+    assert moved.status_code==409 and 'Remove linked attachments' in moved.json()['detail']
+
+    after=api.get(P+f"/chats/{saved['id']}").json()
+    assert after['meta']['folder']=='' and after['meta']['linked_files']==[file_id]
+    assert after['messages']==before['messages'] and after['revision']==before['revision']
+    assert api.get('/api/setup/files/'+attachment_id+'/download').content==content
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT payload FROM records WHERE id=?',(saved['id'],)).fetchone()
+        linked_row=c.execute('SELECT payload FROM records WHERE id=?',(file_id,)).fetchone()
+        assert row and json.loads(row['payload'])['content']=='[]'
+        assert linked_row and linked_row['payload']==linked_payload_before
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+        assert c.execute('PRAGMA foreign_key_check').fetchall()==[]
+
 def test_protected_inference_errors_are_sealed_and_migrate_with_the_chat(api):
     protected=folder(api,'Synthetic inference error protection')
     assert api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic inference error phrase'}).status_code==200
