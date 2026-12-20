@@ -3037,3 +3037,10 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - A separate local-only Agent Chat scheduled `CHAT-N QA review` for 2027-01-15 10:00 +05:30. After approval, navigating to Calendar, moving to January 2027 and opening January 15 showed the event with the correct title, local time and details. Undo removed it and retained the receipt as `undone`.
 - Browser console errors: **0**. Isolated QA cleanup: records **0**, Agent runs **0**, both receipts `undone`, SQLite integrity `ok`, FK violations **0**. Screenshot after cleanup/undo: ignored local file `output/playwright/chatn-project-calendar-crossmodule-qa.png`.
 - This closes Web cross-module visibility for project and calendar Agent outputs. It does not establish installed/native UI behavior, generalized model planning or packaged restart recovery; CHAT-N remains Partial.
+
+## 2026-12-21 CHAT-N Web pending-run recovery across page reload
+
+- Using an isolated current-source browser profile, saved a local-only Agent Chat, created a one-step task plan and confirmed it stayed at `awaiting_approval` with no action record before approval.
+- Reloaded the browser page, reopened the saved Chat and its Summary panel, and verified the same pending Agent step and exact request were still present. The step then completed only after explicit approval; Undo changed the receipt to `undone` and removed the task.
+- Browser console errors: **0**. Isolated profile cleanup removed the synthetic Chat and run. Records/runs **0**, receipt retained `undone`, SQLite integrity `ok`, FK violations **0**. Screenshot: ignored local artifact `output/playwright/chatn-reload-recovery-qa.png`.
+- This accepts browser page-reload persistence and resume for one pending deterministic task. It does not prove packaged/native UI recovery or model-generated request recovery; CHAT-N remains Partial.

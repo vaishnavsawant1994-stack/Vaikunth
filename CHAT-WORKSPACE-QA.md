@@ -347,3 +347,7 @@ Actual Playwright Chromium on current source used a saved local-only Agent Chat 
 ## 2026-12-21 CHAT-N Web project and calendar cross-module acceptance
 
 Using current-source Playwright Chromium and an isolated QA profile, an approved Agent project appeared in My Work ? Projects with its requested description; an approved Agent calendar event appeared in Calendar on the correct date/time with the expected details. Both were undone through their Action Engine receipts, which remained `undone`. Browser console errors: `0`; synthetic records and runs were removed; SQLite integrity `ok`, foreign-key violations `0`. Ignored local screenshot: `output/playwright/chatn-project-calendar-crossmodule-qa.png`. This accepts these Web cross-module paths only; native/packaged and generalized model-planning gates remain open.
+
+## 2026-12-21 CHAT-N Web pending-run recovery after browser reload
+
+In the isolated current-source Web profile, a one-step Agent task plan remained `awaiting_approval` after page reload and reopening its saved Chat/Summary panel. The user-facing flow then approved the task and undid it; its receipt became `undone`, and the canonical task was removed. Browser console errors: `0`; synthetic Chat/run removed; records/runs `0`; SQLite integrity `ok`, foreign-key violations `0`. Screenshot: ignored local file `output/playwright/chatn-reload-recovery-qa.png`. This accepts Web reload persistence for a pending deterministic task only, not packaged/native recovery or model-generated plans.
