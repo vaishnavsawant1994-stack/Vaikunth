@@ -247,6 +247,41 @@ def explicit_singular_project(messages):
             return project if safe_task(project) else None
         except ValueError:
             return None
+    return None
+
+
+def explicit_task_then_note(messages):
+    """Parse a narrowly defined two-step task/note request without model guessing.
+
+    Small local models can satisfy the requested count while replacing exact
+    titles with generic labels. For this explicit compound form, preserve the
+    user's titles and note content deterministically so the approval preview is
+    faithful to the request.
+    """
+    for message in reversed(messages):
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        match = re.fullmatch(
+            r'\s*(?:please\s+)?create\s+exactly\s+two\s+(?:local\s+)?actions?\s*:\s*'
+            r'(?:one\s+)?(?:local\s+)?task\s+titled\s+["\'`]?(.{1,160}?)["\'`]?,?\s*'
+            r'(?:then\s+)?create\s+(?:a\s+)?(?:local\s+)?(?:Knowledge\s+)?note\s+titled\s+'
+            r'["\'`]?(.{1,160}?)["\'`]?\s+with\s+the\s+content\s*:\s*'
+            r'(.{1,4000}?)(?:\s+do\s+not\s+add\s+any\s+other\s+actions?\.)?\s*',
+            message['content'], re.I | re.S,
+        )
+        if not match:
+            return None
+        task_title = ' '.join(match.group(1).split()).strip(' .!?"\'`')
+        note_title = ' '.join(match.group(2).split()).strip(' .!?"\'`')
+        note_content = match.group(3).strip().strip('"\'`')
+        try:
+            task = ProposedTask(title=task_title, description='Complete the explicitly requested local task.')
+            note = ProposedTask(kind='note', title=note_title, description=note_content)
+            actions = [task, note]
+            return actions if all(safe_task(action) for action in actions) else None
+        except ValueError:
+            return None
+    return None
 
 
 def plan_response_schema(max_tasks=5, min_tasks=1):

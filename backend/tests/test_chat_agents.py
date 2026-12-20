@@ -89,6 +89,24 @@ def test_explicit_agent_action_count_sets_exact_structured_output_bounds():
     assert schema['properties']['tasks']['maxItems']==2
 
 
+def test_explicit_two_action_task_note_request_preserves_exact_titles_without_model(api, monkeypatch):
+    async def unexpected(*args, **kwargs):
+        raise AssertionError('exact compound requests must not depend on local-model wording')
+    monkeypatch.setattr(main, 'ollama_request', unexpected)
+    chat=api.post(P+'/chats',json={
+        'title':'Exact local task and note',
+        'messages':[{'role':'user','content':'Create exactly two local actions: one task titled CHAT-N local QA task, then create a Knowledge note titled CHAT-N local QA note with the content: Synthetic local model plan acceptance. Do not add any other actions.'}],
+        'meta':{'mode':'agent','local_only':True},
+    }).json()
+    result=plan(api,chat,model='synthetic-local:latest')
+    assert result.status_code==200,result.text
+    steps=result.json()['steps']
+    assert [step['tool'] for step in steps]==['create_workspace_task','create_knowledge_note']
+    assert [step['arguments']['title'] for step in steps]==['CHAT-N local QA task','CHAT-N local QA note']
+    assert steps[1]['arguments']['description']=='Synthetic local model plan acceptance.'
+    assert all(step['status']=='awaiting_approval' for step in steps)
+
+
 def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatch):
     source=api.post(P+'/folders',json={'name':'Synthetic Agent migration source'}).json()
     destination=api.post(P+'/folders',json={'name':'Synthetic Agent migration destination'}).json()

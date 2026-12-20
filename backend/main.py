@@ -404,7 +404,9 @@ async def _plan_agent_run_locked(chat_id:str,body:chat_agents.PlanRequest):
     exact_calendar_event=chat_agents.explicit_singular_calendar_event(selected)
     exact_project=chat_agents.explicit_singular_project(selected)
     exact_action=exact_task or exact_note or exact_reminder or exact_calendar_event or exact_project
+    exact_compound=chat_agents.explicit_task_then_note(selected)
     model=(
+        'deterministic:explicit-task-note' if exact_compound is not None else
         'deterministic:explicit-task' if exact_task is not None else
         'deterministic:explicit-note' if exact_note is not None else
         'deterministic:explicit-reminder' if exact_reminder is not None else
@@ -414,6 +416,12 @@ async def _plan_agent_run_locked(chat_id:str,body:chat_agents.PlanRequest):
     )
     existing=chat_agents.existing_plan(chat_id,body.request_id,body.revision,model)
     if existing is not None:return existing
+    if exact_compound is not None:
+        plan=chat_agents.AgentPlan(
+            summary='Prepared the explicitly requested local task and Knowledge note for your review.',
+            tasks=exact_compound,
+        )
+        return chat_agents.save_plan(chat_id,body.request_id,body.revision,model,plan)
     if exact_action is not None:
         plan=chat_agents.AgentPlan(
             summary='Prepared the explicitly requested local ' + ('Knowledge note' if exact_note else 'reminder' if exact_reminder else 'calendar event' if exact_calendar_event else 'Workspace project' if exact_project else 'Workspace task') + ' for your review.',
