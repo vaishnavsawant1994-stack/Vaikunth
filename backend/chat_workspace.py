@@ -1395,7 +1395,8 @@ def migrate_chat_protection_scope(c,i,previous,next_meta):
         raise HTTPException(409,'Wait for or cancel active inference before changing a protected conversation scope.')
     has_agent_runs=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_agent_runs'").fetchone()
     if has_agent_runs and c.execute('SELECT 1 FROM chat_agent_runs WHERE chat_id=? LIMIT 1',(i,)).fetchone():
-        raise HTTPException(409,'Resolve or remove Agent Chat activity before changing a protected conversation scope.')
+        from backend import chat_agents
+        chat_agents.migrate_chat_scope(c,i,old_folder,new_folder)
     has_master_steps=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='master_workflow_steps'").fetchone()
     if has_master_steps and c.execute('SELECT 1 FROM master_workflow_steps WHERE chat_id=? LIMIT 1',(i,)).fetchone():
         raise HTTPException(409,'Resolve or remove Master Chat workflow references before changing a protected conversation scope.')

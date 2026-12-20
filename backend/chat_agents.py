@@ -355,6 +355,36 @@ def _run(c, run_id):
     }
 
 
+def migrate_chat_scope(c,chat_id:str,old_folder_id:str,new_folder_id:str):
+    """Rekey unexecuted Agent plans with their canonical conversation.
+
+    Agent outputs that already created records or durable Action Engine
+    receipts are rejected here because their derived records/undo payloads
+    need a coordinated scope migration of their own.
+    """
+    ensure_tables(c)
+    runs=c.execute('SELECT run_id,summary FROM chat_agent_runs WHERE chat_id=? ORDER BY created,run_id',(chat_id,)).fetchall()
+    for run in runs:
+        steps=c.execute('SELECT step_index,arguments,record_id,last_error FROM chat_agent_steps WHERE run_id=? ORDER BY step_index',(run['run_id'],)).fetchall()
+        for step in steps:
+            try:action_key=str(uuid.uuid5(uuid.UUID(run['run_id']),f"step:{step['step_index']}"))
+            except (ValueError,TypeError,AttributeError) as exc:
+                raise HTTPException(409,'Agent run identity is invalid; resolve it before changing protected scope.') from exc
+            if step['record_id'] or c.execute('SELECT 1 FROM action_receipts WHERE idempotency_key=? LIMIT 1',(action_key,)).fetchone():
+                raise HTTPException(409,'Agent runs with created records or action receipts must be resolved before changing protected scope.')
+        summary=cw.reveal_private_json(c,old_folder_id,f"agent-run:{run['run_id']}:summary",run['summary'])
+        c.execute('UPDATE chat_agent_runs SET summary=? WHERE run_id=?',(cw.protect_private_json(c,new_folder_id,f"agent-run:{run['run_id']}:summary",summary),run['run_id']))
+        for step in steps:
+            record_key=f"agent-run:{run['run_id']}:step:{step['step_index']}"
+            arguments=cw.reveal_private_json(c,old_folder_id,record_key,step['arguments'])
+            stored_arguments=cw.protect_private_json(c,new_folder_id,record_key,arguments)
+            error=step['last_error'] or ''
+            if error and old_folder_id and cw.folder_is_key_protected(c,old_folder_id) and error.startswith('private1.'):
+                error=cw.reveal_private_json(c,old_folder_id,f"agent-run:{run['run_id']}:step-error:{step['step_index']}",error)
+            stored_error=cw.protect_private_json(c,new_folder_id,f"agent-run:{run['run_id']}:step-error:{step['step_index']}",error) if error else ''
+            c.execute('UPDATE chat_agent_steps SET arguments=?,last_error=? WHERE run_id=? AND step_index=?',(stored_arguments,stored_error,run['run_id'],step['step_index']))
+
+
 def save_plan(chat_id, request_id, revision, model, plan: AgentPlan):
     with cw.store(True) as c:
         ensure_tables(c)

@@ -50,6 +50,60 @@ def plan(api, chat, request_id=None, model='synthetic-local:latest'):
     })
 
 
+def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatch):
+    source=api.post(P+'/folders',json={'name':'Synthetic Agent migration source'}).json()
+    destination=api.post(P+'/folders',json={'name':'Synthetic Agent migration destination'}).json()
+    for item,phrase in ((source,'synthetic agent migration source phrase'),(destination,'synthetic agent migration destination phrase')):
+        response=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+        assert response.status_code==200,response.text
+    created=api.post(P+'/chats',json={'title':'Synthetic Agent scope migration','messages':[
+        {'role':'user','content':'Prepare a private plan.'},{'role':'assistant','content':'I will prepare a plan.'}],
+        'meta':{'folder':source['id'],'mode':'agent','local_only':True}})
+    assert created.status_code==201,created.text
+    chat=created.json();marker='Synthetic private agent migration summary'
+    fake_local_planner(monkeypatch,[{'summary':marker,'tasks':[{'kind':'task','title':'Synthetic private plan step','description':'Private migration content.'}]}])
+    created_plan=plan(api,chat)
+    assert created_plan.status_code==200,created_plan.text
+    run=created_plan.json();run_id=run['run_id']
+    metadata=dict(chat['meta']);metadata['folder']=destination['id']
+    moved=api.put(P+f"/chats/{chat['id']}/organize",json={'title':chat['title'],'tags':chat['tags'],'revision':chat['revision'],'meta':metadata})
+    assert moved.status_code==200,moved.text
+    restored=api.get(P+f'/agent-runs/{run_id}')
+    assert restored.status_code==200,restored.text
+    value=restored.json()
+    assert value['summary']==marker and value['steps'][0]['arguments']['title']=='Synthetic private plan step'
+    with cw.store() as c:
+        raw=c.execute('SELECT summary FROM chat_agent_runs WHERE run_id=?',(run_id,)).fetchone()['summary']
+        step=c.execute('SELECT arguments FROM chat_agent_steps WHERE run_id=?',(run_id,)).fetchone()['arguments']
+        assert raw.startswith('private1.') and step.startswith('private1.')
+        assert marker not in raw and 'Synthetic private plan step' not in step
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+
+
+def test_agent_plan_with_created_record_and_action_receipt_stays_fail_closed_on_scope_move(api,monkeypatch):
+    source=api.post(P+'/folders',json={'name':'Synthetic executed Agent source'}).json()
+    destination=api.post(P+'/folders',json={'name':'Synthetic executed Agent destination'}).json()
+    for item,phrase in ((source,'synthetic executed source phrase'),(destination,'synthetic executed destination phrase')):
+        response=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+        assert response.status_code==200,response.text
+    created=api.post(P+'/chats',json={'title':'Synthetic executed Agent migration guard','messages':[
+        {'role':'user','content':'Prepare a task.'},{'role':'assistant','content':'I will prepare it.'}],
+        'meta':{'folder':source['id'],'mode':'agent','local_only':True}})
+    assert created.status_code==201,created.text
+    chat=created.json()
+    fake_local_planner(monkeypatch,[{'summary':'Synthetic executed plan','tasks':[{'kind':'task','title':'Synthetic approved task','description':'Existing Action Engine receipt.'}]}])
+    created_plan=plan(api,chat)
+    assert created_plan.status_code==200,created_plan.text
+    run=created_plan.json()
+    approved=api.post(P+f"/agent-runs/{run['run_id']}/steps/0/approve",json={'revision':chat['revision'],'allow_private_task_export':True})
+    assert approved.status_code==200,approved.text
+    metadata=dict(chat['meta']);metadata['folder']=destination['id']
+    moved=api.put(P+f"/chats/{chat['id']}/organize",json={'title':chat['title'],'tags':chat['tags'],'revision':chat['revision'],'meta':metadata})
+    assert moved.status_code==409 and 'Agent runs with created records or action receipts' in moved.json()['detail']
+    current=api.get(P+f"/chats/{chat['id']}").json()
+    assert current['meta']['folder']==source['id']
+
+
 def test_agent_plan_is_local_bounded_and_requires_each_task_approval(api, monkeypatch):
     fake_local_planner(monkeypatch, [{
         'summary': 'Review the synthetic benchmark.',
