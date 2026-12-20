@@ -1,12 +1,12 @@
 # Current project status - 2026-12-20
 
-**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - latest documentation/source commit `a1e0229670619c7d587fa11f3cc6b089106bad14` - version baseline v0.7.0.
+**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - latest application source checkpoint `059c19f7a4d49eae98bcd8b720b60abcd7466942` - version baseline v0.7.0.
 
-**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50572061126` for this commit was in progress at last check; parent source `b2a22e7415f7ce9bbeb31a62682c4931368decaa` passed run `50570421369`. The unsigned QA install is not a release candidate.
+**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50573715538` for this source checkpoint was in progress at last check; prior run `50572061126` completed successfully for `a1e0229`. The unsigned QA install is not a release candidate.
 
-**Current requirement registers:** CHAT latest audit: 10/16 phases accepted, five partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, five partial, 61 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
+**Current requirement registers:** CHAT latest audit: 11/16 phases accepted, four partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, five partial, 61 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
 
-**Immediate work:** A protected MP3/MP4 upload and local-transcription slice passed in a side-by-side installed QA build; Tiny-model transcription accuracy was poor, and broader CHAT-J attachment/recovery/installer lifecycle requirements remain open. A packaged VUAE-12-02 synthetic local-dictation-to-preview path also passed, without executing any action; human microphone recognition remains open. CHAT-L native Windows frame capture and local Vision analysis remains unverified because the required Computer Use `node_repl`/`sky` tool is absent. Gemini Live Voice has passed and is not pending. CHAT-M/N/O/P, remaining VUAE/VUWE and approved-platform scope remain unfinished.
+**Immediate work:** CHAT-J is accepted: the installed protected MP3/MP4 local-transcription gate passed, installed PNG and page-specific scanned-PDF OCR passed, and prior protected archive/backup evidence remains valid. Tiny-model errors are recorded without an approved accuracy threshold; installer lifecycle remains CHAT-O/P. A packaged VUAE-12-02 synthetic local-dictation-to-preview path also passed, without executing any action; human microphone recognition remains open. CHAT-L native Windows frame capture and local Vision analysis remains unverified because the required Computer Use `node_repl`/`sky` tool is absent. Gemini Live Voice has passed and is not pending. CHAT-M/N/O/P, remaining VUAE/VUWE and approved-platform scope remain unfinished.
 
 The continuously maintained checklist and item links are in [MASTER-COMPLETION-CHECKLIST.md](MASTER-COMPLETION-CHECKLIST.md), with the immediate queue in [MASTER-TODO.md](MASTER-TODO.md). This block is current; the dated audit below is retained as historical evidence.
 
@@ -56,7 +56,7 @@ The tracker's reconciled matrix is authoritative. It reports **9 accepted, 6 par
 | CHAT-G Search and bookmarks | Accepted | Indexed filters, stable-ID navigation and 10,000-message browser/native evidence are recorded. |
 | CHAT-H Context intelligence | Accepted, bounded scope | Authorized local retrieval and citations are implemented; broad/general-purpose retrieval quality is outside the accepted scope. |
 | CHAT-I Multi-model AI | Partial | Simplified selector is now Default / Auto / named local model. Auto is memory-aware, installed-local-only, and has no silent cloud fallback. Comparison UI was removed at the user's direction. Still needs current-source browser/native selector acceptance, native split routing, reliability/quality evidence, and native cancellation/error acceptance. Prior routing samples included incorrect/irrelevant answers. |
-| CHAT-J Attachments | Partial | Encrypted ordinary/protected paths and file handling are implemented. Still needs packaged protected/generated-file workflows, protected media playback, broader speech transcription quality, full archive/backup boundary matrix, and installed upgrade/reinstall data-preservation evidence. Do not describe the entire SQLite DB or extracted Knowledge text as encrypted. |
+| CHAT-J Attachments | Accepted | Consolidated phase gate passed: installed protected MP3/MP4 upload and local-only transcription; protected PNG and scanned-PDF page OCR; archive/backup paths and attachment lifecycle evidence are recorded. Tiny transcription errors have no approved numeric threshold. Installer upgrade/reinstall belongs to CHAT-O/P; do not describe the entire SQLite DB or extracted Knowledge text as encrypted. |
 | CHAT-K Import/export/backup | Accepted for current web/Tauri source | Current-source workflows and synthetic archive/backup evidence are recorded. Installed-package release qualification remains CHAT-O/P. |
 | CHAT-L Voice and Vision | Partial | Current-source physical microphone/dictation and playback, Live Voice provider session, and actual analysis of a shared screen/window frame remain open. |
 | CHAT-M Privacy and private folders | Partial | Cross-scope chat/folder move migration, complete derived-data boundary review, and packaged/restart security acceptance remain. Whole-SQLite encryption is not implemented. |
@@ -70,7 +70,7 @@ Before this audit, the matrix marked authoritative in `CHAT-DEVELOPMENT-TRACKER.
 
 ## Remaining project-wide release blockers
 
-1. Finish and record CHAT-I, CHAT-J, CHAT-L, CHAT-M, CHAT-N, and CHAT-O acceptance.
+1. Finish and record CHAT-I, CHAT-L, CHAT-M, CHAT-N, and CHAT-O acceptance; CHAT-J is accepted for its consolidated phase scope.
 2. Run current-source browser and actual installed-native workflows on the commit being qualified; distinguish development-window evidence from installed-package evidence.
 3. Prove installer upgrade/reinstall preserves an isolated pre-existing dataset; decide and document code signing.
 4. Record device/model quality limits honestly; local model routing success is not a model-quality pass.

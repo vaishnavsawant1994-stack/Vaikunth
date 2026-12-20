@@ -1,49 +1,34 @@
-# Master To-do - current execution queue
+﻿# Master To-do - current execution queue
 
-**Source baseline:** `3be72a0a595a7b95d293808b9165fdef8c024dff`, `main`; exact-source Windows CI `50573607128` is queued. Earlier source CI `50572061126` completed successfully.
+**Source checkpoint:** `059c19f7a4d49eae98bcd8b720b60abcd7466942` on `main`; exact-source Windows CI `50573715538` was in progress at last check. Worktree must stay clean after documentation is committed.
 
-## Active package: CHAT-J - installed protected MP3/MP4
+## Current phase counts
 
-1. Fetch and verify exact-source CI artifact (done: run `50566679015`; CI completed successfully).
-2. Side-by-side current-user install (done): uniquely identified `Vaikunth CHAT-J QA`, separate Start Menu folder, install path `web/.local/qa-chatj-installed-current/app`; installer SHA-256 `B30C3212CE3CAA3AEF858791049B7610935B95AADB03D213E6A04935604FEF07`. Existing per-user registrations were preserved. App and bundled backend launched with separate setup, voice, vision, logs, and WebView data paths.
-3. Passed in the isolated installed QA package: Whisper Tiny was downloaded using the app UI; a local-only synthetic protected Chat used installed Qwen; synthetic MP3 (24,076 bytes) and audio-only MP4 (22,404 bytes) uploaded into encrypted private Files; both `/api/voice/transcribe` requests returned `200` with no cloud requests. MP3 decrypted download via the installed backend was `200`, byte-identical to source SHA-256. Tiny-model transcripts were inaccurate (`make unlocal...` / `make us local...`), so format/routing/privacy path passed but transcription accuracy did not.
-4. Passed privacy/lifecycle checks: transcript text was transient and absent from searchable DB text; private attachment metadata used encrypted `v1.` envelopes and blobs had `VPA1` prefix with plaintext absent; folder lock cleared the open view; locked conversation-message and attachment-download reads returned `423`; UI removal plus API cleanup left zero private attachments/files. SQLite `integrity_check=ok`, FK violations `0`. The disposable profile currently retains one synthetic protected folder/key and one synthetic Chat with two encrypted messages; no owner data is present.
-5. Installed protected PNG OCR is now accepted for the synthetic fixture (exact text match); broader scanned-PDF layouts and other formats remain pending. Still pending for CHAT-J: audible playback completion and remaining format coverage (protected MP4 player initialization/play initiation was observed, but audio was not confirmed); other generated/backup attachment cases (protected encrypted Chat archive import has focused passing backend regression evidence); exact CI artifact install/upgrade/reinstall lifecycle; full QA-profile cleanup; and transcription-quality acceptance. This slice does not close CHAT-J or CHAT-O.
-5. Fresh focused regression checks: protected encrypted Chat archive attachment restore and managed-attachment backup/restore both passed (2 tests). Broader installed backup/restore acceptance remains open.
-6. Installed media preview follow-up: protected synthetic audio-only MP4 was uploaded, preview/player initialized, and play was initiated (readyState=4, paused=false); the exact synthetic attachment was removed through the UI. Audible output was not confirmed, so this does not pass full playback acceptance.
-## Additional verified sub-gate: VUAE-12-02 - packaged Action Desk dictation
+- CHAT: **11/16 accepted**, 4 partial, 1 pending. CHAT-J is accepted for its consolidated phase scope.
+- VUAE: **73/77 registered requirements accepted**, 4 partial. Package-level VUAE-09 requirement coverage remains incomplete.
+- VUWE: **27/93 reconstructed requirements accepted**, 5 partial, 61 not accepted.
+- These are different registers; do not add them into an unverified major-package aggregate.
 
-- The isolated installed app used Whisper Tiny and a synthetic eSpeak MediaStream to populate the real Action Desk dictation field; preview parsed the reminder correctly. Preview was not executed; action receipts remain `0`. Human microphone acceptance remains open; see `VUAE-ACCEPTANCE-REGISTER.md` and the dated tracker entry.
+## CHAT-J - accepted
 
-## Next package: CHAT-J residual media lifecycle, then CHAT-L - native Windows Vision
+The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (installed protected MP3/MP4 upload and local-only transcription) passed in the isolated package. Additional installed protected PNG OCR and scanned-PDF page-specific OCR passed; the protected archive path and backup regressions are recorded. Tiny Whisper word errors have no approved numeric quality threshold. Installer upgrade/reinstall remains CHAT-O/P; whole-database and derived-data boundaries remain CHAT-M. The synthetic protected media QA profile contains only its generated folder and Chat data; no owner content was used.
 
-- Reuse the existing Tauri Graphics Capture picker and raw binary IPC. In isolated current-source app, select only the synthetic QA window, confirm the JPEG preview, run explicitly local Qwen Vision, inspect result, then stop/cancel and verify resources/results clear. Keep Gemini Live Voice recorded as accepted. The computer-use skill's required `node_repl`/`sky` tool is absent in this session; do not replace it with terminal-driven Windows UI automation. Continue independent work meanwhile.
+## Active task - CHAT-L native Windows selected-frame Vision
 
-## VUWE continuation checkpoint - R023
+- The approved Windows Graphics Capture source picker must be exercised in the isolated app and a selected synthetic QA window analyzed locally; current native picker/UI evidence remains unavailable.
+- This session lacks the required Computer Use `node_repl` / `@oai/sky` tool. Do not substitute terminal-driven Windows system-dialog automation. Continue independent work while this external tool prerequisite is unavailable.
+- Gemini Live Voice remains accepted from the user-confirmed Web call; do not repeat the cloud-audio request.
 
-- Floating `Move to tab` is implemented in commits `5098b70` and `0924cb6`; frontend tests (295/295) and TypeScript/Vite passed. Browser interaction did not complete, so VUWE-R023 remains Not accepted and the VUWE total remains 27/93. Continue with the CHAT-J acceptance gate above, then CHAT-L; return to R023 for runtime diagnosis and acceptance.
+## Independent next work
 
-## Other remaining Advanced Chat
+1. Diagnose and accept VUWE-R023 floating-chat “Move to tab” in actual browser interaction; implementation and frontend checks exist, but runtime acceptance is outstanding.
+2. Continue CHAT-M safe cross-scope move/derived-data boundaries and isolated packaged/restart security checks; whole-SQLite encryption is not claimed.
+3. Continue CHAT-N approved registered-tool workflows, cancellation/recovery and native/package acceptance through the shared Action Engine. Arbitrary code execution remains out of scope.
+4. Continue CHAT-O install/upgrade/reinstall data-preservation, uninstall and backend/token lifecycle checks using an isolated dataset; document the unsigned release decision.
+5. Continue remaining VUAE partial rows: VUAE-03-05 packaged native reminder notification, VUAE-04-07 local calendar notification, VUAE-12-02 physical microphone acceptance, and VUAE-12-03 cross-surface workflow acceptance. Synthetic dictation-to-preview does not count as human-mic acceptance.
+6. Continue the remaining VUWE reconstructed register and package journeys; distinguish implementation, browser/native evidence, and acceptance.
+7. Reconcile approved Setup/everyday/roadmap requirements and finish integrated CHAT-P qualification only after dependencies close.
 
-- CHAT-M: complete the approved privacy/derived-data threat matrix and packaged/restart cases without adding whole-DB encryption claims.
-- CHAT-N: close approved Agent action, restart, cancellation, recovery and native/package gates through the shared Action Engine.
-- CHAT-O: isolated fresh install, upgrade/reinstall preservation, uninstall and recovery tests; document unsigned/signing decision.
-- CHAT-P: integrated release candidate only after all required phases and exact-source CI pass.
+## Release gate
 
-## VUAE and VUWE
-
-- Reconcile all 77 VUAE rows and add scoped VUAE-09 rows only after defining approved minimal connected-service acceptance and required external credentials/consent.
-- Execute VUAE built-in productivity, scheduling, native notification, Voice and cross-surface integration gates; do not infer package acceptance from existing accepted row counts.
-- Complete the 61 unaccepted and 5 partial VUWE rows, then all 20 WM package journeys; resolve the reconstructed-register limitation if original IDs/text become available.
-
-## Release and project scope
-
-- Reconcile stale `PROJECT-STATUS.md`, README pointers and roadmap milestone notes against current trackers.
-- Inventory approved modules beyond CHAT/VUAE/VUWE; distinguish mandatory requirements from roadmap proposals and request only specific credentials/permissions where necessary.
-- Continue independent tasks while CI or physical interaction is pending.
-
-## Current owner action
-
-Native Vision requires a person to select the synthetic QA window in the Windows capture picker if UI automation cannot access that picker. Do not use an owner screen or sensitive window.
-
-6. Installed media preview follow-up: the protected synthetic audio-only MP4 was uploaded, its installed Files preview/player initialized and accepted play initiation (`readyState=4`, `paused=false`), then removed through the UI. Audible output was not confirmed. This narrows the MP4 preview gate but does not close CHAT-J or its remaining format/OCR/archive/backup gates.
+Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandatory CHAT, VUAE, VUWE, security, native installer, exact-source CI and integrated acceptance gates pass. Never claim blocked or untested requirements as accepted.

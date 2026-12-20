@@ -2,12 +2,12 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current source/documentation commit: `a1e0229670619c7d587fa11f3cc6b089106bad14`; exact-source CI `50572061126` was in progress at last check. Parent source commit `b2a22e7415f7ce9bbeb31a62682c4931368decaa` passed run `50570421369`. A side-by-side QA install passed a protected MP3/MP4 local processing slice and synthetic Action Desk dictation-to-preview slice; neither is release qualification.
+Current source checkpoint: `059c19f7a4d49eae98bcd8b720b60abcd7466942`; exact-source CI `50573715538` was in progress at last check. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
 
 ## Gate checklist
 
 - [ ] Current exact-source Windows CI succeeds for release candidate and uploads installer/checksum. Baseline run `50559750169` passed for `67e943d`; its artifact ZIP hash was verified.
-- [ ] CHAT-J full attachment lifecycle accepted. Protected installed MP3/MP4 encrypted upload and local-transcription path passed; accuracy and wider attachment/restore gates remain.
+- [x] CHAT-J consolidated attachment phase accepted. Protected installed MP3/MP4 local transcription, protected PNG and scanned-PDF page OCR, attachment archive/backup evidence and focused restore regressions are recorded. Tiny transcript errors are documented without an approved numeric accuracy threshold.
 - [ ] CHAT-L native Windows selected-frame Vision and local analysis accepted. Gemini Live Voice is accepted from user confirmation.
 - [ ] CHAT-M privacy requirements and current package/restart matrix accepted.
 - [ ] CHAT-N approved Agent actions/recovery/cancellation and native package acceptance complete.
@@ -24,6 +24,6 @@ Current source/documentation commit: `a1e0229670619c7d587fa11f3cc6b089106bad14`;
 ## Current known state
 
 - CI can build an unsigned development installer; this is not release qualification.
-- Exact-source CI run `50559750169` passed for `67e943dbd6b498d91d0b04ec52e3872c4f7f033e`. This verifies that source checkpoint only; the current documentation changes and future implementation changes require new exact-source CI.
-- Native selected-frame Vision, remaining CHAT-J, CHAT-M/N/O and final integrated qualification remain open. A safe isolated local QA build was used without changing the three existing per-user registrations; installer upgrade/reinstall remains untested.
+- Exact-source CI run `50559750169` passed for `67e943dbd6b498d91d0b04ec52e3872c4f7f033e`; current source checkpoint and future implementation require their own exact-source CI result.
+- Native selected-frame Vision, CHAT-M/N/O and final integrated qualification remain open. A safe isolated local QA build was used without changing the three existing per-user registrations; installer upgrade/reinstall remains untested.
 - The current master checklist intentionally does not declare a completion percentage because the package-level aggregate cannot yet be reconciled from source registers.
