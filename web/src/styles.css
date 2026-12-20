@@ -104,3 +104,4 @@
   .main>.composer-wrap{max-height:42dvh;min-height:0;flex:0 1 auto;overflow-y:auto}
 }
 .split-pane-view-tabs{display:flex;gap:5px;padding:5px 9px;border-bottom:1px solid #253142;background:#0d1521}.split-pane-view-tabs button{min-height:28px;padding:4px 10px;border:1px solid #2e465d;border-radius:6px;background:#142538;color:#cbd9e9;font-size:11px}.split-pane-view-tabs button[aria-selected=true]{border-color:#51c5d8;background:#12303d;color:#dffaff}.split-pane-details{flex:1;min-height:0;overflow:auto;padding:8px 10px}.split-pane-details>.chat-details{min-height:100%;overflow:visible}
+.workspace-archive-controls{display:flex;align-items:center;gap:4px;flex:0 0 auto;padding-left:4px;border-left:1px solid var(--line)}.workspace-archive-controls label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:11px}
