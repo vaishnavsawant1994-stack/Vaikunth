@@ -2981,3 +2981,8 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Added regression coverage for retaining allowed workspace-scoped panels while dropping project-scoped Files and Notes references. Full frontend suite: **300/300 passed**. TypeScript and Vite build passed; output was **696.41 KB JS / 202.32 KB gzip**, with the existing >500 KB chunk advisory.
 - Actual isolated Playwright interaction created Memory and Activity panels, duplicated the workspace, switched to the duplicate, opened Memory, and verified both Memory and Activity remained available. Browser page errors: **0**. Screenshot: `output/playwright/duplicate-modules-fixed.png` in the ignored `.local` QA profile.
 - R047 remains **Partial**: Web duplicate behavior now has evidence, but Native UI, rename, and full data-preservation acceptance remain open. Project-scoped panel restoration stays fail-closed until fresh authorization is designed and verified.
+
+## 2026-12-21 VUWE-R047 Web rename acceptance
+
+- Exercised the existing Rename control in an isolated Playwright browser, renamed the synthetic workspace to `QA renamed workspace`, and verified the selected workspace name after a page reload. Browser page errors: **0**. Evidence screenshot: `.local/qa-vuwe-r047-web-20261221/renamed-workspace.png` (ignored QA artifact).
+- R047 remains **Partial** because native interaction and complete preservation checks have not passed. Web create/appearance/project-link/archive/restore/removal, rename persistence, and duplicate safe-panel restoration now have recorded interaction evidence.
