@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source checkpoint:** `a87067cb4d16f7a783cbdeb9182dd8149b13437f` on `main`; exact-source Windows CI `50574099394` was in progress at last check. Worktree must stay clean after documentation is committed.
+**Source checkpoint:** `6d0528c5f5ee5badc0161e5ea41864dd4f514209` on `main`; exact-source Windows CI `50575305711` was in progress at last check. Worktree must stay clean after documentation is committed.
 
 ## Current phase counts
 
@@ -22,7 +22,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 ## Independent next work
 
 1. Continue VUWE-R023: current-source Web floating split-to-tab transfer with draft/history retention is now Partial; test remaining Web destinations and Native route.
-2. Continue CHAT-M safe cross-scope move/derived-data boundaries and isolated packaged/restart security checks; whole-SQLite encryption is not claimed.
+2. CHAT-M focused privacy regressions passed 6/6 for sealed summaries/analysis, no plaintext suggestion writes, protected drafts, locked metadata, unlock-gated semantic retrieval, and protected attachments. Continue safe cross-scope move/derived-data boundaries and isolated packaged/restart checks; whole-SQLite encryption is not claimed.
 3. Continue CHAT-N approved registered-tool workflows, cancellation/recovery and native/package acceptance through the shared Action Engine. Arbitrary code execution remains out of scope.
 4. Continue CHAT-O install/upgrade/reinstall data-preservation, uninstall and backend/token lifecycle checks using an isolated dataset; document the unsigned release decision.
 5. Continue remaining VUAE partial rows: VUAE-03-05 packaged native reminder notification, VUAE-04-07 local calendar notification, VUAE-12-02 physical microphone acceptance, and VUAE-12-03 cross-surface workflow acceptance. Synthetic dictation-to-preview does not count as human-mic acceptance.

@@ -41,3 +41,7 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 
 - Current-source isolated Web UI moved a synthetic floating split Chat into a selected tab. The two saved messages and a synthetic unsaved composer draft survived; switching away and back preserved the draft. One canonical record per original Chat remained. SQLite integrity was `ok`, FK violations were `0`, then both fixtures were purged.
 - This is one Web route only. Other transfer destinations and Native acceptance remain open; R023 is Partial.
+
+### CHAT-M focused derived-data privacy regression (2026-12-20)
+
+- Six current-source tests passed for sealed AI analysis/summary backups, no plaintext cross-module suggestion writes, encrypted private drafts, locked metadata concealment, unlock-gated semantic candidates, and encrypted/non-indexed protected attachments. No source code changed in this test-only slice; CHAT-M remains Partial for the broader derived-data and packaged/restart gates.
