@@ -87,4 +87,10 @@ Current item totals: **73 Accepted, 4 Partial, 0 Pending** (77 tracked rows). Ac
 
 Do not infer acceptance for VUAE packages that have no rows yet. Add requirement rows as implementation and evidence become available.
 
+## 2026-12-20 VUAE-12-02 installed synthetic-audio follow-up
+
+- In the isolated side-by-side installed QA package, an offline eSpeak WAV was routed through a synthetic `MediaStream` to the actual Action Desk **Dictate locally** control and installed local Whisper Tiny. The transcript was “Remind me to review Vaikunth tomorrow at 9 a.m.” The actual Action Desk preview then parsed the corrected text as `reminder.create · review Vaikunth`, due 21/12/2026 at 09:00 Asia/Kolkata.
+- The preview was inspected but **Approve and execute all** was not clicked. Request monitoring saw only local action preview and local transcription routes; action history and action receipts remained zero; SQLite integrity `ok`, FK violations `0`.
+- This proves packaged UI/local-engine synthetic-audio-to-review integration. The synthetic stream did not exercise a physical microphone or recognized human speech; VUAE-12-02 remains Partial pending the human-input acceptance boundary recorded in its row. No reminder was created.
+
 | VUAE-01-17 | Reject repeated existing-record targets at the compound execution boundary before any write | Accepted | `test_compound_execution_rejects_tampered_repeated_target_before_any_write` submits approved per-action previews for two updates to one task directly to compound execution. The server returns 422 and the test verifies the task title/status and canonical record counts are unchanged. Full local regression: 533 backend and 273 frontend tests; TypeScript/Vite passed. Exact-source Windows CI for this change is pending. This row accepts only execution preflight safety; it does not qualify VUAE-01 or the release. |

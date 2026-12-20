@@ -2,7 +2,7 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current source/documentation commit: `692055eb929242ced9e3dd4238c6a45a4d0287db`; exact-source CI `50571728018` was in progress at last check. Parent source commit `b2a22e7415f7ce9bbeb31a62682c4931368decaa` passed run `50570421369`. A side-by-side QA install passed a protected MP3/MP4 local processing slice but is not release qualification.
+Current source/documentation commit: `a1e0229670619c7d587fa11f3cc6b089106bad14`; exact-source CI `50572061126` was in progress at last check. Parent source commit `b2a22e7415f7ce9bbeb31a62682c4931368decaa` passed run `50570421369`. A side-by-side QA install passed a protected MP3/MP4 local processing slice and synthetic Action Desk dictation-to-preview slice; neither is release qualification.
 
 ## Gate checklist
 

@@ -1,12 +1,12 @@
 # Current project status - 2026-12-20
 
-**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - latest documentation/source commit `692055eb929242ced9e3dd4238c6a45a4d0287db` - version baseline v0.7.0.
+**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - latest documentation/source commit `a1e0229670619c7d587fa11f3cc6b089106bad14` - version baseline v0.7.0.
 
-**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50570421369` passed for parent source `b2a22e7415f7ce9bbeb31a62682c4931368decaa`; run `50571728018` for current commit `692055eb929242ced9e3dd4238c6a45a4d0287db` was in progress at last check. The unsigned QA install is not a release candidate.
+**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50572061126` for this commit was in progress at last check; parent source `b2a22e7415f7ce9bbeb31a62682c4931368decaa` passed run `50570421369`. The unsigned QA install is not a release candidate.
 
 **Current requirement registers:** CHAT latest audit: 10/16 phases accepted, five partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, five partial, 61 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
 
-**Immediate work:** A protected MP3/MP4 upload and local-transcription slice passed in a side-by-side installed QA build. Tiny-model transcription accuracy was poor; broader CHAT-J attachment/recovery and installer lifecycle requirements remain open. CHAT-L native Windows screen/window frame capture and local Vision analysis remains the next interaction gate; this session lacks the required Computer Use `node_repl`/`sky` tool. Gemini Live Voice has passed and is not pending. CHAT-M, CHAT-N, CHAT-O and CHAT-P remain open. The full VUAE/VUWE and approved-platform scope remains unfinished.
+**Immediate work:** A protected MP3/MP4 upload and local-transcription slice passed in a side-by-side installed QA build; Tiny-model transcription accuracy was poor, and broader CHAT-J attachment/recovery/installer lifecycle requirements remain open. A packaged VUAE-12-02 synthetic local-dictation-to-preview path also passed, without executing any action; human microphone recognition remains open. CHAT-L native Windows frame capture and local Vision analysis remains unverified because the required Computer Use `node_repl`/`sky` tool is absent. Gemini Live Voice has passed and is not pending. CHAT-M/N/O/P, remaining VUAE/VUWE and approved-platform scope remain unfinished.
 
 The continuously maintained checklist and item links are in [MASTER-COMPLETION-CHECKLIST.md](MASTER-COMPLETION-CHECKLIST.md), with the immediate queue in [MASTER-TODO.md](MASTER-TODO.md). This block is current; the dated audit below is retained as historical evidence.
 

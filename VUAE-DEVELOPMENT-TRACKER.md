@@ -647,3 +647,9 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 
 - Added a disposable-database regression that bypasses current `Record` validation to insert a timezone-naive legacy due value, then verifies the scheduler skips it and still claims a separate valid due reminder. The existing model-validation error handling already provides this behavior; no extra runtime branch was needed.
 - `backend/tests/test_reminder_scheduler.py`: **13 passed**. This adds regression evidence only; it does not accept OS notification display, packaged delivery, or any broader VUAE/CHAT-P gate.
+
+## 2026-12-20 installed Action Desk synthetic local dictation
+
+- In the isolated installed QA package, generated an offline synthetic WAV with eSpeak NG, routed it into the actual Action Desk `Dictate locally` capture path through a synthetic WebView `MediaStream`, and used installed Whisper Tiny. The transcript was `Remind me to review Vaikunth tomorrow at 9 a.m.`; after a harmless text normalization, **Preview action(s)** produced `reminder.create · review Vaikunth`, due 21/12/2026 09:00 Asia/Kolkata.
+- The app sent only local `/api/voice/transcribe` and `/api/actions/preview` requests. The preview was not approved or executed. Isolated SQLite integrity was `ok`, FK violations `0`, action receipt count `0`; no reminder record was created.
+- This extends VUAE-12-02 evidence to the installed package and exact local Dictate-to-Action-Desk review workflow. It remains **Partial** because the audio was synthetic and previous real microphone attempts returned no recognized text; human microphone acceptance is still outstanding. Screenshot: `qa-evidence/vuae-action-dictation-installed-synthetic-2026-12-20.png`.

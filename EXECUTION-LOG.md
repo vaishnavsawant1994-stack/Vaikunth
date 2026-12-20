@@ -1,5 +1,11 @@
 # Vaikunth execution log
 
+## 2026-12-20 - packaged local Action Desk dictation slice
+
+- In the isolated installed QA app, routed an offline synthetic eSpeak WAV through the actual Action Desk `Dictate locally` control and installed Whisper Tiny. The field received `Remind me to review Vaikunth tomorrow at 9 a.m.`; after text normalization, preview parsed a `reminder.create` for `review Vaikunth` due 21/12/2026 09:00 Asia/Kolkata.
+- Did not approve or execute the preview. Local API request evidence only; action receipts `0`, no reminder record created, SQLite integrity `ok`, FK violations `0`. Screenshot: `qa-evidence/vuae-action-dictation-installed-synthetic-2026-12-20.png`.
+- VUAE-12-02 remains Partial because this uses a synthetic stream and does not resolve the previous real microphone recognition failure. No source code changed; VUAE row count remains 73 Accepted / 4 Partial / 0 Pending.
+
 ## 2026-12-20 - installed protected-media functional slice
 
 - Current `main` source `692055eb929242ced9e3dd4238c6a45a4d0287db`; exact-source Windows CI `50571728018` was in progress at last check. Its parent source `b2a22e7415f7ce9bbeb31a62682c4931368decaa` passed run `50570421369`.

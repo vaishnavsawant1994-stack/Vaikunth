@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source baseline:** `b2a22e7415f7ce9bbeb31a62682c4931368decaa`, `main`; exact-source Windows CI `50570421369` was in progress at last check. Previous source CI `50566679015` for `09f1bee14b223efaaa78c301a5469578552dc6ed` passed.
+**Source baseline:** `a1e0229670619c7d587fa11f3cc6b089106bad14`, `main`; exact-source Windows CI `50572061126` was in progress at last check. Its parent source `692055eb929242ced9e3dd4238c6a45a4d0287db` CI `50571728018` was also in progress; prior `b2a22e7415f7ce9bbeb31a62682c4931368decaa` CI `50570421369` passed.
 
 ## Active package: CHAT-J - installed protected MP3/MP4
 
@@ -11,9 +11,13 @@
 5. Still pending for CHAT-J: packaged OCR, supported media preview/playback breadth, other generated/archive/backup attachment cases, exact CI artifact install/upgrade/reinstall lifecycle, full QA-profile cleanup, and transcription-quality acceptance. This slice does not close CHAT-J or CHAT-O.
 5. Update CHAT-J tracker and acceptance rows only for the passed scenario; run focused tests if source changes, then full suites before closing the package.
 
-## Next package: CHAT-L - native Windows Vision
+## Additional verified sub-gate: VUAE-12-02 - packaged Action Desk dictation
 
-- Reuse the existing Tauri Graphics Capture picker and raw binary IPC. In isolated current-source app, select only the synthetic QA window, confirm the JPEG preview, run explicitly local Qwen Vision, inspect result, then stop/cancel and verify resources/results clear. Keep Gemini Live Voice recorded as accepted. If the picker fails, diagnose API/owner-window/permission/thread/IPC behavior; do not repeatedly relabel an unobserved path as accepted.
+- The isolated installed app used Whisper Tiny and a synthetic eSpeak MediaStream to populate the real Action Desk dictation field; preview parsed the reminder correctly. Preview was not executed; action receipts remain `0`. Human microphone acceptance remains open; see `VUAE-ACCEPTANCE-REGISTER.md` and the dated tracker entry.
+
+## Next package: CHAT-J residual media lifecycle, then CHAT-L - native Windows Vision
+
+- Reuse the existing Tauri Graphics Capture picker and raw binary IPC. In isolated current-source app, select only the synthetic QA window, confirm the JPEG preview, run explicitly local Qwen Vision, inspect result, then stop/cancel and verify resources/results clear. Keep Gemini Live Voice recorded as accepted. The computer-use skill's required `node_repl`/`sky` tool is absent in this session; do not replace it with terminal-driven Windows UI automation. Continue independent work meanwhile.
 
 ## VUWE continuation checkpoint - R023
 
