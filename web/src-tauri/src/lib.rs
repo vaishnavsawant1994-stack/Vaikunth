@@ -2,6 +2,7 @@ use reqwest::blocking::Client;
 use reqwest::Client as AsyncClient;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     net::{SocketAddr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -33,6 +34,16 @@ struct MiniWindowCloseAuthorization(AtomicBool);
 struct DetachedChatSessionLock(Mutex<()>);
 struct DesktopShutdownRequested(AtomicBool);
 struct KeepRemindersInTray(AtomicBool);
+struct DetachedChatDrafts(Mutex<HashMap<String, (String, Instant)>>);
+const DETACHED_CHAT_DRAFT_TTL: Duration = Duration::from_secs(60);
+
+fn take_detached_chat_draft(
+    entries: &mut HashMap<String, (String, Instant)>,
+    id: &str,
+) -> Option<String> {
+    entries.retain(|_, (_, created)| created.elapsed() < DETACHED_CHAT_DRAFT_TTL);
+    entries.remove(id).map(|(draft, _)| draft)
+}
 struct RuntimeProcess {
     child: Option<Child>,
     base_url: String,
@@ -172,6 +183,7 @@ struct RuntimeConfig {
     api_base_url: String,
     token: String,
     detached_chat_id: Option<String>,
+    detached_chat_draft: Option<String>,
     keep_reminders_in_tray: bool,
 }
 
@@ -180,12 +192,22 @@ fn desktop_runtime_config(
     window: WebviewWindow,
     runtime: State<'_, Runtime>,
     keep_reminders: State<'_, KeepRemindersInTray>,
+    drafts: State<'_, DetachedChatDrafts>,
 ) -> Result<RuntimeConfig, String> {
     let runtime = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
+    let detached_chat_id = detached_chat_id_from_label(window.label());
+    let detached_chat_draft = detached_chat_id.as_ref().and_then(|id| {
+        drafts
+            .0
+            .lock()
+            .ok()
+            .and_then(|mut entries| take_detached_chat_draft(&mut entries, id))
+    });
     Ok(RuntimeConfig {
         api_base_url: runtime.base_url.clone(),
         token: runtime.token.clone(),
-        detached_chat_id: detached_chat_id_from_label(window.label()),
+        detached_chat_id,
+        detached_chat_draft,
         keep_reminders_in_tray: keep_reminders.0.load(Ordering::Acquire),
     })
 }
@@ -313,11 +335,17 @@ fn detached_chat_record_allowed(record: &serde_json::Value) -> bool {
 async fn desktop_open_chat_window(
     app: tauri::AppHandle,
     runtime: State<'_, Runtime>,
+    drafts: State<'_, DetachedChatDrafts>,
     chat_id: String,
+    draft: Option<String>,
 ) -> Result<(), String> {
     let id = uuid::Uuid::parse_str(&chat_id)
         .map_err(|_| "A saved conversation ID is required.".to_string())?
         .to_string();
+    let draft = draft.unwrap_or_default();
+    if draft.encode_utf16().count() > 12_000 {
+        return Err("The detached Chat draft is too large to transfer safely.".into());
+    }
     let (base_url, token) = {
         let state = runtime.0.lock().map_err(|_| "Runtime state unavailable")?;
         (state.base_url.clone(), state.token.clone())
@@ -351,6 +379,9 @@ async fn desktop_open_chat_window(
     }
     let label = format!("detached-chat-{id}");
     if let Some(window) = app.get_webview_window(&label) {
+        if !draft.is_empty() {
+            return Err("That conversation already has a detached window. Keep this draft in the current pane or move it after closing the other window.".into());
+        }
         update_detached_chat_session(&app, &id, true)?;
         let _ = window.show();
         let _ = window.unminimize();
@@ -377,7 +408,19 @@ async fn desktop_open_chat_window(
         .filter(|character| !character.is_control())
         .take(80)
         .collect::<String>();
-    update_detached_chat_session(&app, &id, true)?;
+    if !draft.is_empty() {
+        drafts
+            .0
+            .lock()
+            .map_err(|_| "Detached Chat draft transfer is unavailable.".to_string())?
+            .insert(id.clone(), (draft, Instant::now()));
+    }
+    if let Err(error) = update_detached_chat_session(&app, &id, true) {
+        if let Ok(mut entries) = drafts.0.lock() {
+            entries.remove(&id);
+        }
+        return Err(error);
+    }
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()));
     #[cfg(target_os = "windows")]
     let builder = builder.additional_browser_args(WINDOWS_SCREEN_CAPTURE_BROWSER_ARGS);
@@ -389,6 +432,9 @@ async fn desktop_open_chat_window(
         .resizable(true)
         .build()
         .map_err(|_| {
+            if let Ok(mut entries) = drafts.0.lock() {
+                entries.remove(&id);
+            }
             let _ = update_detached_chat_session(&app, &id, false);
             "Windows could not create the detached Chat window.".to_string()
         })?;
@@ -1431,6 +1477,7 @@ pub fn run() {
         .manage(DetachedChatSessionLock(Mutex::new(())))
         .manage(DesktopShutdownRequested(AtomicBool::new(false)))
         .manage(KeepRemindersInTray(AtomicBool::new(false)))
+        .manage(DetachedChatDrafts(Mutex::new(HashMap::new())))
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -1816,6 +1863,32 @@ mod tests {
         let closed = update_detached_chat_ids(&full, &full[3], false).unwrap();
         assert_eq!(closed.len(), 7);
         assert!(!closed.contains(&full[3]));
+    }
+
+    #[test]
+    fn detached_draft_transfer_is_one_time_and_expires() {
+        let active = uuid::Uuid::new_v4().to_string();
+        let expired = uuid::Uuid::new_v4().to_string();
+        let mut entries = HashMap::from([
+            (
+                active.clone(),
+                ("keep this draft".to_string(), Instant::now()),
+            ),
+            (
+                expired.clone(),
+                (
+                    "expired draft".to_string(),
+                    Instant::now() - DETACHED_CHAT_DRAFT_TTL,
+                ),
+            ),
+        ]);
+        assert_eq!(
+            take_detached_chat_draft(&mut entries, &active),
+            Some("keep this draft".into())
+        );
+        assert_eq!(take_detached_chat_draft(&mut entries, &active), None);
+        assert_eq!(take_detached_chat_draft(&mut entries, &expired), None);
+        assert!(entries.is_empty());
     }
 
     #[test]
