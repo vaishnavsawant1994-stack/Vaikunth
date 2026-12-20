@@ -17,7 +17,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 
 - Current-source native Vision selected-window preview, local analysis, synthetic-text recognition, and Stop/clear were confirmed by the owner. This was a Tauri development window; installed-package acceptance remains CHAT-O/P. No Gemini Live repeat is needed.
 - Implemented: protected-to-protected private attachment re-encryption with integrity checks and transactional cleanup; unexecuted Agent-plan and validated consented Agent-output rekeying; canonical content/draft/metadata migration; folder-key encryption and scope rekeying for retained inference-recovery inputs; safe refusal for Master Chat references and ordinary linked Knowledge files. Exact-source Windows CI for the recovery-input change passed as run `50648695078`.
-- Remaining: complete and record the derived-data boundary review and installed native privacy/restart acceptance. Master Chat, active-inference, and ordinary linked Knowledge scope changes remain explicitly fail-closed because shared/linked rows are not protected by the folder key. Moving content out before deleting a non-empty protected folder is the supported safe lifecycle. Whole-SQLite encryption is not claimed.
+- The source-level derived-data boundary review is recorded in `CHAT-WORKSPACE-QA.md`; unsupported Master Chat, active-inference, and ordinary linked Knowledge scope changes remain explicitly fail-closed because shared/linked rows are not protected by the folder key. The remaining CHAT-M gate is installed native privacy/restart acceptance. Move content out before deleting a non-empty protected folder. Whole-SQLite encryption is not claimed.
 
 ## Independent next work
 
