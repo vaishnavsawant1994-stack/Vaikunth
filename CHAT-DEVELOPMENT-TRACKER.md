@@ -3093,3 +3093,10 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Created a separate pending synthetic task plan, gracefully closed only the QA app process, and relaunched the same isolated package. Read-only SQLite after restart confirmed run `7f647510-639f-40f2-8a09-13e5aeab247e` and its step remained `awaiting_approval`, with `attempt_count=0`, no record ID, no action receipt, and `PRAGMA integrity_check=ok`. This proves persistence of the pending run across package restart at the database boundary. The application window relaunched, but a terminal window obscured the Agent panel, so post-restart panel redisplay and approval are not claimed.
 - No Undo confirmation was accepted; the synthetic task from the first run remains in the isolated QA database. The cancellation/restart checks used no owner records or cloud services.
 - These results close current-package cancellation and persisted-run restart checks at the database boundary. They do not close UI redisplay after restart, receipt-based Undo in the package, or CHAT-N's broader integration and lifecycle gates. CHAT-N remains **Partial**.
+
+
+## 2026-12-21 CHAT-N exact-source CI reconciliation
+
+- Windows CI run `50695774517` passed for commit `7da9e61c78b7b41cc9ea236c28454c216dd57e14`; the workflow completed backend/frontend checks, Rust/runtime checks, Windows installer build, checksum generation, and artifact upload.
+- Windows CI run `50696133827` passed for exact main HEAD `b0d04e83018ee9a54eb0cf8ee7839c32a07b1c1f` with the same configured checks and installer artifact steps. Application source is unchanged from the packaged interaction baseline; these runs do not prove the specific interactive Agent UI acceptance gates.
+- CHAT-N remains **Partial** for packaged Undo and post-restart Agent-panel redisplay, which are still unverified.
