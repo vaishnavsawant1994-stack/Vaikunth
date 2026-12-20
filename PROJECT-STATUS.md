@@ -1,10 +1,10 @@
 # Current project status - 2026-12-20
 
-**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - latest application source checkpoint `059c19f7a4d49eae98bcd8b720b60abcd7466942` - version baseline v0.7.0.
+**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - latest application source checkpoint `a87067cb4d16f7a783cbdeb9182dd8149b13437f` - version baseline v0.7.0.
 
-**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50573715538` for this source checkpoint was in progress at last check; prior run `50572061126` completed successfully for `a1e0229`. The unsigned QA install is not a release candidate.
+**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50574099394` for this source checkpoint was in progress at last check; prior run `50573715538` passed for `059c19f`. The unsigned QA install is not a release candidate.
 
-**Current requirement registers:** CHAT latest audit: 11/16 phases accepted, four partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, five partial, 61 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
+**Current requirement registers:** CHAT latest audit: 11/16 phases accepted, four partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, six partial, 60 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
 
 **Immediate work:** CHAT-J is accepted: the installed protected MP3/MP4 local-transcription gate passed, installed PNG and page-specific scanned-PDF OCR passed, and prior protected archive/backup evidence remains valid. Tiny-model errors are recorded without an approved accuracy threshold; installer lifecycle remains CHAT-O/P. A packaged VUAE-12-02 synthetic local-dictation-to-preview path also passed, without executing any action; human microphone recognition remains open. CHAT-L native Windows frame capture and local Vision analysis remains unverified because the required Computer Use `node_repl`/`sky` tool is absent. Gemini Live Voice has passed and is not pending. CHAT-M/N/O/P, remaining VUAE/VUWE and approved-platform scope remain unfinished.
 

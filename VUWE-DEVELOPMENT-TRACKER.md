@@ -814,3 +814,11 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Follow-up hardening before the next commit: the async transfer now rechecks the current split ID through its ref after draft-store awaits and re-resolves the target tab, preventing stale closures from closing or overwriting a changed workspace. Re-ran `npm test -- --run` (**295 passed**) and `npm run build` (TypeScript/Vite passed; 688.50 KB JS, 200.06 KB gzip; existing chunk advisory). This correction is not yet covered by GitHub CI.
 
 - Exact-source Windows CI run **50564819414** passed for source `0924cb60ef40579edb6015e5584b6f6746ea373c`; it includes backend/frontend checks, native Rust/runtime checks and unsigned NSIS artifact generation. This still does not supply the missing successful R023 browser interaction or native UI transfer acceptance.
+
+## 2026-12-20 VUWE-R023 Web floating Chat to tab acceptance
+
+- Used isolated current-source Web profile `.local/qa-vuwe-r023-20261220` and two synthetic conversations with canonical IDs `36a021e5-0f64-4209-8b3b-802d9ab97e34` and `8a734e82-4b4a-4f28-9f48-04528d244ee3`.
+- Opened the destination beside the source, entered the synthetic draft `R023 synthetic floating draft survives transfer`, floated the pane, and selected `Move to tab`. The UI reported that canonical identity and unsaved state were kept; the destination opened as a selected tab labeled with an unsaved draft. Its two saved messages remained present. Switching to the source tab and back preserved the exact draft and message history.
+- Backend inspection showed exactly one canonical record and two message rows for each original ID; SQLite integrity was `ok`, FK violations were `0`. The two synthetic records were later moved through the canonical recently-deleted state and purged; isolated DB count for the R023 fixtures returned to `0`.
+- One HTTP 409 occurred only during cleanup when the UI correctly refused to reorganize a Chat while the synthetic draft was unsaved; after saving/clearing state, cleanup completed. The successful transfer itself showed no failure. No AI inference or owner content was used.
+- This accepts only the current-source Web floating split-pane-to-tab route. Main-workspace, tab-group, split-pane and native-window transfer routes plus native UI acceptance remain open. VUWE-R023 is **Partial**, not Accepted.

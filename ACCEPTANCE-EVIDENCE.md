@@ -36,3 +36,8 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 
 - A synthetic image-only two-page PDF was uploaded via the installed protected Files UI and shown as encrypted. Page 1 local extraction returned `PRIVATE SCANNED PAGE ONE QA`; selecting page 2 returned `PRIVATE SCANNED PAGE TWO QA`.
 - The exact synthetic PDF was removed through the UI and the empty state verified. This accepts page-specific installed OCR for this fixture only; other PDF layouts and file lifecycle gates remain open.
+
+### VUWE-R023 Web transfer slice (2026-12-20)
+
+- Current-source isolated Web UI moved a synthetic floating split Chat into a selected tab. The two saved messages and a synthetic unsaved composer draft survived; switching away and back preserved the draft. One canonical record per original Chat remained. SQLite integrity was `ok`, FK violations were `0`, then both fixtures were purged.
+- This is one Web route only. Other transfer destinations and Native acceptance remain open; R023 is Partial.

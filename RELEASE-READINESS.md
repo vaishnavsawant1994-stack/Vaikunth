@@ -2,7 +2,7 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current source checkpoint: `059c19f7a4d49eae98bcd8b720b60abcd7466942`; exact-source CI `50573715538` was in progress at last check. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
+Current source checkpoint: `a87067cb4d16f7a783cbdeb9182dd8149b13437f`; exact-source CI `50574099394` was in progress at last check. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
 
 ## Gate checklist
 

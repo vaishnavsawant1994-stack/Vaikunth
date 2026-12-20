@@ -1,12 +1,12 @@
-﻿# Master To-do - current execution queue
+# Master To-do - current execution queue
 
-**Source checkpoint:** `059c19f7a4d49eae98bcd8b720b60abcd7466942` on `main`; exact-source Windows CI `50573715538` was in progress at last check. Worktree must stay clean after documentation is committed.
+**Source checkpoint:** `a87067cb4d16f7a783cbdeb9182dd8149b13437f` on `main`; exact-source Windows CI `50574099394` was in progress at last check. Worktree must stay clean after documentation is committed.
 
 ## Current phase counts
 
 - CHAT: **11/16 accepted**, 4 partial, 1 pending. CHAT-J is accepted for its consolidated phase scope.
 - VUAE: **73/77 registered requirements accepted**, 4 partial. Package-level VUAE-09 requirement coverage remains incomplete.
-- VUWE: **27/93 reconstructed requirements accepted**, 5 partial, 61 not accepted.
+- VUWE: **27/93 reconstructed requirements accepted**, 6 partial, 60 not accepted.
 - These are different registers; do not add them into an unverified major-package aggregate.
 
 ## CHAT-J - accepted
@@ -21,7 +21,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 
 ## Independent next work
 
-1. Diagnose and accept VUWE-R023 floating-chat “Move to tab” in actual browser interaction; implementation and frontend checks exist, but runtime acceptance is outstanding.
+1. Continue VUWE-R023: current-source Web floating split-to-tab transfer with draft/history retention is now Partial; test remaining Web destinations and Native route.
 2. Continue CHAT-M safe cross-scope move/derived-data boundaries and isolated packaged/restart security checks; whole-SQLite encryption is not claimed.
 3. Continue CHAT-N approved registered-tool workflows, cancellation/recovery and native/package acceptance through the shared Action Engine. Arbitrary code execution remains out of scope.
 4. Continue CHAT-O install/upgrade/reinstall data-preservation, uninstall and backend/token lifecycle checks using an isolated dataset; document the unsigned release decision.

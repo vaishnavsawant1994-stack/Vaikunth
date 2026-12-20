@@ -1,6 +1,6 @@
 # Master Completion Checklist
 
-**Source checkpoint:** `059c19f7a4d49eae98bcd8b720b60abcd7466942` (2026-12-20). Exact-source Windows CI run `50573715538` was in progress at last check; earlier run `50572061126` completed successfully. The package ledger is 11/16 CHAT phases accepted, 4 partial, 1 pending; VUAE 73/77 rows accepted and VUWE 27/93 accepted, 5 partial, 61 not accepted.
+**Source checkpoint:** `a87067cb4d16f7a783cbdeb9182dd8149b13437f` (2026-12-20). Exact-source Windows CI run `50574099394` was in progress at last check; earlier run `50573715538` passed. The package ledger is 11/16 CHAT phases accepted, 4 partial, 1 pending; VUAE 73/77 rows accepted and VUWE 27/93 accepted, 5 partial, 61 not accepted.
 
 This is the package-level execution ledger. Detailed phase requirements remain in the linked CHAT, VUAE and VUWE registers. `ACCEPTED` means the phase/package acceptance recorded by its authoritative tracker; implementation alone is not acceptance.
 
@@ -46,7 +46,7 @@ This is the package-level execution ledger. Detailed phase requirements remain i
 
 ## VUWE - 20 packages
 
-**Reconstructed requirement rows:** 93; `{'Accepted': 27, 'Partial': 5, 'Not accepted': 61}`. Row allocations are explicitly reconstructed, not the historical original spec. Three packages (WM-03, WM-04, WM-17) have all currently registered rows marked Accepted, but broader package integration/release gates remain separately open.
+**Reconstructed requirement rows:** 93; `{'Accepted': 27, 'Partial': 6, 'Not accepted': 60}`. Row allocations are explicitly reconstructed, not the historical original spec. Three packages (WM-03, WM-04, WM-17) have all currently registered rows marked Accepted, but broader package integration/release gates remain separately open.
 
 | ID | Feature | Status | Dependencies / remaining task | Acceptance evidence | Test environment / command | Source / limits |
 |---|---|---|---|---|---|---|
