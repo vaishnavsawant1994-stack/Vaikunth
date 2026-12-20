@@ -212,3 +212,8 @@ The 2026-12-16 open-gates block above is historical and superseded for CHAT-J by
 
 - Provider error diagnostics for protected conversations are now stored under the folder content key. Request activity and recovery APIs decrypt the diagnostic only after protected-chat authorization; legacy plaintext diagnostics are sealed on first authorized read. Scope migration rekeys the error with its canonical inference request.
 - An isolated failed request containing `SYNTHETIC_PROVIDER_ERROR_MARKER` passed: marker absent from raw SQLite and sealed error began with the private envelope prefix; authorized request listing returned the exact diagnostic; protected-to-ordinary-to-protected migration preserved the diagnostic and resealed it on return. Focused lifecycle regressions passed **2/2**. Integrated `scripts/test-all.ps1` passed **553 backend / 296 frontend**, TypeScript/Vite. Desktop tests remain Rust **28/28**, Cargo check, and runtime/security **4/4** from the unchanged desktop-source run. Exact-source Windows CI for this change is pending.
+
+
+## 2026-12-20 CHAT-M protected Agent diagnostics
+
+- Synthetic protected Agent task failure returned its exact diagnostic through the authorized run API while the database stored only a `private1.` encrypted envelope with no marker plaintext. The test explicitly approved the existing private-data export action. The ordinary durable retry/backup regression also passed. Focused Agent tests: **2/2**; integrated `scripts/test-all.ps1`: **554 backend / 296 frontend**, TypeScript/Vite. Desktop source was unchanged; previous desktop validation was Rust **28/28**, Cargo check, runtime/security **4/4**. Exact-source CI pending.

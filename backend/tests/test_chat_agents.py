@@ -1128,6 +1128,31 @@ def test_agent_failed_step_is_durable_retryable_and_survives_backup(api, monkeyp
     assert again.status_code == 200 and again.json()['steps'][0]['result']['task']['id'] == task_id
 
 
+def test_protected_agent_step_errors_are_sealed_at_rest(api,monkeypatch):
+    folder=api.post(P+'/folders',json={'name':'Synthetic protected agent error folder'}).json()
+    configured=api.put(P+f"/folders/{folder['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic agent error phrase'})
+    assert configured.status_code==200,configured.text
+    chat_response=api.post(P+'/chats',json={
+        'title':'Synthetic protected Agent error','messages':[{'role':'user','content':'Prepare one synthetic review task.'}],
+        'meta':{'mode':'agent','local_only':True,'folder':folder['id']}})
+    assert chat_response.status_code==201,chat_response.text
+    chat=chat_response.json()
+    fake_local_planner(monkeypatch,[{'summary':'Synthetic protected plan','tasks':[{'title':'Synthetic task','description':'Synthetic description.'}]}])
+    run_response=plan(api,chat)
+    assert run_response.status_code==200,run_response.text
+    run=run_response.json()
+    def fail_validation(_record):raise HTTPException(422,'SYNTHETIC_PRIVATE_AGENT_ERROR')
+    monkeypatch.setattr(sp,'validate_record',fail_validation)
+    failed=api.post(P+f"/agent-runs/{run['run_id']}/steps/0/approve",json={'revision':chat['revision'],'allow_private_task_export':True})
+    assert failed.status_code==200,failed.text
+    assert failed.json()['steps'][0]['last_error']=='SYNTHETIC_PRIVATE_AGENT_ERROR'
+    with sp.db() as c:
+        raw=c.execute('SELECT last_error FROM chat_agent_steps WHERE run_id=?',(run['run_id'],)).fetchone()['last_error']
+        assert raw.startswith('private1.') and 'SYNTHETIC_PRIVATE_AGENT_ERROR' not in raw
+    visible=api.get(P+f"/agent-runs/{run['run_id']}").json()
+    assert visible['steps'][0]['last_error']=='SYNTHETIC_PRIVATE_AGENT_ERROR'
+
+
 def test_agent_step_schema_migrates_existing_run_without_losing_state(api, monkeypatch):
     fake_local_planner(monkeypatch, [{
         'summary': 'A migration continuity plan.',

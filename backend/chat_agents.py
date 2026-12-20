@@ -323,15 +323,23 @@ def _run(c, run_id):
     folder_id = item['meta']['folder']
     summary = cw.reveal_private_json(c, folder_id, f"agent-run:{run_id}:summary", row['summary'])
     steps = []
-    for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index', (run_id,)):
+    for step in c.execute('SELECT * FROM chat_agent_steps WHERE run_id=? ORDER BY step_index', (run_id,)).fetchall():
         arguments = cw.reveal_private_json(c, folder_id, f"agent-run:{run_id}:step:{step['step_index']}", step['arguments'])
+        last_error=step['last_error'] or ''
+        if folder_id and cw.folder_is_key_protected(c,folder_id) and last_error:
+            error_key=f"agent-run:{run_id}:step-error:{step['step_index']}"
+            if last_error.startswith('private1.'):
+                last_error=cw.reveal_private_json(c,folder_id,error_key,last_error)
+            else:
+                sealed=cw.protect_private_json(c,folder_id,error_key,last_error)
+                c.execute('UPDATE chat_agent_steps SET last_error=? WHERE run_id=? AND step_index=?',(sealed,run_id,step['step_index']))
         record = sp.get_record(c, step['record_id']) if step['record_id'] else None
         action_key = str(uuid.uuid5(uuid.UUID(run_id), f"step:{step['step_index']}"))
         action_receipt = c.execute('SELECT id,status FROM action_receipts WHERE idempotency_key=?', (action_key,)).fetchone()
         steps.append({
             'index': step['step_index'], 'tool': step['tool'],
             'arguments': json.loads(arguments), 'status': step['status'],
-            'attempt_count': step['attempt_count'], 'last_error': step['last_error'],
+            'attempt_count': step['attempt_count'], 'last_error': last_error,
             'result': ({'record': record, 'task': record if step['tool'] == 'create_workspace_task' else None, 'action_receipt_id': action_receipt['id'], 'action_receipt_status': action_receipt['status']} if action_receipt else ({'record':record,'task':record if step['tool']=='create_workspace_task' else None,'action_receipt_id':'','action_receipt_status':''} if record else None)),
         })
     run_status = row['status']
@@ -494,7 +502,8 @@ def approve_step(run_id: str, step_index: int, body: RunDecision, request: Reque
             c.execute('RELEASE SAVEPOINT agent_action')
             message = str(exc.detail) if isinstance(exc, HTTPException) else 'Local task storage failed; review storage and retry.'
             message = message[:500] or 'Local task creation failed.'
-            c.execute("UPDATE chat_agent_steps SET status='failed',record_id=NULL,attempt_count=?,last_error=?,updated=? WHERE run_id=? AND step_index=?", (attempts, message, now, run_id, step_index))
+            stored_error=cw.protect_private_json(c,item['meta']['folder'],f"agent-run:{run_id}:step-error:{step_index}",message)
+            c.execute("UPDATE chat_agent_steps SET status='failed',record_id=NULL,attempt_count=?,last_error=?,updated=? WHERE run_id=? AND step_index=?", (attempts, stored_error, now, run_id, step_index))
             c.execute("UPDATE chat_agent_runs SET status='awaiting_approval',updated=? WHERE run_id=?", (now, run_id))
             module = 'knowledge' if is_note else 'automation' if is_reminder else 'communication' if is_calendar_event else 'workspace'
             audit_action = 'chat_agent_action_failed' if is_note else 'chat_agent_reminder_failed' if is_reminder else 'chat_agent_calendar_event_failed' if is_calendar_event else 'chat_agent_project_failed' if is_project else 'chat_agent_task_failed'
