@@ -58,3 +58,10 @@
 - Detach now refuses while a request/save/page load or unsaved message batch is active. A nonempty draft is not sent to an already-open detached window; the source pane remains available.
 - Validation: frontend tests 295/295; TypeScript and Vite production build passed; Rust tests 28/28. The native QA route reached an existing detached window and exercised the safe refusal. Newly-created-window draft receipt and installed-package transfer remain unverified; R023 stays Partial.
 - Next: run the actual current-source native flow using a conversation with no existing detached window, verify the exact draft appears there and remains absent from persistent draft storage, then close/purge only the synthetic fixtures. Reconcile exact-source CI after the source commit.
+
+## 2026-12-20 - VUWE-R023 current-source native draft transfer accepted
+
+- Repeated the native UI test after closing the previous detached fixture. Opened the saved synthetic conversation in a split pane, typed `R023 one-time draft reaches new native window`, and detached it. The newly created Tauri window showed the exact draft and retained the same two saved messages; the source split pane closed after successful creation.
+- Captured `.local/qa-vuwe-r023-native-cdp-20261220/r023-native-detached-draft-received.png` for sanitized local evidence. The screenshot is not committed.
+- Verified SQLite had 0 persistent draft rows. Purged both synthetic chats via the canonical Chat API; afterward `integrity_check=ok`, foreign-key violations 0, message rows 0 and draft rows 0.
+- This accepts the current-source Tauri detached-window route only. Installed-package transfer still remains open, so VUWE-R023 stays Partial. Source implementation: `d4e7fa6aff74a0422624202ce51338faf535d861`.

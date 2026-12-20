@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source checkpoint:** implementation commit `d4e7fa6aff74a0422624202ce51338faf535d861` on local `main`. Its exact-source Windows CI is pending synchronization. Previous source `37200f3` passed run `50582073040`.
+**Source checkpoint:** pushed HEAD `c2070cceef8660b89202baf83b9a6375585916a6` on `main`, including implementation commit `d4e7fa6`. Exact-source Windows CI run `50584401079` was in progress at last check. Previous source `37200f3` passed run `50582073040`.
 
 ## Current phase counts
 
@@ -20,7 +20,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 
 ## Independent next work
 
-1. Continue VUWE-R023: Web and current-source Tauri grouped-tab transfers, Web split docking, and Web split-to-tab transfer passed with draft/history retention. A one-time native in-memory draft handoff is implemented and Rust-tested. The attempted live route reached an already-open detached window and exercised the safe refusal; the new-window receipt path and installed-package acceptance remain open. Evidence is in `VUWE-DEVELOPMENT-TRACKER.md`.
+1. Continue VUWE-R023: Web and current-source Tauri grouped-tab transfers, Web split docking, Web split-to-tab transfer, and current-source Tauri detached-window transfer passed with draft/history retention. The exact draft appeared in the new native window; SQLite had no draft row, and synthetic fixture cleanup passed integrity/FK checks. Only installed-package transfer remains open. Evidence is in `VUWE-DEVELOPMENT-TRACKER.md`.
 2. CHAT-M focused privacy regressions passed 6/6 for sealed summaries/analysis, no plaintext suggestion writes, protected drafts, locked metadata, unlock-gated semantic retrieval, and protected attachments. Continue safe cross-scope move/derived-data boundaries and isolated packaged/restart checks; whole-SQLite encryption is not claimed.
 3. Continue CHAT-N approved registered-tool workflows, cancellation/recovery and native/package acceptance through the shared Action Engine. Arbitrary code execution remains out of scope.
 4. Continue CHAT-O install/upgrade/reinstall data-preservation, uninstall and backend/token lifecycle checks using an isolated dataset; document the unsigned release decision.
