@@ -359,6 +359,20 @@ def test_inherited_private_folder_status_tracks_ancestor_lock(api):
     reopened=api.get(P+f"/folders/{child['id']}/key-protection")
     assert reopened.json()['unlocked'] is True
 
+def test_deleting_empty_protected_folder_clears_cached_key(api):
+    protected=folder(api,'Synthetic disposable protected folder')
+    phrase='synthetic disposable folder key phrase'
+    configured=api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+    assert configured.status_code==200,configured.text
+    assert chat_workspace.chat_private.cached_unlocked_key(protected['id']) is not None
+
+    removed=api.delete(P+f"/folders/{protected['id']}")
+    assert removed.status_code==200,removed.text
+    assert chat_workspace.chat_private.cached_unlocked_key(protected['id']) is None
+    with chat_workspace.store() as c:
+        assert c.execute('SELECT 1 FROM chat_folders WHERE id=?',(protected['id'],)).fetchone() is None
+        assert c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(protected['id'],)).fetchone() is None
+
 def test_scoped_export_includes_nested_folder_chats_and_excludes_other_folders(api):
     root=folder(api,'Export root');child=folder(api,'Nested export',root['id']);other=folder(api,'Outside export')
     create(api,'Root chat',{'folder':root['id']});create(api,'Nested chat',{'folder':child['id']});create(api,'Outside chat',{'folder':other['id']})

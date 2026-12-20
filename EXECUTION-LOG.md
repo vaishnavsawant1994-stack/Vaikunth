@@ -143,3 +143,9 @@
 - Fixed `/folders/{id}/lock` so an inherited child folder returns HTTP 409 with guidance to lock the key-owning ancestor, rather than reporting a false success while leaving the actual key unlocked. Added a regression that checks refusal, ancestor still unlocked, and ancestor lock propagation.
 - Focused regression passed **1/1**. Full `scripts/test-all.ps1` passed **548 backend / 296 frontend**, TypeScript and Vite (690.41 KB JS / 200.61 KB gzip; existing advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4**.
 - This corrects one API security-state inconsistency but does not complete CHAT-M. Cross-key migration is still securely rejected; protected deletion, full derived-data review, restart and installed-package acceptance remain open.
+
+## 2026-12-20 - protected-folder deletion key-cache cleanup
+
+- Deleting an empty protected folder now evicts its unlocked key from process memory after the folder/key-wrapper deletion commits. Inherited child deletion does not evict an ancestor's key.
+- Focused protected-folder lock/deletion tests passed **2/2**. Full `scripts/test-all.ps1` passed **549 backend / 296 frontend**, TypeScript and Vite (**690.41 KB JS / 200.61 KB gzip**, existing advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4**.
+- CHAT-M stays partial: protected content migration, non-empty protected-scope deletion, derived-data review and installed/restart acceptance remain open.

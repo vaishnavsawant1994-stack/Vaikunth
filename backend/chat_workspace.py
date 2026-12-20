@@ -1656,7 +1656,10 @@ def delete_folder(ident:str,request:Request):
         folder(c,ident)
         if any(json.loads(r[0]).get('parent','')==ident for r in c.execute('SELECT payload FROM chat_folders')) or any(json.loads(r[0]).get('folder','')==ident for r in c.execute('SELECT payload FROM chat_meta')):raise HTTPException(409,'Move chats and subfolders before deleting this folder.')
         if c.execute('SELECT 1 FROM chat_drafts WHERE folder_id=? LIMIT 1',(ident,)).fetchone():raise HTTPException(409,'Clear or move recoverable drafts before deleting this folder.')
-        c.execute('DELETE FROM chat_folders WHERE id=?',(ident,));return {'deleted':True}
+        owns_key=bool(c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(ident,)).fetchone())
+        c.execute('DELETE FROM chat_folders WHERE id=?',(ident,))
+    if owns_key:chat_private.lock_folder(ident)
+    return {'deleted':True}
 
 @router.put('/folders/{ident}/key-protection')
 def configure_folder_key_protection(ident:str,p:FolderProtection,request:Request):
