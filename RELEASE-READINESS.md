@@ -2,7 +2,7 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current pushed checkpoint: `74c4a0431d6edaff980a6313f4f9b413ca70cc2a`; exact-HEAD Windows CI run `50597385188` is in progress. Source implementation commit `6309ef6c83a2727de815d29d1cc53dc0d890775e` CI run `50597294614` is also in progress. Local frontend suite 296/296, focused detached-chat tests 4/4, and TypeScript/Vite passed. The 118.40 MiB isolated NSIS QA package built and passed installed detached-draft collision plus latest-history refresh checks. Previous exact-source run `50595925756` passed for `040bfc4`. The generated artifact is unsigned; these targeted paths do not qualify the integrated release. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
+Current pushed checkpoint: `bc104e94c20ce404df829ba2d24cccd5167015f8`; exact-HEAD Windows CI run `50599352433` is in progress. Earlier source implementation commit `6309ef6c83a2727de815d29d1cc53dc0d890775e` passed run `50597294614`. Local frontend suite 296/296, focused detached-chat tests 4/4, and TypeScript/Vite passed. The 118.40 MiB isolated NSIS QA package built and passed installed detached-draft collision plus latest-history refresh checks. Previous exact-source run `50595925756` passed for `040bfc4`. The generated artifact is unsigned; these targeted paths do not qualify the integrated release. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
 
 ## Gate checklist
 
@@ -24,6 +24,6 @@ Current pushed checkpoint: `74c4a0431d6edaff980a6313f4f9b413ca70cc2a`; exact-HEA
 ## Current known state
 
 - CI can build an unsigned development installer; this is not release qualification.
-- Exact-HEAD Windows CI run `50597385188` is in progress for `74c4a0431d6edaff980a6313f4f9b413ca70cc2a`; run `50597294614` is in progress for source implementation `6309ef6c83a2727de815d29d1cc53dc0d890775e`. Run `50595925756` passed for previous source `040bfc4ca5b71ae2142c8a5153a9ccd474636a6b`, not the current commits. This is build evidence, not integrated release qualification.
+- Exact-HEAD Windows CI run `50599352433` is in progress for `bc104e94c20ce404df829ba2d24cccd5167015f8`; run `50597294614` passed for source implementation `6309ef6c83a2727de815d29d1cc53dc0d890775e`. Run `50595925756` passed for older source `040bfc4ca5b71ae2142c8a5153a9ccd474636a6b`, not the current commit. This is build evidence, not integrated release qualification.
 - Native selected-frame Vision, CHAT-M/N/O and final integrated qualification remain open. A safe isolated local QA build was used without changing the three existing per-user registrations; installer upgrade/reinstall remains untested.
 - The current master checklist intentionally does not declare a completion percentage because the package-level aggregate cannot yet be reconciled from source registers.
