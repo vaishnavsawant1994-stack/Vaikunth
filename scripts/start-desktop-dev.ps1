@@ -1,5 +1,6 @@
 param(
     [string]$DataDir = '',
+    [string]$TauriConfig = '',
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -9,6 +10,15 @@ $env:VAIKUNTH_PROJECT_ROOT = $root
 $env:VAIKUNTH_PYTHON = Join-Path $root '.venv\Scripts\python.exe'
 $env:VAIKUNTH_MODEL = 'llama3.2:latest'
 $desktopData = if ([string]::IsNullOrWhiteSpace($DataDir)) { Join-Path $root '.local\dev\desktop-data' } else { [System.IO.Path]::GetFullPath($DataDir) }
+$env:CARGO_TARGET_DIR = Join-Path $desktopData 'target'
+$tauriConfigPath = ''
+if (-not [string]::IsNullOrWhiteSpace($TauriConfig)) {
+    $tauriConfigPath = (Resolve-Path -LiteralPath $TauriConfig -ErrorAction Stop).Path
+    $localRoot = [System.IO.Path]::GetFullPath((Join-Path $root '.local')) + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $tauriConfigPath.StartsWith($localRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'A custom Tauri config must be stored inside the repository .local directory.'
+    }
+}
 foreach ($name in 'appdata','localappdata','setup','ai','voice','vision','logs') { New-Item -ItemType Directory -Force -Path (Join-Path $desktopData $name) | Out-Null }
 # Tauri and WebView2 resolve application/profile state through these Windows
 # locations. Keep development state in the selected disposable profile, separate
@@ -31,9 +41,13 @@ if ($PrepareOnly) {
         voice = $env:VAIKUNTH_VOICE_DIR
         vision = $env:VAIKUNTH_VISION_DIR
         logs = $env:VAIKUNTH_RUNTIME_LOG_DIR
+        cargo_target = $env:CARGO_TARGET_DIR
+        tauri_config = $tauriConfigPath
     } | ConvertTo-Json -Compress
     return
 }
 Push-Location (Join-Path $root 'web')
-try { npm run desktop:dev; if ($LASTEXITCODE) { throw 'Vaikunth Desktop development session failed.' } }
+$tauriArgs = @('run','desktop:dev')
+if ($tauriConfigPath) { $tauriArgs += @('--','--config',$tauriConfigPath) }
+try { npm @tauriArgs; if ($LASTEXITCODE) { throw 'Vaikunth Desktop development session failed.' } }
 finally { Pop-Location; & (Join-Path $PSScriptRoot 'stop-desktop-dev.ps1') }

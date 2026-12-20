@@ -1,7 +1,7 @@
 ## 2026-12-20 Desktop development profile isolation
 
-- Updated `scripts/start-desktop-dev.ps1` to redirect Windows `APPDATA` and `LOCALAPPDATA`, as well as Vaikunth setup/model/voice/vision/log directories, into the selected `DataDir`. Added `-PrepareOnly` so the profile mapping can be verified without starting an app.
-- Verified `-PrepareOnly` emitted all seven paths under `.local/qa-native-vision-capture`; PowerShell parser validation and `git diff --check` passed. This hardens the QA harness only; it is not native Vision acceptance and does not change CHAT-L status.
+- Updated `scripts/start-desktop-dev.ps1` to redirect Windows `APPDATA` and `LOCALAPPDATA`, Cargo's target directory, and Vaikunth setup/model/voice/vision/log directories into the selected `DataDir`. Optional custom Tauri config is restricted to `.local`. Added `-PrepareOnly` so the full profile mapping can be checked without starting an app.
+- `-PrepareOnly` verified every path and the QA config under `.local/qa-native-vision-capture`; PowerShell parser validation passed. `scripts/test-desktop.ps1` passed Rust **27/27**, Cargo check, and desktop runtime/security **4/4** on this unchanged Rust source. An initial launch attempt hit the shared Cargo executable lock and did not stop the other running Vaikunth process. Rebuilding with the isolated target succeeded; process `vaikunth-desktop.exe` is running from the QA target with window title `Vaikunth Native Vision QA`. A synthetic Edge fixture and local `qwen2.5vl:3b` preference are prepared. Frame selection and actual native Vision analysis are still awaiting UI acceptance, so CHAT-L remains Partial.
 - A brief earlier launch using the previous harness wrote the default Tauri window geometry file before the profile gap was noticed. The app was stopped; that file was left untouched and was not read. Future native acceptance must use the corrected isolated profile.
 
 ## 2026-12-20 CHAT-L native Vision binary IPC response
