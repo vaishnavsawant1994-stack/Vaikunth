@@ -51,7 +51,11 @@ def plan(api, chat, request_id=None, model='synthetic-local:latest'):
 
 
 def test_model_invented_due_is_removed_from_unscheduled_task_and_note_plan(api, monkeypatch):
-    chat=saved(api)
+    chat=api.post(P+'/chats',json={
+        'title':'Explicit two-action synthetic plan',
+        'messages':[{'role':'user','content':'Prepare two local actions in order: create a task to verify the installed supervised workflow, then create a Knowledge note to summarize this synthetic test.'}],
+        'meta':{'mode':'agent','local_only':True},
+    }).json()
     fake_local_planner(monkeypatch,[{
         'summary':'Prepare two local actions.',
         'tasks':[
@@ -74,6 +78,15 @@ def test_model_plan_does_not_strip_dates_when_user_requested_scheduling():
     }]})
     normalized=chat_agents.normalize_model_plan_json(raw,'Create a reminder for this task due tomorrow at 9 AM.')
     assert json.loads(normalized)['tasks'][0]['due']=='2027-01-02T09:00:00Z'
+
+
+def test_explicit_agent_action_count_sets_exact_structured_output_bounds():
+    messages=[{'role':'user','content':'Prepare two local actions in order: create a task, then create a Knowledge note.'}]
+    assert chat_agents.explicit_requested_action_count(messages)==2
+    assert chat_agents.requested_task_limit(messages)==2
+    schema=chat_agents.plan_response_schema(2,2)
+    assert schema['properties']['tasks']['minItems']==2
+    assert schema['properties']['tasks']['maxItems']==2
 
 
 def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatch):

@@ -102,8 +102,27 @@ class AgentPlan(Strict):
         return self
 
 
+def explicit_requested_action_count(messages):
+    """Return a clear user-requested action count when it is one through five."""
+    numbers = {'one': 1, 'single': 1, 'a': 1, 'an': 1, '1': 1,
+               'two': 2, '2': 2, 'three': 3, '3': 3, 'four': 4, '4': 4,
+               'five': 5, '5': 5}
+    count_pattern = re.compile(
+        r'\b(?:exactly\s+)?(one|single|a|an|1|two|2|three|3|four|4|five|5)\s+'
+        r'(?:(?:local|distinct|reviewable|concrete)\s+)*(?:actions?|tasks?|steps?)\b', re.I,
+    )
+    for message in reversed(messages):
+        if message.get('role') == 'user' and isinstance(message.get('content'), str):
+            match = count_pattern.search(message['content'])
+            return numbers[match.group(1).casefold()] if match else None
+    return None
+
+
 def requested_task_limit(messages):
-    """Bound explicit singular task requests to one reviewable proposal."""
+    """Bound plans while preserving clear, explicit user-requested counts."""
+    explicit_count = explicit_requested_action_count(messages)
+    if explicit_count is not None:
+        return explicit_count
     singular = re.compile(r'\b(?:one|single|a|an|1)\s+(?:(?:local|workspace|follow[- ]up|concrete)\s+){0,3}tasks?\b', re.I)
     for message in reversed(messages):
         if message.get('role') == 'user' and isinstance(message.get('content'), str):
@@ -230,9 +249,10 @@ def explicit_singular_project(messages):
             return None
 
 
-def plan_response_schema(max_tasks=5):
+def plan_response_schema(max_tasks=5, min_tasks=1):
     schema = AgentPlan.model_json_schema()
     schema['properties']['tasks']['maxItems'] = max(1, min(5, int(max_tasks)))
+    schema['properties']['tasks']['minItems'] = max(1, min(schema['properties']['tasks']['maxItems'], int(min_tasks)))
     return schema
 
 
