@@ -1359,13 +1359,80 @@ def clear_request_recovery_content(c,chat_id):
     if changed:clear_completed_response_cache(chat_id)
 
 
+def migrate_chat_protection_scope(c,i,previous,next_meta):
+    """Atomically re-encrypt one conversation and its private recovery data."""
+    old_folder=previous.folder;new_folder=next_meta.folder
+    old_scope=protected_folder_ancestor(c,old_folder) if old_folder else ''
+    new_scope=protected_folder_ancestor(c,new_folder) if new_folder else ''
+    if old_scope==new_scope:return
+    if old_scope:private_folder_key(c,old_folder)
+    if new_scope:private_folder_key(c,new_folder)
+    if previous.linked_files or next_meta.linked_files:
+        raise HTTPException(409,'Remove linked attachments before changing a protected conversation scope; attachment-key migration is not available.')
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_attachments'").fetchone() and c.execute('SELECT 1 FROM private_attachments WHERE chat_id=? LIMIT 1',(i,)).fetchone():
+        raise HTTPException(409,'Moving chats with protected attachments requires removing those attachments first; attachment-key migration is not available.')
+    if c.execute("SELECT 1 FROM chat_inference_requests WHERE chat_id=? AND status='running' LIMIT 1",(i,)).fetchone():
+        raise HTTPException(409,'Wait for or cancel active inference before changing a protected conversation scope.')
+    has_agent_runs=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_agent_runs'").fetchone()
+    if has_agent_runs and c.execute('SELECT 1 FROM chat_agent_runs WHERE chat_id=? LIMIT 1',(i,)).fetchone():
+        raise HTTPException(409,'Resolve or remove Agent Chat activity before changing a protected conversation scope.')
+    for table in ('chat_ai_task_actions','chat_ai_record_actions'):
+        if c.execute('SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=?',(table,)).fetchone() and c.execute(f'SELECT 1 FROM {table} a JOIN chat_ai_suggestions s ON s.id=a.suggestion_id WHERE s.chat_id=? LIMIT 1',(i,)).fetchone():
+            raise HTTPException(409,'Undo or retain approved derived records before changing a protected conversation scope.')
+
+    for row in c.execute('SELECT rowid,message_id,content FROM chat_messages WHERE chat_id=?',(i,)).fetchall():
+        content=reveal_chat_content(c,old_folder,row['message_id'],row['content'])
+        stored=protect_chat_content(c,new_folder,row['message_id'],content)
+        c.execute('UPDATE chat_messages SET content=? WHERE chat_id=? AND message_id=?',(stored,i,row['message_id']))
+
+    for row in c.execute('SELECT id,payload FROM chat_versions WHERE chat_id=?',(i,)).fetchall():
+        payload=reveal_private_json(c,old_folder,row['id'],row['payload'])
+        c.execute('UPDATE chat_versions SET payload=? WHERE id=?',(protect_private_json(c,new_folder,row['id'],payload),row['id']))
+
+    for row in c.execute('SELECT * FROM chat_ai_suggestions WHERE chat_id=?',(i,)).fetchall():
+        value=reveal_analysis_payload(c,row)
+        encoded=json.dumps(value,ensure_ascii=False,separators=(',',':'))
+        c.execute('UPDATE chat_ai_suggestions SET payload=? WHERE id=?',(protect_private_json(c,new_folder,f"chat-analysis:{row['id']}",encoded),row['id']))
+
+    for row in c.execute('SELECT * FROM chat_summary_versions WHERE chat_id=?',(i,)).fetchall():
+        value=read_summary_version_payload(c,row)
+        encoded=json.dumps(value,ensure_ascii=False,separators=(',',':'))
+        target=protect_private_json(c,new_folder,f"chat-summary:{row['id']}",encoded) if new_scope else encoded
+        if new_scope:c.execute("UPDATE chat_summary_versions SET source_message_ids='[]',summary=?,source_fingerprint='' WHERE id=?",(target,row['id']))
+        else:c.execute('UPDATE chat_summary_versions SET source_message_ids=?,summary=?,source_fingerprint=? WHERE id=?',(json.dumps(value['source_message_ids']),value['summary'],value['source_fingerprint'],row['id']))
+
+    for row in c.execute('SELECT request_id,result FROM chat_inference_requests WHERE chat_id=?',(i,)).fetchall():
+        value=reveal_inference_result(c,old_folder,row['request_id'],row['result'])
+        c.execute('UPDATE chat_inference_requests SET result=? WHERE request_id=?',(protect_inference_result(c,new_folder,row['request_id'],value),row['request_id']))
+
+    for table in ('chat_append_idempotency','chat_edit_idempotency'):
+        for row in c.execute(f'SELECT key,result FROM {table} WHERE chat_id=?',(i,)).fetchall():
+            value=reveal_private_json(c,old_folder,f"idempotency:{row['key']}",row['result'])
+            c.execute(f'UPDATE {table} SET result=? WHERE key=?',(protect_private_json(c,new_folder,f"idempotency:{row['key']}",value),row['key']))
+
+    for row in c.execute('SELECT draft_id,content,folder_id FROM chat_drafts WHERE chat_id=?',(i,)).fetchall():
+        if row['folder_id']!=old_folder:raise HTTPException(409,'A linked recovery draft has a different folder scope; resolve it before migration.')
+        content=reveal_private_json(c,old_folder,f"draft:{row['draft_id']}",row['content']) if old_scope else chat_private.unprotect_recovery_draft(row['draft_id'],row['content'])
+        stored=protect_private_json(c,new_folder,f"draft:{row['draft_id']}",content) if new_scope else chat_private.protect_recovery_draft(row['draft_id'],content)
+        c.execute('UPDATE chat_drafts SET content=?,folder_id=? WHERE draft_id=?',(stored,new_folder,row['draft_id']))
+
+    record=sp.get_record(c,i)
+    stored=json.loads(c.execute('SELECT payload FROM records WHERE id=?',(i,)).fetchone()['payload'])
+    stored.pop('private_metadata',None)
+    stored.update({'title':record['title'],'tags':record['tags'],'status':'archived' if next_meta.archived or next_meta.deleted else 'active'})
+    if new_scope:
+        secret=json.dumps({'title':record['title'],'tags':record['tags']},ensure_ascii=False)
+        stored['title']='Private conversation';stored['tags']=''
+        stored['private_metadata']=protect_private_json(c,new_folder,f'record-metadata:{i}',secret)
+    c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(stored,ensure_ascii=False),i))
+    clear_completed_response_cache(i)
+
 def set_meta(c,i,m):
     previous=meta(c,i)
-    if c.execute('SELECT 1 FROM chat_meta WHERE id=?',(i,)).fetchone():
-        old_scope=protected_folder_ancestor(c,previous.folder) if previous.folder else ''
-        next_scope=protected_folder_ancestor(c,m.folder) if m.folder else ''
-        if old_scope!=next_scope and (old_scope or next_scope):
-            raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
+    exists=bool(c.execute('SELECT 1 FROM chat_meta WHERE id=?',(i,)).fetchone())
+    old_scope=protected_folder_ancestor(c,previous.folder) if previous.folder else ''
+    next_scope=protected_folder_ancestor(c,m.folder) if m.folder else ''
+    if exists and old_scope!=next_scope and (old_scope or next_scope):migrate_chat_protection_scope(c,i,previous,m)
     preserve_existing_files=unchanged_private_linked_files(c,previous.folder,m.folder,previous.linked_files)
     validate_links(c,m,existing_linked_files=preserve_existing_files)
     payload=m.model_dump(mode='json')
@@ -1375,6 +1442,7 @@ def set_meta(c,i,m):
         public['private_payload']=protect_private_json(c,m.folder,f'chat-meta:{i}',json.dumps(secret,ensure_ascii=False))
         payload=public
     c.execute('INSERT INTO chat_meta VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(i,json.dumps(payload,ensure_ascii=False)))
+    if old_scope!=next_scope:c.execute("INSERT INTO chat_messages_fts(chat_messages_fts) VALUES('rebuild')")
     if not auto_save_enabled(c,m):clear_request_recovery_content(c,i)
 
 def save(c,p,i=None):
@@ -1390,8 +1458,6 @@ def save(c,p,i=None):
         old=conversation(c,i)
         if old['revision']!=p.revision: raise HTTPException(409,'Conversation changed elsewhere; reopen before editing.')
         if old['meta']['deleted'] or old['meta']['archived']: raise HTTPException(409,'Restore this conversation before editing.')
-        if old['meta']['folder']!=p.meta.folder and (folder_is_key_protected(c,old['meta']['folder']) or folder_is_key_protected(c,p.meta.folder)):
-            raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
     validate_links(c,p.meta,existing_linked_files=unchanged_private_linked_files(c,old['meta']['folder'],p.meta.folder,old['meta']['linked_files']) if old else ())
     if i:
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),at,i))
@@ -1833,7 +1899,6 @@ def append_messages(ident:str,p:AppendMessages,request:Request):
         old=conversation(c,ident,include_messages=False)
         if old['revision']!=p.revision:raise HTTPException(409,'Conversation changed elsewhere; reopen before appending.')
         if old['meta']['archived'] or old['meta']['deleted']:raise HTTPException(409,'Restore this conversation before editing.')
-        if p.meta.folder!=old['meta']['folder'] and (folder_is_key_protected(c,p.meta.folder) or folder_is_key_protected(c,old['meta']['folder'])):raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
         if old['message_count']!=p.expected_count:raise HTTPException(409,'Conversation message count changed; reload before appending.')
         validate_links(c,p.meta,existing_linked_files=old['meta']['linked_files'])
         seen=set();rows=[];at=sp.now()
@@ -1873,7 +1938,6 @@ def organize(ident:str,p:Rename,request:Request,include_messages:bool=True):
     with store(True) as c:
         old=conversation(c,ident,include_messages=False)
         if old['revision']!=p.revision:raise HTTPException(409,'Conversation changed; reload first.')
-        if old['meta']['folder']!=p.meta.folder and (folder_is_key_protected(c,old['meta']['folder']) or folder_is_key_protected(c,p.meta.folder)):raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
         validate_stored_marks(c,ident,p.meta,old['message_count']);set_meta(c,ident,p.meta)
         r=sp.Record(module='memory',kind='conversation',title=p.title,content='[]',tags=p.tags,status='archived' if p.meta.archived or p.meta.deleted else 'active')
         c.execute('UPDATE records SET payload=?,updated=? WHERE id=?',(r.model_dump_json(),sp.now(),ident));sp.audit(c,'chat_organized','memory',ident);return conversation(c,ident,include_messages=include_messages)
@@ -3286,9 +3350,6 @@ def bulk_organize(p:Bulk,request:Request):
             if p.action=='move':m.folder=p.folder
             elif p.action=='archive':m.archived=True
             else:m.favorite=True
-            old_scope=protected_folder_ancestor(c,old['meta']['folder']) if old['meta']['folder'] else ''
-            next_scope=protected_folder_ancestor(c,m.folder) if m.folder else ''
-            if p.action=='move' and old_scope!=next_scope and (old_scope or next_scope):raise HTTPException(409,'Moving chats into or out of a key-protected folder requires the protected-content migration workflow, which is not yet available.')
             validate_links(c,m,existing_linked_files=unchanged_private_linked_files(c,old['meta']['folder'],m.folder,old['meta']['linked_files']));pending.append((old,m))
         for old,m in pending:
             set_meta(c,old['id'],m);r=sp.Record(module='memory',kind='conversation',title=old['title'],content='[]',tags=old['tags'],status='archived' if m.archived else 'active')

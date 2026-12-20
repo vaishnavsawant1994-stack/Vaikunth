@@ -1487,8 +1487,12 @@ def test_private_ai_analysis_and_summary_history_are_sealed_and_backup_safe(api,
         c.execute('UPDATE chat_ai_suggestions SET payload=? WHERE id=?',(analysis.model_dump_json(),suggestion['id']))
         c.execute('UPDATE chat_summary_versions SET source_message_ids=?,summary=?,source_fingerprint=? WHERE id=?',(json.dumps(source_ids),'SYNTHETIC_SUMMARY_SECRET',fingerprint,version_id))
         unlocked_meta=chat_workspace.Meta.model_validate(chat['meta']);unlocked_meta.folder=''
-        with pytest.raises(chat_workspace.HTTPException) as blocked_move:chat_workspace.set_meta(c,chat['id'],unlocked_meta)
-        assert blocked_move.value.status_code==409
+        chat_workspace.set_meta(c,chat['id'],unlocked_meta)
+        plain_suggestion=c.execute('SELECT payload FROM chat_ai_suggestions WHERE id=?',(suggestion['id'],)).fetchone()['payload']
+        plain_summary=c.execute('SELECT source_message_ids,summary,source_fingerprint FROM chat_summary_versions WHERE id=?',(version_id,)).fetchone()
+        assert not plain_suggestion.startswith('private1.') and 'SYNTHETIC_SUMMARY_SECRET' in plain_suggestion
+        assert plain_summary['summary']=='SYNTHETIC_SUMMARY_SECRET' and plain_summary['source_message_ids']==json.dumps(source_ids)
+        chat_workspace.set_meta(c,chat['id'],chat_workspace.Meta.model_validate(chat['meta']))
     assert api.get(P+f"/chats/{chat['id']}/analysis").json()['suggestions'][0]['analysis']['summary']=='SYNTHETIC_SUMMARY_SECRET'
     assert api.get(P+f"/chats/{chat['id']}/summaries").json()['versions'][0]['summary']=='SYNTHETIC_SUMMARY_SECRET'
     with sp.db() as c:
@@ -2555,6 +2559,61 @@ def test_inherited_private_chat_metadata_stays_out_of_search_indexes(api):
     unlocked=api.get(P+'/library').json()
     restored=next(item for item in unlocked['chats'] if item['id']==saved['id'])
     assert restored['title']==title and restored['tags']==tags
+
+def test_chat_scope_migration_rekeys_history_versions_and_recovery_drafts(api):
+    source=folder(api,'Synthetic migration source')
+    destination=folder(api,'Synthetic migration destination')
+    plain=folder(api,'Synthetic migration unprotected target')
+    for item,phrase in ((source,'synthetic source migration phrase'),(destination,'synthetic destination migration phrase')):
+        configured=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+        assert configured.status_code==200,configured.text
+    saved=create(api,'Synthetic protected migration title',{'folder':source['id']},tags='synthetic-protected-tag')
+    first=saved['messages'][0]
+    edited=api.patch(P+f"/chats/{saved['id']}/messages/{first['id']}",json={
+        'revision':saved['revision'],'content':'edited protected migration prompt','idempotency_key':str(uuid.uuid4())})
+    assert edited.status_code==200,edited.text
+    current=api.get(P+f"/chats/{saved['id']}").json()
+    assert api.put(P+'/preferences',json={'draft_recovery':True}).status_code==200
+    draft_id=str(uuid.uuid4())
+    draft=api.put(P+f'/drafts/{draft_id}',json={'content':'synthetic migration draft','chat_id':saved['id'],'revision':current['revision']})
+    assert draft.status_code==200,draft.text
+
+    def move(chat,target_folder):
+        metadata=dict(chat['meta']);metadata['folder']=target_folder
+        return api.put(P+f"/chats/{saved['id']}/organize",json={
+            'title':chat['title'],'tags':chat['tags'],'revision':chat['revision'],'meta':metadata})
+
+    moved_out=move(current,plain['id'])
+    assert moved_out.status_code==200,moved_out.text
+    plain_chat=api.get(P+f"/chats/{saved['id']}").json()
+    assert plain_chat['title']=='Synthetic protected migration title'
+    assert plain_chat['tags']=='synthetic-protected-tag'
+    assert plain_chat['messages'][0]['content']=='edited protected migration prompt'
+    assert api.get(P+f'/drafts/{draft_id}').json()['content']=='synthetic migration draft'
+    version_list=api.get(P+f"/chats/{saved['id']}/versions").json()['versions']
+    assert len(version_list)==1 and version_list[0]['messages']==2
+    with chat_workspace.store() as c:
+        version=c.execute('SELECT payload FROM chat_versions WHERE chat_id=?',(saved['id'],)).fetchone()['payload']
+        message=c.execute('SELECT content FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT 1',(saved['id'],)).fetchone()['content']
+        assert not version.startswith('private1.') and message=='edited protected migration prompt'
+
+    moved_back=move(plain_chat,destination['id'])
+    assert moved_back.status_code==200,moved_back.text
+    protected_chat=api.get(P+f"/chats/{saved['id']}").json()
+    assert protected_chat['title']=='Synthetic protected migration title'
+    assert protected_chat['tags']=='synthetic-protected-tag'
+    assert protected_chat['messages'][0]['content']=='edited protected migration prompt'
+    assert api.get(P+f'/drafts/{draft_id}').json()['content']=='synthetic migration draft'
+    assert api.get(P+f"/chats/{saved['id']}/versions").json()['versions'][0]['messages']==2
+    with chat_workspace.store() as c:
+        version=c.execute('SELECT payload FROM chat_versions WHERE chat_id=?',(saved['id'],)).fetchone()['payload']
+        message=c.execute('SELECT content FROM chat_messages WHERE chat_id=? ORDER BY ordinal LIMIT 1',(saved['id'],)).fetchone()['content']
+        record=json.loads(c.execute('SELECT payload FROM records WHERE id=?',(saved['id'],)).fetchone()['payload'])
+        assert version.startswith('private1.') and 'edited protected migration prompt' not in message
+        assert 'Synthetic protected migration title' not in json.dumps(record)
+        assert c.execute("SELECT 1 FROM chat_messages_fts WHERE chat_messages_fts MATCH 'edited protected migration prompt'").fetchone() is None
+        assert c.execute("SELECT 1 FROM chat_info_fts WHERE chat_info_fts MATCH 'Synthetic protected migration title'").fetchone() is None
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
 def test_legacy_private_title_is_migrated_after_folder_unlock(api):
     created=api.post(P+'/folders',json={'name':'Synthetic legacy metadata folder'})

@@ -2833,3 +2833,14 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Added API-level acceptance for a conversation stored in an unkeyed child of a protected parent. It verifies canonical title/tag fields are redacted in the records row, the sensitive markers are absent from message/info/folder FTS, and a full search-index rebuild does not make either marker searchable.
 - The same isolated test locks the ancestor and verifies the child conversation is hidden, then unlocks it and verifies the original title and tags return. Focused regression passed **1/1**. Full local suites passed **550 backend / 296 frontend**, TypeScript/Vite, Rust **28/28**, Cargo check, and runtime/security **4/4**.
 - This strengthens acceptance coverage for inherited protection. CHAT-M still lacks protected-content migration and non-empty-scope deletion, plus complete derived-data review and installed/restart acceptance; it remains Partial.
+
+
+## 2026-12-20 CHAT-M atomic conversation scope migration
+
+- Implemented transactional ordinary/protected conversation-scope migration. Message bodies, versions, suggestion payloads, summary versions, inference results, append/edit idempotency responses, recovery drafts, and private record title/tag metadata are re-encrypted or restored in the destination scope. Canonical conversation/message IDs are retained. Message FTS is rebuilt within the same transaction.
+- Added focused regressions for bidirectional protected migration, content/version/draft/metadata preservation, ciphertext-at-rest, FTS exclusion, SQLite integrity, and existing protected AI summary/backup behavior. Focused tests: **2 passed**; `backend/tests/test_chat_workspace.py`: **162 passed**.
+- Fail-closed boundaries remain for linked attachments, running inference, Agent-run/action references and mismatched draft scope because those linked resources need coordinated migration. CHAT-M remains Partial pending non-empty protected-folder deletion, wider derived-data review, restart and packaged acceptance. No whole-database encryption claim. Integrated verification passed **551 backend / 296 frontend**, TypeScript/Vite, Rust **28/28**, Cargo check, and runtime/security **4/4**. Exact-source Windows CI remains pending.
+
+## 2026-12-20 CHAT-L native Vision owner-confirmed acceptance
+
+- Owner confirmed current-source Tauri Windows Capture Picker selection of a synthetic Notepad window, visible preview, local Qwen result identifying the synthetic text, and Stop clearing the preview and turning Vision off. CHAT-L is accepted for its phase scope. Installed-package lifecycle remains in CHAT-O/P; no screenshot was independently captured.
