@@ -3050,3 +3050,10 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Extended deterministic planning for explicit single-action requests written as `create a task titled …` and `create a Knowledge note titled … with the content: …`. The parser preserves the requested title/content and applies the existing local-action safety policy; actions remain `awaiting_approval` until the user approves.
 - Added parameterized API regressions that fail if Ollama is called for these exact requests and assert tool, title, body and approval state. Agent Chat + Universal Actions suites: **100 passed**.
 - This is implementation/regression evidence for the common exact-title forms; it is not generalized model-planning quality or browser/native package acceptance. CHAT-N remains Partial.
+
+## 2026-12-21 CHAT-N titled-task Web UI acceptance
+
+- In actual current-source Playwright Chromium, created and manually saved a local-only Agent Chat with the request `Create a task titled CHAT-N titled-task UI QA`. The Summary ? Supervised Agent Chat panel displayed the exact requested title as an approval-required Workspace task; it did not use the local model to invent an alternate title.
+- Explicit approval created the canonical task and a completed Action Engine receipt. Confirmed Undo removed the task and retained an `undone` receipt. Browser console errors: **0**.
+- Isolated QA Chat/run cleanup completed; records/runs **0**, receipt `undone`, SQLite integrity `ok`, FK violations **0**. Screenshot: ignored local artifact `output/playwright/chatn-titled-task-ui-qa.png`.
+- This accepts one common titled-task wording through current-source Web UI; it does not qualify general model planning or installed/native behavior. CHAT-N remains Partial.

@@ -355,3 +355,7 @@ In the isolated current-source Web profile, a one-step Agent task plan remained 
 ## 2026-12-21 CHAT-N common titled task/note request fidelity
 
 Current source now recognizes common explicit single-action requests with `task titled …` and `Knowledge note titled … with the content: …` wording. Exact titles and note content are preserved deterministically, with the existing safety policy and per-action approval unchanged. Parameterized API regressions confirm the local planner is not called and the action remains pending. Agent Chat + Universal Actions suites: `100 passed`. This is not evidence of generalized model-plan quality or packaged/native UI acceptance.
+
+## 2026-12-21 CHAT-N titled-task Web UI acceptance
+
+Actual current-source Playwright Chromium used a saved local-only Agent Chat with `Create a task titled CHAT-N titled-task UI QA`. The Supervised Agent panel preserved the exact title, required approval, created the canonical task with a completed Action Engine receipt, and Undo removed the task while retaining an `undone` receipt. Browser console errors: `0`; isolated Chat/run removed; records/runs `0`; DB integrity `ok`; FK violations `0`. Screenshot: ignored local artifact `output/playwright/chatn-titled-task-ui-qa.png`. This is one exact Web path, not generalized model planning or native/package acceptance.
