@@ -1,8 +1,8 @@
 # Current project status - 2026-12-20
 
-**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - current pushed source `aaa6466b2f53436174ce8ce2724167a6303829fe` - version baseline v0.7.0.
+**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - current pushed source `454e93a6490ba83884808083cd240f14dc5b8131` - version baseline v0.7.0.
 
-**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50616476409` for current HEAD is queued. Exact-source CI `50614705181` passed on preceding commit `45a78ee`, before the latest frontend transfer-gate changes. The unsigned QA install is not a release candidate.
+**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50616601629` for current HEAD is in progress with backend tests running. Exact-source CI `50614705181` passed on preceding commit `45a78ee`, before the latest frontend transfer-gate changes. The unsigned QA install is not a release candidate.
 
 **Current requirement registers:** CHAT: 12/16 phases accepted, three partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, six partial, 60 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
 
