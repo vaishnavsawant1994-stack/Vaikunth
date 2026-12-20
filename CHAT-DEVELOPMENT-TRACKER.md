@@ -1,3 +1,9 @@
+## 2026-12-20 Desktop development profile isolation
+
+- Updated `scripts/start-desktop-dev.ps1` to redirect Windows `APPDATA` and `LOCALAPPDATA`, as well as Vaikunth setup/model/voice/vision/log directories, into the selected `DataDir`. Added `-PrepareOnly` so the profile mapping can be verified without starting an app.
+- Verified `-PrepareOnly` emitted all seven paths under `.local/qa-native-vision-capture`; PowerShell parser validation and `git diff --check` passed. This hardens the QA harness only; it is not native Vision acceptance and does not change CHAT-L status.
+- A brief earlier launch using the previous harness wrote the default Tauri window geometry file before the profile gap was noticed. The app was stopped; that file was left untouched and was not read. Future native acceptance must use the corrected isolated profile.
+
 ## 2026-12-20 CHAT-L native Vision binary IPC response
 
 - Changed the native one-frame capture command to return a raw Tauri IPC `ArrayBuffer` response. The Vision UI now consumes that buffer directly as an in-memory JPEG `File`; cancellation returns an empty buffer. This avoids JSON number-array serialization of image bytes and keeps the frame transient. Browser capture and explicit Analyze/local-vs-cloud policy are unchanged.
