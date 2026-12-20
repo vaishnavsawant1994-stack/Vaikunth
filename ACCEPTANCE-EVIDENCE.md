@@ -14,3 +14,10 @@
 | Local regression evidence | CHAT/VUAE/VUWE trackers | Counts are from different source checkpoints; always label exact source and do not combine as one current full-suite result.
 
 Sanitized screenshots, synthetic profiles and generated installer artifacts are local ignored QA artifacts unless explicitly linked by a committed evidence entry. Never commit private data, credentials, real owner screenshots or local databases.
+
+### CHAT-J installed MP4 preview slice (2026-12-20)
+
+- In the existing isolated side-by-side installed QA profile, uploaded a synthetic 22,404-byte audio-only MP4 through the actual protected Files UI. It appeared as encrypted private media.
+- Opened Preview in the installed UI; the protected blob-backed media player reached `readyState=4`, duration 2.919229 seconds, and `paused=false` after play initiation. The fixture has an AAC audio stream and no video stream. Audible output and completed playback were not confirmed, so only preview/player initialization is accepted.
+- Removed that exact synthetic attachment through the UI confirmation; the UI reported removal and its row disappeared.
+- This does not close CHAT-J. Packaged OCR, audible media playback, wider formats, generated/archive/backup attachment cases, installer upgrade/reinstall acceptance, and remaining evidence stay open.

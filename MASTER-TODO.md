@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source baseline:** `a1e0229670619c7d587fa11f3cc6b089106bad14`, `main`; exact-source Windows CI `50572061126` was in progress at last check. Its parent source `692055eb929242ced9e3dd4238c6a45a4d0287db` CI `50571728018` was also in progress; prior `b2a22e7415f7ce9bbeb31a62682c4931368decaa` CI `50570421369` passed.
+**Source baseline:** `8ed67bbed598de256c71cf57cd17f73a737c24c1`, `main`; exact-source Windows CI `50572712999` remains in progress. Source CI `50571728018` for `692055e` passed; CI status for `50572061126` remains in progress.
 
 ## Active package: CHAT-J - installed protected MP3/MP4
 
@@ -8,9 +8,9 @@
 2. Side-by-side current-user install (done): uniquely identified `Vaikunth CHAT-J QA`, separate Start Menu folder, install path `web/.local/qa-chatj-installed-current/app`; installer SHA-256 `B30C3212CE3CAA3AEF858791049B7610935B95AADB03D213E6A04935604FEF07`. Existing per-user registrations were preserved. App and bundled backend launched with separate setup, voice, vision, logs, and WebView data paths.
 3. Passed in the isolated installed QA package: Whisper Tiny was downloaded using the app UI; a local-only synthetic protected Chat used installed Qwen; synthetic MP3 (24,076 bytes) and audio-only MP4 (22,404 bytes) uploaded into encrypted private Files; both `/api/voice/transcribe` requests returned `200` with no cloud requests. MP3 decrypted download via the installed backend was `200`, byte-identical to source SHA-256. Tiny-model transcripts were inaccurate (`make unlocal...` / `make us local...`), so format/routing/privacy path passed but transcription accuracy did not.
 4. Passed privacy/lifecycle checks: transcript text was transient and absent from searchable DB text; private attachment metadata used encrypted `v1.` envelopes and blobs had `VPA1` prefix with plaintext absent; folder lock cleared the open view; locked conversation-message and attachment-download reads returned `423`; UI removal plus API cleanup left zero private attachments/files. SQLite `integrity_check=ok`, FK violations `0`. The disposable profile currently retains one synthetic protected folder/key and one synthetic Chat with two encrypted messages; no owner data is present.
-5. Still pending for CHAT-J: packaged OCR, supported media preview/playback breadth, other generated/archive/backup attachment cases, exact CI artifact install/upgrade/reinstall lifecycle, full QA-profile cleanup, and transcription-quality acceptance. This slice does not close CHAT-J or CHAT-O.
+5. Still pending for CHAT-J: packaged OCR; audible playback completion and remaining format coverage (protected MP4 player initialization/play initiation was observed, but audio was not confirmed); other generated/archive/backup attachment cases; exact CI artifact install/upgrade/reinstall lifecycle; full QA-profile cleanup; and transcription-quality acceptance. This slice does not close CHAT-J or CHAT-O.
 5. Update CHAT-J tracker and acceptance rows only for the passed scenario; run focused tests if source changes, then full suites before closing the package.
-
+6. Installed media preview follow-up: protected synthetic audio-only MP4 was uploaded, preview/player initialized, and play was initiated (readyState=4, paused=false); the exact synthetic attachment was removed through the UI. Audible output was not confirmed, so this does not pass full playback acceptance.
 ## Additional verified sub-gate: VUAE-12-02 - packaged Action Desk dictation
 
 - The isolated installed app used Whisper Tiny and a synthetic eSpeak MediaStream to populate the real Action Desk dictation field; preview parsed the reminder correctly. Preview was not executed; action receipts remain `0`. Human microphone acceptance remains open; see `VUAE-ACCEPTANCE-REGISTER.md` and the dated tracker entry.
@@ -45,3 +45,5 @@
 ## Current owner action
 
 Native Vision requires a person to select the synthetic QA window in the Windows capture picker if UI automation cannot access that picker. Do not use an owner screen or sensitive window.
+
+6. Installed media preview follow-up: the protected synthetic audio-only MP4 was uploaded, its installed Files preview/player initialized and accepted play initiation (`readyState=4`, `paused=false`), then removed through the UI. Audible output was not confirmed. This narrows the MP4 preview gate but does not close CHAT-J or its remaining format/OCR/archive/backup gates.
