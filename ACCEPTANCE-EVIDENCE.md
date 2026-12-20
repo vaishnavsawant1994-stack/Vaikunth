@@ -3,6 +3,7 @@
 | Evidence area | Current source | Latest evidence / boundary |
 |---|---|---|
 | CHAT-J installed attachments | `CHAT-DEVELOPMENT-TRACKER.md` dated entries; `CHAT-WORKSPACE-QA.md` | Consolidated CHAT-J phase is recorded Accepted after installed protected MP3/MP4 local transcription, protected PNG OCR, scanned-PDF page-specific OCR, archive/backup and focused restore evidence. Tiny-model transcript errors have no approved numeric threshold. Installer lifecycle remains CHAT-O/P; wider security boundaries remain CHAT-M. |
+| VUWE-R023 native detached draft transfer | `VUWE-DEVELOPMENT-TRACKER.md` dated entry; Rust unit suite | One-time in-memory draft handoff and duplicate-window refusal are implemented; Rust tests pass. A live new-window draft receipt and installed-package transfer have not passed, so R023 remains Partial. |
 | CHAT-L Live Voice | CHAT tracker 2026-12-20 entry | Real Gemini Live call completed; user confirmed audible reply. Do not list Gemini Live as pending.
 | CHAT-L native Vision | CHAT tracker 2026-12-20 entries | Native Graphics Capture source/encoding/raw IPC are implemented and unit/build checked; no selected frame + local model answer observed. Acceptance remains open.
 | VUAE-12-02 packaged Action Desk | `VUAE-ACCEPTANCE-REGISTER.md`, `VUAE-DEVELOPMENT-TRACKER.md`, `qa-evidence/vuae-action-dictation-installed-synthetic-2026-12-20.png` | Installed package synthetic eSpeak stream passed local Whisper dictation into Action Desk; local preview parsed correctly and was not executed. Human mic capture remains open; item remains Partial.

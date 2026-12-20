@@ -51,3 +51,10 @@
 - Stopped the Tauri process owned by the isolated QA launch. Verified its WebView debug port closed. Closed only the synthetic Notepad window launched for this test. Owner profiles and unrelated Vaikunth processes were left untouched.
 - Microsoft documents `GraphicsCapturePicker.PickSingleItemAsync` as a UI-thread API. The current `windows-capture` 2.0.1 wrapper creates its own hidden owner window and message pump on the capture worker; whether this satisfies the API threading requirement is not established. The diagnosis is open, not a confirmed root cause.
 - No source change was kept from an experimental draft because it lacked a correct capture-item handoff and had not compiled or passed UI testing. CHAT-L remains Partial; the next fix must preserve Windows user-mediated selection and add observable cancellation/error completion.
+
+## 2026-12-20 - VUWE-R023 native detached-window draft handoff implementation
+
+- Added a one-time in-memory native draft handoff keyed to canonical conversation ID, with a 60-second expiry and 12,000 UTF-16 code-unit bound. The matching detached WebView consumes it through runtime config. No draft is written to disk or included in URLs or logs.
+- Detach now refuses while a request/save/page load or unsaved message batch is active. A nonempty draft is not sent to an already-open detached window; the source pane remains available.
+- Validation: frontend tests 295/295; TypeScript and Vite production build passed; Rust tests 28/28. The native QA route reached an existing detached window and exercised the safe refusal. Newly-created-window draft receipt and installed-package transfer remain unverified; R023 stays Partial.
+- Next: run the actual current-source native flow using a conversation with no existing detached window, verify the exact draft appears there and remains absent from persistent draft storage, then close/purge only the synthetic fixtures. Reconcile exact-source CI after the source commit.
