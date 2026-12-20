@@ -2737,3 +2737,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - Tested the real current-source Web Vision UI with a deliberately deferred `getDisplayMedia` promise: the screen chooser request became pending, the user-facing Cancel control remained enabled, cancellation was shown, and when the synthetic late stream resolved its track `stop()` ran once and the app showed no active source. This is a lifecycle/control regression test, not evidence that the native WebView2 picker works.
 - Focused Vision capture tests: **4/4 passed**. After the follow-up UI state refinement, full frontend suite: **290/290 passed**. TypeScript and Vite production build passed (**683.93 KB JS / 198.75 KB gzip**; existing chunk-size advisory).
 - Native Windows screen/window Vision still has no verified picker or analyzed frame. CHAT-L remains Partial for this specific native Vision gate. Gemini Live Voice remains passed in Web with the user's audible confirmation; it is not pending.
+# 2026-12-20 CHAT-J side-by-side installed QA setup
+
+- Exact-source Windows CI run `50566679015` for `09f1bee14b223efaaa78c301a5469578552dc6ed` passed. Its unsigned installer was rebundled with a unique QA product/identifier and Start Menu folder, then installed per-user at `web/.local/qa-chatj-installed-current/app`. Installer SHA-256: `B30C3212CE3CAA3AEF858791049B7610935B95AADB03D213E6A04935604FEF07`.
+- The isolated installed executable and bundled backend launched with separate setup, voice, vision, logs, and WebView2 data directories. Existing per-user application registrations were left intact. CDP confirmed the installed WebView title and local Chat shell.
+- A scripted UI click stalled and no media operation was performed. This is install/startup-isolation evidence only; protected MP3/MP4 upload/transcription, cleanup, and installed media acceptance remain open. CHAT-J remains Partial; v0.8 remains unqualified.
+

@@ -1,13 +1,13 @@
 # Master To-do - current execution queue
 
-**Source baseline:** `0924cb60ef40579edb6015e5584b6f6746ea373c`, `main`; exact-source Windows CI `50564819414` passed and produced an unsigned installer artifact (118,905,628 bytes, SHA-256 `30eb99ff5df63d46a6e8a18cbf881e4186ae6cfdcb996992930ffd8d6521b803`).
+**Source baseline:** `09f1bee14b223efaaa78c301a5469578552dc6ed`, `main`; exact-source Windows CI `50566679015` passed. Its unsigned artifact was safely installed side-by-side in a disposable current-user profile; protected media workflow acceptance is still open.
 
 ## Active package: CHAT-J - installed protected MP3/MP4
 
-1. Fetch and hash-check the exact-source installer artifact (done: run `50559750169`; local ZIP SHA-256 `7DE996C571318B811C2790DF35BF9CDD4959E4009C148A58FA69A5D670AC1319` matches GitHub). Before running NSIS, establish a side-by-side install method that preserves three existing per-user registrations and the IDE-open CHAT-I install. No installer was launched.
-2. Install/use it only in a new per-user disposable profile with isolated install/data/WebView/backend paths; do not reuse or overwrite the IDE-open `qa-chat-i-installer-current` directory.
-3. Use synthetic protected Chat/folder and synthetic MP3/MP4 fixtures; verify upload, ciphertext at rest, unlocked round-trip, local Whisper transcription, no cloud requests, no Knowledge persistence, locked-folder denial, removal/journal cleanup and SQLite integrity.
-4. After a safe side-by-side install is established, delete only synthetic records using the app UI/API and verify profile integrity; capture sanitized evidence.
+1. Fetch and verify exact-source CI artifact (done: run `50566679015`; CI completed successfully).
+2. Side-by-side current-user install (done): uniquely identified `Vaikunth CHAT-J QA`, separate Start Menu folder, install path `web/.local/qa-chatj-installed-current/app`; installer SHA-256 `B30C3212CE3CAA3AEF858791049B7610935B95AADB03D213E6A04935604FEF07`. Existing per-user registrations were preserved. App and bundled backend launched with separate setup, voice, vision, logs, and WebView data paths.
+3. Still pending: use synthetic protected Chat/folder and synthetic MP3/MP4 fixtures; verify upload, ciphertext at rest, unlocked round-trip, local Whisper transcription, no cloud requests, no Knowledge persistence, locked-folder denial, removal/journal cleanup and SQLite integrity.
+4. Installed WebView responds to loopback CDP inspection, but the current scripted click path hangs. No protected-media UI/API operation was submitted, and no media acceptance is claimed. Diagnose a reliable owned-app interaction route before proceeding; then delete only synthetic records and capture sanitized evidence.
 5. Update CHAT-J tracker and acceptance rows only for the passed scenario; run focused tests if source changes, then full suites before closing the package.
 
 ## Next package: CHAT-L - native Windows Vision
