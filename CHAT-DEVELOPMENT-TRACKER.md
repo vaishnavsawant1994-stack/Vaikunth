@@ -2819,7 +2819,7 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 ## 2026-12-20 CHAT-M inherited-folder lock semantics
 
 - The lock API previously returned `locked: true` for a child folder that inherited its key from a protected ancestor, even though it only removed a nonexistent child-key cache entry and left the ancestor key unlocked. The API now returns HTTP 409 with explicit guidance to lock the protecting ancestor; direct key-owner folders continue to lock normally.
-- Added a regression proving an inherited-child lock is refused and the ancestor remains unlocked until explicitly locked; the existing checks then verify descendants report locked. Focused test passed **1/1**. Full local checks passed: **548 backend / 296 frontend**, TypeScript/Vite, Rust **28/28**, Cargo check, and desktop runtime/security **4/4**.
+- Added a regression proving an inherited-child lock is refused and the ancestor remains unlocked until explicitly locked; the existing checks then verify descendants report locked. Focused test passed **1/1**; complete `backend/tests/test_chat_workspace.py` passed **166/166**. Full local checks passed: **548 backend / 296 frontend**, TypeScript/Vite, Rust **28/28**, Cargo check, and desktop runtime/security **4/4**.
 - This is an API correctness/security improvement; CHAT-M remains Partial for protected-scope migration/deletion, full derived-data review, restart and installed-package acceptance. Cross-key migration continues to fail closed rather than risk unreadable data; whole-SQLite encryption is not claimed.
 
 ## 2026-12-20 CHAT-M protected-folder deletion key-cache cleanup
@@ -2869,5 +2869,11 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 
 ## 2026-12-20 CHAT-M protected folder relocation and cleanup
 
-- Added end-to-end API/database regression for moving a synthetic chat from one protected folder to another, deleting the now-empty source folder, and verifying source key-wrapper/cache removal while destination content still decrypts exactly. SQLite integrity `ok`, foreign-key check empty; focused test passed **1/1**. This establishes safe move-then-delete. Direct deletion of a non-empty folder remains rejected to prevent data loss.
+- Added end-to-end API/database regression for moving a synthetic chat from one protected folder to another, deleting the now-empty source folder, and verifying source key-wrapper/cache removal while destination content still decrypts exactly. SQLite integrity `ok`, foreign-key check empty; Focused test passed **1/1**; complete `backend/tests/test_chat_workspace.py` passed **166/166**. This establishes safe move-then-delete. Direct deletion of a non-empty folder remains rejected to prevent data loss.
 - CHAT-M remains Partial for full derived-data review and packaged/restart acceptance; no whole-database encryption claim.
+
+
+## 2026-12-20 CHAT-M protected-chat process restart acceptance
+
+- Added a genuine separate-process regression over an isolated temporary database. The first Python process creates protected synthetic content and exits; a second process opens the same profile with no folder key in memory. The folder is locked, the chat endpoint returns 423, explicit passphrase unlock succeeds, and exact history is restored. SQLite raw content excludes the marker; integrity `ok`, foreign-key check empty. Focused test passed **1/1**; complete `backend/tests/test_chat_workspace.py` passed **166/166**.
+- This closes only current-source backend process-restart behavior; packaged/native restart, install/upgrade lifecycle and other security boundaries remain. CHAT-M remains Partial and v0.8 unqualified.

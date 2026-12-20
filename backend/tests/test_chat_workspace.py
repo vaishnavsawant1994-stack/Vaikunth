@@ -1089,6 +1089,48 @@ def test_normalized_thousand_message_history_pages_and_survives_restart(api,tmp_
     restored=api.post(P+f'/chats/{ident}/versions/{version_id}/restore',params={'include_messages':'false'},json={'revision':current['revision']})
     assert restored.status_code==200 and restored.json()['message_count']==1000 and restored.json()['messages']==[]
 
+def test_protected_folder_requires_unlock_after_real_process_restart(tmp_path):
+    state=tmp_path/'separate-process-private-state'
+    env=os.environ.copy();env['VAIKUNTH_SETUP_DIR']=str(state)
+    root=Path(__file__).resolve().parents[2]
+    create_script='''
+import json
+from fastapi.testclient import TestClient
+from backend import main
+p='/api/chat-workspace'
+with TestClient(main.app) as c:
+ f=c.post(p+'/folders',json={'name':'Synthetic process restart folder'}).json()
+ protected=c.put(p+f"/folders/{f['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic process restart phrase'})
+ assert protected.status_code==200,protected.text
+ chat=c.post(p+'/chats',json={'title':'Synthetic restart protected chat','messages':[{'role':'user','content':'SYNTHETIC_PRIVATE_RESTART_MARKER'}],'meta':{'folder':f['id']}})
+ assert chat.status_code==201,chat.text
+ print(json.dumps({'folder':f['id'],'chat':chat.json()['id']}))
+'''
+    created=subprocess.run([sys.executable,'-c',create_script],cwd=root,env=env,capture_output=True,text=True,timeout=40)
+    assert created.returncode==0,created.stderr
+    ids=json.loads(created.stdout.strip().splitlines()[-1])
+    verify_script='''
+import json,sys
+from fastapi.testclient import TestClient
+from backend import main
+p='/api/chat-workspace';folder_id,chat_id=sys.argv[1:]
+with TestClient(main.app) as c:
+ status=c.get(p+f'/folders/{folder_id}/key-protection')
+ locked=c.get(p+f'/chats/{chat_id}')
+ unlocked=c.post(p+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic process restart phrase'})
+ chat=c.get(p+f'/chats/{chat_id}')
+ print(json.dumps({'unlocked_before':status.json()['unlocked'],'locked_status':locked.status_code,'unlock_status':unlocked.status_code,'content':chat.json()['messages'][0]['content']}))
+'''
+    restarted=subprocess.run([sys.executable,'-c',verify_script,ids['folder'],ids['chat']],cwd=root,env=env,capture_output=True,text=True,timeout=40)
+    assert restarted.returncode==0,restarted.stderr
+    result=json.loads(restarted.stdout.strip().splitlines()[-1])
+    assert result=={'unlocked_before':False,'locked_status':423,'unlock_status':200,'content':'SYNTHETIC_PRIVATE_RESTART_MARKER'}
+    with sqlite3.connect(state/'platform.sqlite3') as c:
+        raw=c.execute('SELECT content FROM chat_messages WHERE chat_id=?',(ids['chat'],)).fetchone()[0]
+        assert 'SYNTHETIC_PRIVATE_RESTART_MARKER' not in raw
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+        assert not c.execute('PRAGMA foreign_key_check').fetchall()
+
 def test_chat_create_retry_is_idempotent(api):
     key='request-retry-123';payload={'title':'Retry-safe','messages':[{'role':'user','content':'once'}],'idempotency_key':key}
     first=api.post(P+'/chats',json=payload);retry=api.post(P+'/chats',json=payload)

@@ -222,3 +222,8 @@ The 2026-12-16 open-gates block above is historical and superseded for CHAT-J by
 ## 2026-12-20 CHAT-M protected-folder relocation and cleanup acceptance
 
 - Synthetic protected conversation moved between two separately keyed folders using the migration path; its messages/title/tags remained intact. The source folder became empty and was deleted through the supported folder endpoint. Its database key wrapper and cached key were gone afterward; the destination chat still decrypted the exact original history. SQLite integrity `ok`, foreign-key check empty. Focused test `test_protected_folder_can_be_deleted_after_moving_its_chat_scope` passed **1/1**. Direct deletion of a non-empty folder remains correctly rejected; this acceptance verifies the safe move-then-delete lifecycle, not destructive cascading deletion.
+
+
+## 2026-12-20 CHAT-M protected data separate-process restart acceptance
+
+- A two-process isolated test used a temporary `VAIKUNTH_SETUP_DIR`. Process one created a passphrase-protected folder and synthetic chat; process two reopened the same database with no inherited in-memory key. The folder reported locked and chat read returned HTTP **423** until explicit unlock; after unlock the exact message returned. Raw SQLite contained no synthetic marker; integrity `ok`, foreign-key check empty. `test_protected_folder_requires_unlock_after_real_process_restart` passed **1/1**; complete `backend/tests/test_chat_workspace.py` passed **166/166**. This is real backend process restart evidence, not installed-package restart acceptance.

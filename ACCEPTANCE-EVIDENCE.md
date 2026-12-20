@@ -1,4 +1,4 @@
-﻿# Acceptance evidence index
+# Acceptance evidence index
 
 | Evidence area | Current source | Latest evidence / boundary |
 |---|---|---|
@@ -32,7 +32,7 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 
 ### CHAT-J installed protected OCR slice (2026-12-20)
 
-- Uploaded a generated synthetic 900Ã—220 PNG through the installed protected Files UI; its metadata row showed it was encrypted. Local `Extract text locally` returned the exact fixture phrase, `VAIKUNTH PRIVATE OCR QA 2026`.
+- Uploaded a generated synthetic 900×220 PNG through the installed protected Files UI; its metadata row showed it was encrypted. Local `Extract text locally` returned the exact fixture phrase, `VAIKUNTH PRIVATE OCR QA 2026`.
 - Removed the exact fixture through the UI and observed the empty private attachments state. This accepts only the installed protected PNG OCR workflow; scanned PDF/page OCR and wider file lifecycle are still open.
 
 ### CHAT-J installed scanned-PDF page OCR slice (2026-12-20)
@@ -63,3 +63,5 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 | CHAT-M protected Agent diagnostics | CHAT tracker/QA 2026-12-20; `test_protected_agent_step_errors_are_sealed_at_rest` | With explicit private-action export approval, a synthetic Agent failure diagnostic was absent from SQLite plaintext, present in the authorized run response, and the existing retry/backup test stayed green. Focused tests 2/2; integrated 554 backend/296 frontend, TypeScript/Vite passed. Exact-source CI pending. |
 
 | CHAT-M protected-folder relocation and cleanup | CHAT tracker/QA 2026-12-20; `test_protected_folder_can_be_deleted_after_moving_its_chat_scope` | Synthetic conversation moved between separate protected keys, source folder was deleted after becoming empty, source cached key/wrapper removed, and destination history decrypted intact. SQLite integrity `ok`, no FK violations. Focused 1/1. Non-empty direct delete remains refused. |
+
+| CHAT-M protected process restart | CHAT tracker/QA 2026-12-20; `test_protected_folder_requires_unlock_after_real_process_restart` | Two separate Python processes shared only a temporary profile; process two started locked, denied chat read with 423, then returned exact content after explicit passphrase unlock. SQLite marker absent, integrity `ok`, no FK violations. Focused 1/1; complete Chat workspace module 166/166. This does not establish installed-package restart acceptance. |
