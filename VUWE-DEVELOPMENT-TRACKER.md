@@ -7,6 +7,7 @@ A recount of all 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` records 
 - In a disposable current-source Web profile, created a synthetic tab group through the workspace command palette, opened two synthetic saved conversations as tabs, assigned both tabs to the group, and opened the target beside the source.
 - Entered the synthetic draft `R023 synthetic group draft survives floating transfer` in the target pane, floated it, and selected `Move to tab`. The UI reported that the existing canonical conversation tab was used and unsaved state was kept. The moved target tab remained in `R023 QA Group`; its draft and original saved message were still present after transfer.
 - At cleanup, all four R023 fixtures in the isolated profile (including two leftover fixtures from an earlier interrupted run) were soft-deleted and purged through the Chat API. SQLite reported zero R023 fixture records, `integrity_check=ok`, and no foreign-key violations. No model inference or owner content was used.
+- Sanitized local runtime screenshot: `.playwright-cli/page-2026-12-20T03-41-24-487Z.png` (the tab-group target is selected and the post-transfer draft/status are visible). The screenshot is a local QA artifact and is not committed.
 - VUWE-R023 remains **Partial**. This extends Web tab-group evidence; native transfer/window acceptance remains open. Exact-source Windows CI run **50575938299** for `cb960a2f9c5ceb5762396a4279234c93da15c8cf` was still in progress at the time of this entry.
 
 # 2026-12-19 WM-18 desktop runtime launch-gate and token-log regression (R079)

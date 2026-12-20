@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source checkpoint:** `cb960a2f9c5ceb5762396a4279234c93da15c8cf` on `main`; exact-source Windows CI `50575938299` is in progress. Worktree must stay clean after documentation is committed.
+**Source checkpoint:** `42ae129c03ab379f2b7ea3e622ee9ca133aec1fa` on `main`; exact-source Windows CI `50577242128` is in progress. Worktree must stay clean after documentation is committed.
 
 ## Current phase counts
 
