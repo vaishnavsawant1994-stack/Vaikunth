@@ -1,3 +1,9 @@
+## 2026-12-20 VUWE-R023 installed-package existing-tab refresh acceptance
+
+- In the isolated installed package, loaded two synthetic canonical Chats, detached `R023 acceptance required`, entered an unsaved draft in the detached composer, then appended and saved a local-only synthetic user/assistant pair through the already-open main-window tab. The detached view remained at its earlier history; after `Dock to main`, the matching existing tab refreshed to **6 of 6 messages loaded**, showed the newly saved canonical user message, and retained the exact detached draft. The detached window closed and the main window had no UI alerts.
+- Read-only QA SQLite verification: target conversation had **6** canonical messages; `integrity_check=ok`; foreign-key check empty; `chat_drafts` count **0**. All content was synthetic and the isolated QA profile remained separate from the owner database. Screenshot: `.local/qa-vuwe-r023-installed-20261220/existing-tab-refresh-dock.png` (local, ignored).
+- This accepts the installed-package existing-tab history-refresh route. A separate synthetic local request in the detached package conversation returned its user/assistant pair to that same canonical chat; the main Chat remained unchanged. Request-active/cancellation transfer has not been fully accepted; VUWE-R023 remains **Partial**. Exact-source CI for current HEAD is still being checked.
+
 ## 2026-12-20 VUWE-R023 existing-tab refresh and queued handoff follow-up
 
 - Fixed an additional stale-view case in the dock receiver: when the canonical Chat is already open, it now refreshes the latest bounded message page and revision before focusing that tab, while retaining the transferred composer draft. New-chat dock handoffs received while the main workspace is busy are kept in a bounded in-memory queue and drained when navigation/save state allows.

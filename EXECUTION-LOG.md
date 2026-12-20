@@ -1,4 +1,4 @@
-# Vaikunth execution log
+﻿# Vaikunth execution log
 
 ## 2026-12-20 - packaged local Action Desk dictation slice
 
@@ -81,3 +81,16 @@
 - The dock receiver now refreshes the latest canonical 50-message page and revision when its Chat is already open, preserving the detached composer draft. New-chat handoffs arriving while the main workspace is busy are bounded and queued for later application.
 - Frontend regression: **295/295**; TypeScript and Vite production build passed (**689.92 KB JS / 200.51 KB gzip**, existing chunk-size advisory). The installed QA profile opened its synthetic four-message Chat successfully, but had no eligible second conversation and disabled Add pane; the new refresh-through-detach path therefore remains unaccepted. Existing installed draft-return acceptance remains valid.
 - VUWE-R023 remains Partial, with request/cancellation preservation also open. The owner's database was not used. Exact-source CI for this follow-up commit is pending after push.
+
+
+## 2026-12-20 - installed VUWE-R023 existing-tab latest-history refresh accepted
+
+- Used two synthetic saved Chats in the isolated installed profile. Detached `R023 acceptance required`, held an unsaved draft in that window, then appended and saved a synthetic user/assistant pair through the already-open canonical Chat in the main window. Dock returned the exact draft and refreshed the existing tab from 4/4 to 6/6 messages, including the new saved message; detached window closed, and no UI alerts appeared.
+- Read-only QA SQLite check: 6 canonical messages, integrity `ok`, no FK violations, no persistent drafts. Screenshot `.local/qa-vuwe-r023-installed-20261220/existing-tab-refresh-dock.png` is local and ignored. Owner database was not used.
+- Installed-package latest-history refresh is accepted. In-flight/cancelled request-state transfer remains open, so VUWE-R023 remains Partial.
+
+
+## 2026-12-20 - installed detached request routing follow-up
+
+- In the same isolated installed profile, ran a local synthetic request from a detached conversation. The user/assistant pair was stored under that detached conversation's canonical ID; the unrelated main Chat's SQLite history remained unchanged. After explicit Save, docking restored the target tab and preserved its draft. The package still blocks docking while local messages are unsaved.
+- This is request-origin routing evidence, not acceptance of cancellation or moving an in-flight request. VUWE-R023 remains Partial. SQLite integrity remained `ok`, with no FK violations or persistent drafts.
