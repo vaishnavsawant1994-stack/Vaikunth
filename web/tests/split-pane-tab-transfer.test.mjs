@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
+import {floatingPaneCanDetach,floatingPaneCanMoveToTab,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
+
+test('a floating pane cannot move to a tab while inference, saving, or paging is active',()=>{
+  for(const blocked of [
+    {requestActive:true,saving:false,paging:false},
+    {requestActive:false,saving:true,paging:false},
+    {requestActive:false,saving:false,paging:true},
+  ])assert.equal(floatingPaneCanMoveToTab(blocked),false);
+  assert.equal(floatingPaneCanMoveToTab({requestActive:false,saving:false,paging:false}),true);
+});
+
+test('native detach additionally waits for unsaved message rows',()=>{
+  const idle={requestActive:false,saving:false,paging:false,hasUnsentMessages:false};
+  assert.equal(floatingPaneCanDetach(idle),true);
+  assert.equal(floatingPaneCanDetach({...idle,hasUnsentMessages:true}),false);
+  assert.equal(floatingPaneCanDetach({...idle,requestActive:true}),false);
+});
 
 test('moving a floating conversation without an open tab creates one canonical tab view',()=>{
   assert.equal(splitPaneTabTransferDisposition(null,{hasUnsaved:true,draft:'new draft',messages:[]}), 'create-tab');

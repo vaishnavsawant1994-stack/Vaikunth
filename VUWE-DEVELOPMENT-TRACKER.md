@@ -1,3 +1,9 @@
+## 2026-12-20 VUWE-R023 transfer gates while work is active
+
+- Centralized the split-pane transfer eligibility checks used by the React controls. Move-to-tab is blocked while inference, saving, or paging is active. Native detach applies those gates and also blocks unsaved user-message rows; a composer draft can still transfer after the gates pass.
+- Added focused regressions for active inference, save and page-load blocking, idle tab-transfer eligibility, and unsaved-message blocking for native detach. Focused transfer module: **7/7 passed**. Full frontend suite: **298/298**; TypeScript and Vite production build passed (**690.64 KB JS / 200.67 KB gzip**, existing chunk-size advisory).
+- This makes the existing fail-safe behavior explicit and regression-tested; it does not transfer an in-flight request. Web/Native request-state transfer, cancellation ownership and installed-package coverage remain open. VUWE-R023 / WM-05 remain **Partial**.
+
 ## 2026-12-20 VUWE-R023 installed-package conflicting-draft preservation
 
 - Added `dockedDraftsConflict` so two nonempty, different composer drafts for one canonical Chat require separate workspace views. The dock receiver keeps the existing tab draft and opens a second view of the same saved Chat for the incoming detached draft; no conversation record is duplicated. Empty or identical drafts continue to reuse the existing tab.

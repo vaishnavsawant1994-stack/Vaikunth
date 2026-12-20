@@ -1,5 +1,16 @@
 export type SplitPaneTabTransferSnapshot<Message>={hasUnsaved:boolean;draft:string;messages:readonly Message[]};
 export type SplitPaneTabTransferDisposition='create-tab'|'use-floating-pane'|'keep-existing-tab'|'conflict';
+export type FloatingPaneTransferState={requestActive:boolean;saving:boolean;paging:boolean;hasUnsentMessages:boolean};
+
+/** Keep the source pane authoritative until requests and persistence work settle. */
+export function floatingPaneCanMoveToTab(state:Pick<FloatingPaneTransferState,'requestActive'|'saving'|'paging'>):boolean{
+ return !state.requestActive&&!state.saving&&!state.paging;
+}
+
+/** Native detach additionally requires canonical messages to be saved first. */
+export function floatingPaneCanDetach(state:FloatingPaneTransferState):boolean{
+ return floatingPaneCanMoveToTab(state)&&!state.hasUnsentMessages;
+}
 
 /** Reuse the canonical open tab when possible and refuse to overwrite two divergent unsaved views. */
 export function splitPaneTabTransferDisposition<Message>(
