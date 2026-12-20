@@ -2,7 +2,7 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current source checkpoint: `a87067cb4d16f7a783cbdeb9182dd8149b13437f`; exact-source CI `50574099394` was in progress at last check. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
+Current source checkpoint: `0a664bd373e4935589c52ce1d774628c50701764`; exact-source CI `50579079257` was in progress at last check. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
 
 ## Gate checklist
 
@@ -24,6 +24,6 @@ Current source checkpoint: `a87067cb4d16f7a783cbdeb9182dd8149b13437f`; exact-sou
 ## Current known state
 
 - CI can build an unsigned development installer; this is not release qualification.
-- Exact-source CI run `50559750169` passed for `67e943dbd6b498d91d0b04ec52e3872c4f7f033e`; current source checkpoint and future implementation require their own exact-source CI result.
+- Exact-source CI run `50577521032` passed for parent `40466b9a49432f219536088c0f8649a4173fa4ce`; current source run `50579079257` is building the installer and its result remains pending.
 - Native selected-frame Vision, CHAT-M/N/O and final integrated qualification remain open. A safe isolated local QA build was used without changing the three existing per-user registrations; installer upgrade/reinstall remains untested.
 - The current master checklist intentionally does not declare a completion percentage because the package-level aggregate cannot yet be reconciled from source registers.

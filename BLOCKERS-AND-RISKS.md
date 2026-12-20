@@ -11,7 +11,7 @@
 | B-07 | Physical user interaction may be required for OS picker/device/toast acceptance | CHAT-L, VUAE, CHAT-O | OPEN - external interaction | Continue software work; ask only for the specific interaction and use synthetic sources.
 | B-08 | Historical project summaries are stale | Project | OPEN - documentation | Add dated current-state summary and keep historical checkpoint intact.
 | B-09 | Entire SQLite profile is not encrypted; some extracted Knowledge is ordinary local data | CHAT-M/security | Known limitation | Match actual approved threat model; do not claim full-profile encryption; preserve protected-folder and backup encryption guarantees.
-| B-10 | Floating Chat to tab transfer does not yet have successful UI acceptance | VUWE-R023 | OPEN - runtime behavior | Unit tests and exact-source CI pass, but disposable-browser clicks did not produce the split pane. Diagnose actual handler/state routing, then verify draft/settings/identity preservation in Web and Native.
+| B-10 | Floating Chat transfer is only partially accepted | VUWE-R023 | OPEN - runtime/package acceptance | Current-source Web and Tauri grouped-tab transfers and Web split routes passed with draft/history retention. Native detached-window transfer and installed-package routes remain open; keep R023 Partial. |
 
 No risk justifies bypassing permissions, owner data isolation or explicit cloud consent. A blocked hardware or service test does not stop independent software work.
 
@@ -19,5 +19,5 @@ No risk justifies bypassing permissions, owner data isolation or explicit cloud 
 ## Current execution environment - 2026-12-20 (refreshed)
 
 - The original artifact/three-registration safety issue is addressed for an isolated local QA build by using a unique product identifier, Start Menu folder and separate app data/WebView/backend paths. Existing registrations were preserved. This does not validate installer upgrade/reinstall or uninstall preservation.
-- The latest documentation source is `692055eb929242ced9e3dd4238c6a45a4d0287db`; exact-source CI run `50571728018` was in progress at last check. Prior run `50570421369` passed for `b2a22e7415f7ce9bbeb31a62682c4931368decaa`.
-- CHAT-J installed protected media path has partial functional evidence; native Windows Vision picker is still unobserved. The computer-use skill is installed but its required `node_repl`/`sky` tool is unavailable in this session; do not bypass this with terminal-based Windows UI automation.
+- The latest source at this checkpoint is `0a664bd373e4935589c52ce1d774628c50701764`; exact-source CI run `50579079257` was in progress at last check. Parent source `40466b9a49432f219536088c0f8649a4173fa4ce` passed run `50577521032`.
+- CHAT-J consolidated phase-specific acceptance is recorded as accepted; installer lifecycle and broader project security remain in CHAT-O/P and CHAT-M. Native Windows Vision picker/frame analysis is still unobserved. The required interactive system-dialog tool is unavailable in this session; do not bypass this with terminal-driven Windows UI automation.

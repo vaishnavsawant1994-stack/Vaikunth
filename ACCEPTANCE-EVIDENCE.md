@@ -2,14 +2,14 @@
 
 | Evidence area | Current source | Latest evidence / boundary |
 |---|---|---|
-| CHAT-J installed attachments | `CHAT-DEVELOPMENT-TRACKER.md` dated entries; `CHAT-WORKSPACE-QA.md` | Isolated installed QA package passed protected MP3/MP4 encrypted upload and local-only Whisper Tiny routing; MP3 byte-roundtrip matched SHA-256, and locked message/file reads returned 423. Tiny-model transcript accuracy was poor. Broader formats, OCR/playback, recovery and installer lifecycle remain open; CHAT-J is Partial.
+| CHAT-J installed attachments | `CHAT-DEVELOPMENT-TRACKER.md` dated entries; `CHAT-WORKSPACE-QA.md` | Consolidated CHAT-J phase is recorded Accepted after installed protected MP3/MP4 local transcription, protected PNG OCR, scanned-PDF page-specific OCR, archive/backup and focused restore evidence. Tiny-model transcript errors have no approved numeric threshold. Installer lifecycle remains CHAT-O/P; wider security boundaries remain CHAT-M. |
 | CHAT-L Live Voice | CHAT tracker 2026-12-20 entry | Real Gemini Live call completed; user confirmed audible reply. Do not list Gemini Live as pending.
 | CHAT-L native Vision | CHAT tracker 2026-12-20 entries | Native Graphics Capture source/encoding/raw IPC are implemented and unit/build checked; no selected frame + local model answer observed. Acceptance remains open.
 | VUAE-12-02 packaged Action Desk | `VUAE-ACCEPTANCE-REGISTER.md`, `VUAE-DEVELOPMENT-TRACKER.md`, `qa-evidence/vuae-action-dictation-installed-synthetic-2026-12-20.png` | Installed package synthetic eSpeak stream passed local Whisper dictation into Action Desk; local preview parsed correctly and was not executed. Human mic capture remains open; item remains Partial.
 | CHAT-M privacy | CHAT tracker and `SECURITY.md` | Protected-folder safeguards exist; SQLite-wide encryption is not implemented. Validate derived-data and package boundaries.
 | VUAE items | `VUAE-ACCEPTANCE-REGISTER.md` | 73/77 item rows accepted; 4 partial. Acceptance rows do not imply package completion.
-| VUWE items | `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` | 27/93 accepted, 5 partial, 61 not accepted. Requirement IDs are reconstructed; retain this limitation.
-| Exact-source CI | GitHub Windows workflow | Run 50564819414 passed for source `0924cb6`; its unsigned artifact is 118,905,628 bytes with digest `sha256:30eb99ff5df63d46a6e8a18cbf881e4186ae6cfdcb996992930ffd8d6521b803`. This is development CI evidence, not installed-package or release qualification.
+| VUWE items | `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` | 27/93 accepted, 6 partial, 60 not accepted. Requirement IDs are reconstructed; retain this limitation. Current-source Tauri grouped-tab evidence was added for R023, which remains Partial. |
+| Exact-source CI | GitHub Windows workflow | Run 50577521032 passed for source `40466b9a49432f219536088c0f8649a4173fa4ce`. Run 50579079257 for `0a664bd373e4935589c52ce1d774628c50701764` was in progress at the last check. CI artifacts are unsigned development builds, not installed-package or release qualification. |
 | Prior Windows CI | GitHub Windows workflow | Run 50558925536 succeeded for `a4698af`; does not verify later source automatically.
 | Local regression evidence | CHAT/VUAE/VUWE trackers | Counts are from different source checkpoints; always label exact source and do not combine as one current full-suite result.
 
@@ -29,7 +29,7 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 
 ### CHAT-J installed protected OCR slice (2026-12-20)
 
-- Uploaded a generated synthetic 900×220 PNG through the installed protected Files UI; its metadata row showed it was encrypted. Local `Extract text locally` returned the exact fixture phrase, `VAIKUNTH PRIVATE OCR QA 2026`.
+- Uploaded a generated synthetic 900Ã—220 PNG through the installed protected Files UI; its metadata row showed it was encrypted. Local `Extract text locally` returned the exact fixture phrase, `VAIKUNTH PRIVATE OCR QA 2026`.
 - Removed the exact fixture through the UI and observed the empty private attachments state. This accepts only the installed protected PNG OCR workflow; scanned PDF/page OCR and wider file lifecycle are still open.
 
 ### CHAT-J installed scanned-PDF page OCR slice (2026-12-20)
