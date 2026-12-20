@@ -2,7 +2,7 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current pushed checkpoint: `c2070cceef8660b89202baf83b9a6375585916a6`, including implementation `d4e7fa6`; exact-source Windows CI run `50584401079` was in progress at last check. Previous source `37200f3` passed run `50582073040` and generated the unsigned development installer. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
+Current pushed checkpoint: `38d293a48a3fdd8c3dbd2f6e4bf9b3360294cef9`, including implementation `d4e7fa6`; exact-source Windows CI run `50585128894` was in progress at last check. Local full suite passed (backend 547, frontend 295, TypeScript/Vite, Rust 28, desktop runtime/security 4). Previous source `37200f3` passed run `50582073040` and generated the unsigned development installer. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
 
 ## Gate checklist
 
@@ -24,6 +24,6 @@ Current pushed checkpoint: `c2070cceef8660b89202baf83b9a6375585916a6`, including
 ## Current known state
 
 - CI can build an unsigned development installer; this is not release qualification.
-- Exact-source Windows CI run `50582073040` passed for `37200f3`. The current implementation commit has not yet been pushed or covered by CI. This is build evidence, not integrated release qualification.
+- Exact-source Windows CI run `50585128894` for the current source was in progress at last check. Run `50582073040` passed for `37200f3`. This is build evidence, not integrated release qualification.
 - Native selected-frame Vision, CHAT-M/N/O and final integrated qualification remain open. A safe isolated local QA build was used without changing the three existing per-user registrations; installer upgrade/reinstall remains untested.
 - The current master checklist intentionally does not declare a completion percentage because the package-level aggregate cannot yet be reconciled from source registers.

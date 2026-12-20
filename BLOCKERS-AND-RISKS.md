@@ -2,7 +2,7 @@
 
 | ID | Risk / blocker | Scope | Status | Mitigation / next action |
 |---|---|---|---|---|
-| B-01 | Exact-source Windows CI for pushed source `c2070cc` is still running | All release work | OPEN - CI | Verify run `50584401079` for exact source `c2070cceef8660b89202baf83b9a6375585916a6`; it includes the verified implementation commit `d4e7fa6`. Prior source `37200f3` passed run `50582073040`.
+| B-01 | Exact-source Windows CI for pushed source `38d293a` is still running | All release work | OPEN - CI | Verify run `50585128894` for exact source `38d293a48a3fdd8c3dbd2f6e4bf9b3360294cef9`; it includes implementation commit `d4e7fa6`. Local full suite passed backend 547, frontend 295, TypeScript/Vite, Rust 28 and desktop runtime/security 4. Prior source `37200f3` passed run `50582073040`.
 | B-02 | Native Windows Graphics Capture picker disappeared without returning a result | CHAT-L | OPEN - picker lifecycle/evidence | Isolated native UI remained pending after the picker window disappeared; no frame was produced. Inspect picker async state, thread/dispatcher, cancellation and IPC with a focused diagnostic before repeating.
 | B-03 | Installer upgrade/reinstall lifecycle remains open after CHAT-J phase acceptance | CHAT-O/P | OPEN - release acceptance | CHAT-J consolidated attachment scope is accepted. Use isolated install/data locations and checksummed synthetic records to verify upgrade, reinstall, uninstall and preservation without touching owner registrations.
 | B-04 | VUAE-09 is named but has no item-level requirements in the checked-in register | VUAE | OPEN - scope/traceability | Define minimal approved connected-service acceptance; require explicit provider credentials, scopes and consent. Keep inert references non-executable.
@@ -19,5 +19,5 @@ No risk justifies bypassing permissions, owner data isolation or explicit cloud 
 ## Current execution environment - 2026-12-20 (refreshed)
 
 - The original artifact/three-registration safety issue is addressed for an isolated local QA build by using a unique product identifier, Start Menu folder and separate app data/WebView/backend paths. Existing registrations were preserved. This does not validate installer upgrade/reinstall or uninstall preservation.
-- Current pushed HEAD is `c2070cceef8660b89202baf83b9a6375585916a6`; exact-source CI run `50584401079` is in progress. Previous source `37200f3` passed run `50582073040`.
+- Current pushed HEAD is `38d293a48a3fdd8c3dbd2f6e4bf9b3360294cef9`; exact-source CI run `50585128894` is in progress. Previous source `37200f3` passed run `50582073040`.
 - CHAT-J consolidated phase-specific acceptance is recorded as accepted; installer lifecycle remains in CHAT-O/P and broader project security remains in CHAT-M. Native Windows Vision is still unaccepted. The isolated picker closed without returning a frame; the source-selection/runtime lifecycle needs diagnosis.
