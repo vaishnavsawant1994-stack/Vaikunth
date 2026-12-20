@@ -2765,3 +2765,9 @@ Verification on 2026-12-11: `scripts/test-all.ps1` passed **233 backend tests** 
 - In the side-by-side installed QA package, generated a synthetic 900×220 PNG containing `VAIKUNTH PRIVATE OCR QA 2026`, uploaded it through the protected Files UI, and confirmed the row was marked encrypted.
 - Clicked the actual installed `Extract text locally` control. Tesseract returned the exact phrase `VAIKUNTH PRIVATE OCR QA 2026` in the Files view. No file text was submitted to Chat or Knowledge.
 - Removed the synthetic attachment through the UI confirmation and verified the empty private-attachment state. This accepts one installed protected PNG OCR path only; PDFs, scanned PDFs/page selection, other image formats and broader packaged file lifecycle remain open. CHAT-J remains Partial.
+
+## 2026-12-20 CHAT-J installed scanned-PDF page OCR acceptance
+
+- Generated an isolated two-page image-only synthetic PDF with different page text. Uploaded it through installed protected Files; the row showed `application/pdf · 32,550 bytes · Encrypted`.
+- Used the actual page selector and `Extract page 1 text locally`; output exactly matched `PRIVATE SCANNED PAGE ONE QA`. Changed the selector to page 2 and extracted again; output exactly matched `PRIVATE SCANNED PAGE TWO QA`. This confirms page-scoped local OCR in the installed protected workflow.
+- Removed the synthetic PDF through the UI confirmation and verified the empty private-attachment state. This accepts one installed scanned-PDF page OCR scenario; broader PDF layouts, other file formats, and CHAT-J lifecycle/installer requirements remain open.

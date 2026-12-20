@@ -31,3 +31,8 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 
 - Uploaded a generated synthetic 900×220 PNG through the installed protected Files UI; its metadata row showed it was encrypted. Local `Extract text locally` returned the exact fixture phrase, `VAIKUNTH PRIVATE OCR QA 2026`.
 - Removed the exact fixture through the UI and observed the empty private attachments state. This accepts only the installed protected PNG OCR workflow; scanned PDF/page OCR and wider file lifecycle are still open.
+
+### CHAT-J installed scanned-PDF page OCR slice (2026-12-20)
+
+- A synthetic image-only two-page PDF was uploaded via the installed protected Files UI and shown as encrypted. Page 1 local extraction returned `PRIVATE SCANNED PAGE ONE QA`; selecting page 2 returned `PRIVATE SCANNED PAGE TWO QA`.
+- The exact synthetic PDF was removed through the UI and the empty state verified. This accepts page-specific installed OCR for this fixture only; other PDF layouts and file lifecycle gates remain open.
