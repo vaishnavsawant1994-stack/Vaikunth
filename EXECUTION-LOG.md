@@ -44,3 +44,10 @@
 - Opened Vision through the native Chat UI, then invoked `Select window or display`. Windows shows the `Windows Capture Picker` process and the UI reports it is waiting for the source picker. Owner selection is pending. No frame was captured, analyzed, saved or uploaded; CHAT-L remains Partial.
 - Local `ollama list` returned the installed `qwen2.5vl:3b` model. This checks availability only and is not inference evidence.
 - Exact-source CI passed for `0a664bd` in run `50579079257` and for `91526ef` in run `50579729377`. The next source changes require a new exact-source run.
+
+## 2026-12-20 - native CHAT-L picker request did not resolve
+
+- Revalidated the isolated native Vision attempt after the prior turn. The picker window was no longer present, while the UI still displayed `Waiting for the browser or Windows source picker`; no preview image or analysis response appeared. No user selection was confirmed.
+- Stopped the Tauri process owned by the isolated QA launch. Verified its WebView debug port closed. Closed only the synthetic Notepad window launched for this test. Owner profiles and unrelated Vaikunth processes were left untouched.
+- Microsoft documents `GraphicsCapturePicker.PickSingleItemAsync` as a UI-thread API. The current `windows-capture` 2.0.1 wrapper creates its own hidden owner window and message pump on the capture worker; whether this satisfies the API threading requirement is not established. The diagnosis is open, not a confirmed root cause.
+- No source change was kept from an experimental draft because it lacked a correct capture-item handoff and had not compiled or passed UI testing. CHAT-L remains Partial; the next fix must preserve Windows user-mediated selection and add observable cancellation/error completion.

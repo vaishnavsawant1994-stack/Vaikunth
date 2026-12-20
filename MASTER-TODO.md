@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source checkpoint:** `91526ef64f06b076bdad8835a694d02d9185dc92` on `main`. Exact-source Windows CI run `50579729377` passed; its parent `0a664bd373e4935589c52ce1d774628c50701764` passed run `50579079257`.
+**Source checkpoint:** `2b6e62b3765aa61f22b2cfa0b8e43a93884078d7` on `main`. Exact-source Windows CI run `50581088807` was in progress at the last check; parent `91526ef64f06b076bdad8835a694d02d9185dc92` passed run `50579729377`.
 
 ## Current phase counts
 
@@ -15,8 +15,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 
 ## Active task - CHAT-L native Windows selected-frame Vision
 
-- The approved Windows Graphics Capture picker is now open in the isolated current-source Tauri app with a synthetic Notepad target. The owner must select that target and choose Share; after that, verify the transient preview, local analysis result, cancellation/cleanup and integrity.
-- Do not use terminal-driven Windows system-dialog automation. The current gate is waiting for the already-authorized user selection; continue other independent work if it remains unanswered.
+- A current-source isolated native attempt opened the Windows picker, which disappeared without returning a selected frame; the UI remained pending. No user selection or local result was confirmed. Diagnose the capture command's picker completion/cancellation lifecycle before repeating; do not bypass the picker with terminal-driven system-dialog automation.
 - Gemini Live Voice remains accepted from the user-confirmed Web call; do not repeat the cloud-audio request.
 
 ## Independent next work

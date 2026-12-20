@@ -2,7 +2,7 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current source checkpoint: `91526ef64f06b076bdad8835a694d02d9185dc92`; exact-source CI `50579729377` passed and generated the unsigned development installer. Its parent `0a664bd373e4935589c52ce1d774628c50701764` passed run `50579079257`. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
+Current source checkpoint: `2b6e62b3765aa61f22b2cfa0b8e43a93884078d7`; exact-source CI `50581088807` was in progress at the last check. Parent `91526ef64f06b076bdad8835a694d02d9185dc92` passed run `50579729377` and generated the unsigned development installer. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
 
 ## Gate checklist
 
@@ -24,6 +24,6 @@ Current source checkpoint: `91526ef64f06b076bdad8835a694d02d9185dc92`; exact-sou
 ## Current known state
 
 - CI can build an unsigned development installer; this is not release qualification.
-- Exact-source CI run `50579729377` passed for `91526ef64f06b076bdad8835a694d02d9185dc92`, including installer and checksum artifact generation. This is build evidence, not integrated release qualification.
+- Exact-source CI run `50579729377` passed for `91526ef64f06b076bdad8835a694d02d9185dc92`, including installer and checksum artifact generation. Run `50581088807` for the current source was still in progress. This is build evidence, not integrated release qualification.
 - Native selected-frame Vision, CHAT-M/N/O and final integrated qualification remain open. A safe isolated local QA build was used without changing the three existing per-user registrations; installer upgrade/reinstall remains untested.
 - The current master checklist intentionally does not declare a completion percentage because the package-level aggregate cannot yet be reconciled from source registers.

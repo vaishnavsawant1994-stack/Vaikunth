@@ -1,3 +1,9 @@
+## 2026-12-20 CHAT-L native Windows capture picker did not complete
+
+- Reopened the native Graphics Capture route in an isolated Tauri profile with a synthetic Notepad window. The Vision UI entered “Waiting for the browser or Windows source picker”; a `Windows Capture Picker` window was observed initially, then disappeared. The UI remained waiting, no frame preview appeared, and no local analysis request was made.
+- Stopped only the owned isolated Tauri dev session after the picker request remained pending; closed the synthetic Notepad window launched for this QA attempt. The isolated app profile was preserved. No frame was saved or uploaded.
+- The picker is implemented by `windows-capture` 2.0.1 and currently runs inside the blocking capture worker with its own hidden owner window/message pump. Microsoft documents `PickSingleItemAsync` as a UI-thread API, but this does not alone prove the crate's owner thread is invalid. Next diagnostic must determine why the picker operation fails to resolve after its UI disappears; do not repeat unchanged. CHAT-L remains Partial.
+
 ## 2026-12-20 Desktop development profile isolation
 
 - Updated `scripts/start-desktop-dev.ps1` to use Tauri `appDirectoriesOverride` for config/data/local-data/cache/log paths; separately isolates the WebView2 directory, window state, Cargo target, and backend setup/model/voice/vision data. Optional custom Tauri config and `DataDir` are restricted to repository `.local`. Added `-PrepareOnly` for path checks without launching the app.
