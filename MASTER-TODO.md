@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source checkpoint:** `f935a0616202b96bd8429b4013a27778ceec2ae8` on `main`; exact-source Windows CI `50575455575` was in progress at last check. Worktree must stay clean after documentation is committed.
+**Source checkpoint:** `cb960a2f9c5ceb5762396a4279234c93da15c8cf` on `main`; exact-source Windows CI `50575938299` is in progress. Worktree must stay clean after documentation is committed.
 
 ## Current phase counts
 
@@ -21,7 +21,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 
 ## Independent next work
 
-1. Continue VUWE-R023: current-source Web floating split-to-tab and floating-to-split docking routes passed with draft/history retention; test main-workspace/tab-group destinations and Native route.
+1. Continue VUWE-R023: current-source Web floating split-to-tab, floating-to-split docking, and tab-group destination routes passed with draft/history retention. Native transfer/window acceptance remains open; use a supported native UI path when available.
 2. CHAT-M focused privacy regressions passed 6/6 for sealed summaries/analysis, no plaintext suggestion writes, protected drafts, locked metadata, unlock-gated semantic retrieval, and protected attachments. Continue safe cross-scope move/derived-data boundaries and isolated packaged/restart checks; whole-SQLite encryption is not claimed.
 3. Continue CHAT-N approved registered-tool workflows, cancellation/recovery and native/package acceptance through the shared Action Engine. Arbitrary code execution remains out of scope.
 4. Continue CHAT-O install/upgrade/reinstall data-preservation, uninstall and backend/token lifecycle checks using an isolated dataset; document the unsigned release decision.

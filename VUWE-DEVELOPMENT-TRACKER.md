@@ -1,6 +1,13 @@
-# Current reconstructed acceptance count — 2026-12-19
+# Current reconstructed acceptance count - 2026-12-20
 
-The item-level register `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` currently records **21 Accepted, 1 Partial, and 71 Not accepted** out of 93 requirements. Accepted rows: VUWE-R006-R008, R010-R021, R026, R056, and R075-R078. R079 is now Partial after adding desktop runtime launch-gate and token-log regression evidence; it is not accepted because the integrated installed-package and privacy matrix remains open. This current count supersedes older summaries below. WM-02, WM-18, and the full workspace remain incomplete; this is an item count, not package qualification or a completion percentage.
+A recount of all 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` records **27 Accepted, 6 Partial, and 60 Not accepted**. This corrects stale current-total statements in earlier tracker summaries. VUWE-R023 remains Partial; the tab-group Web route was added to its evidence on this date. The reconstructed register does not establish package qualification, and installed-package/integrated acceptance remains open.
+
+## 2026-12-20 VUWE-R023 floating Chat transfer into grouped tab
+
+- In a disposable current-source Web profile, created a synthetic tab group through the workspace command palette, opened two synthetic saved conversations as tabs, assigned both tabs to the group, and opened the target beside the source.
+- Entered the synthetic draft `R023 synthetic group draft survives floating transfer` in the target pane, floated it, and selected `Move to tab`. The UI reported that the existing canonical conversation tab was used and unsaved state was kept. The moved target tab remained in `R023 QA Group`; its draft and original saved message were still present after transfer.
+- At cleanup, all four R023 fixtures in the isolated profile (including two leftover fixtures from an earlier interrupted run) were soft-deleted and purged through the Chat API. SQLite reported zero R023 fixture records, `integrity_check=ok`, and no foreign-key violations. No model inference or owner content was used.
+- VUWE-R023 remains **Partial**. This extends Web tab-group evidence; native transfer/window acceptance remains open. Exact-source Windows CI run **50575938299** for `cb960a2f9c5ceb5762396a4279234c93da15c8cf` was still in progress at the time of this entry.
 
 # 2026-12-19 WM-18 desktop runtime launch-gate and token-log regression (R079)
 
