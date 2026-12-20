@@ -2,7 +2,7 @@
 
 **Target:** v0.8 Advanced Chat / approved Vaikunth project completion. **Status: NOT READY.** Keep application version baseline at v0.7.0 until required release gates pass.
 
-Current pushed checkpoint: `85e09794606f3170f58b8296960f3e881498c0e0`; exact-HEAD Windows CI run `50594472400` is in progress. Local frontend suite 295/295 and TypeScript/Vite production build passed for this frontend-only follow-up. Prior exact-source run `50592388800` passed for `8560b86`. The generated artifact is unsigned; build success is not installed-package feature acceptance. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
+Current pushed checkpoint: `6309ef6c83a2727de815d29d1cc53dc0d890775e`; exact-HEAD Windows CI run `50597294614` is in progress. Local frontend suite 296/296, focused detached-chat tests 4/4, and TypeScript/Vite passed. The 118.40 MiB isolated NSIS QA package built and passed installed detached-draft collision plus latest-history refresh checks. Previous exact-source run `50595925756` passed for `040bfc4`. The generated artifact is unsigned; these targeted paths do not qualify the integrated release. The isolated installed QA package passed protected media and OCR slices; these do not qualify the integrated release.
 
 ## Gate checklist
 
@@ -24,6 +24,6 @@ Current pushed checkpoint: `85e09794606f3170f58b8296960f3e881498c0e0`; exact-HEA
 ## Current known state
 
 - CI can build an unsigned development installer; this is not release qualification.
-- Exact-HEAD Windows CI run `50594472400` is in progress for `85e09794606f3170f58b8296960f3e881498c0e0`; run `50592388800` passed for previous source `8560b863e4580f9c3d58cd4d33f42e62eb0818f6`. This is build evidence, not integrated release qualification.
+- Exact-HEAD Windows CI run `50597294614` is in progress for `6309ef6c83a2727de815d29d1cc53dc0d890775e`; run `50595925756` passed for previous source `040bfc4ca5b71ae2142c8a5153a9ccd474636a6b`. This is build evidence, not integrated release qualification.
 - Native selected-frame Vision, CHAT-M/N/O and final integrated qualification remain open. A safe isolated local QA build was used without changing the three existing per-user registrations; installer upgrade/reinstall remains untested.
 - The current master checklist intentionally does not declare a completion percentage because the package-level aggregate cannot yet be reconciled from source registers.

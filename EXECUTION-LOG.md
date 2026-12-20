@@ -100,4 +100,4 @@
 
 - Added conflict handling: when the existing canonical tab and a detached view both contain different nonempty drafts, docking creates another view of the same canonical Chat instead of replacing either composer. Focused helper regression and full frontend suite passed **4/4** and **296/296**; TypeScript/Vite passed.
 - Rebuilt the isolated NSIS package (**118.40 MiB**) from this working source, reinstalled to the QA-only path, and used its real Tauri UI. With different synthetic drafts in the original Chat tab and detached split view, docking produced a second tab; switching proved the exact original draft and exact detached draft were independently retained. Read-only SQLite showed one canonical record for both views, 4 saved messages, integrity `ok`, no FK violations, 0 persistent drafts. Screenshot `.local/qa-vuwe-r023-installed-20261220/conflicting-drafts-two-tabs.png` is local and ignored.
-- Active-request and cancellation transfer remain open; R023 remains Partial.
+- Active-request and cancellation transfer remain open; R023 remains Partial. Source commit `6309ef6`; exact-source Windows CI run `50597294614` is in progress.

@@ -1,6 +1,6 @@
 ﻿# Master To-do - current execution queue
 
-**Source checkpoint:** Pushed HEAD `85e09794606f3170f58b8296960f3e881498c0e0` on `main`. Exact-HEAD Windows CI run `50594472400` is in progress. For this frontend-only dock receiver follow-up, `web/npm test` passed 295/295 and TypeScript/Vite production build passed (689.92 KB JS / 200.51 KB gzip; existing chunk-size advisory). Prior exact-source CI run `50592388800` passed for `8560b86`; backend/Rust/runtime results remain tied to the recorded earlier source checkpoints.
+**Source checkpoint:** Pushed HEAD `6309ef6c83a2727de815d29d1cc53dc0d890775e` on `main`. Exact-HEAD Windows CI run `50597294614` is in progress. Local `web/npm test` passed 296/296; focused detached-chat tests passed 4/4; TypeScript/Vite passed (690.41 KB JS / 200.61 KB gzip; existing chunk-size advisory). The isolated 118.40 MiB NSIS QA package built, installed, and passed conflicting-draft and latest-history dock checks. Prior exact-source CI run `50595925756` passed for `040bfc4`; backend/Rust/runtime results remain tied to the recorded source checkpoints.
 
 ## Current phase counts
 

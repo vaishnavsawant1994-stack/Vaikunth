@@ -2,7 +2,7 @@
 
 | ID | Risk / blocker | Scope | Status | Mitigation / next action |
 |---|---|---|---|---|
-| B-01 | New changes require a fresh exact-source Windows CI result | All release work | OPEN - CI running | Current pushed HEAD `85e09794606f3170f58b8296960f3e881498c0e0`; Windows CI run `50594472400` is in progress. Local frontend suite 295/295 and TypeScript/Vite build pass. Update this row after exact-head CI completes.
+| B-01 | New changes require a fresh exact-source Windows CI result | All release work | OPEN - CI running | Current pushed HEAD `6309ef6c83a2727de815d29d1cc53dc0d890775e`; Windows CI run `50597294614` is in progress. Local frontend suite 296/296, detached-chat tests 4/4, and TypeScript/Vite build pass. Update this row after exact-head CI completes.
 | B-02 | Native Windows Graphics Capture picker disappeared without returning a result | CHAT-L | OPEN - picker lifecycle/evidence | Isolated native UI remained pending after the picker window disappeared; no frame was produced. Inspect picker async state, thread/dispatcher, cancellation and IPC with a focused diagnostic before repeating.
 | B-03 | Installer upgrade/reinstall lifecycle remains open after CHAT-J phase acceptance | CHAT-O/P | OPEN - release acceptance | CHAT-J consolidated attachment scope is accepted. Use isolated install/data locations and checksummed synthetic records to verify upgrade, reinstall, uninstall and preservation without touching owner registrations.
 | B-04 | VUAE-09 is named but has no item-level requirements in the checked-in register | VUAE | OPEN - scope/traceability | Define minimal approved connected-service acceptance; require explicit provider credentials, scopes and consent. Keep inert references non-executable.
