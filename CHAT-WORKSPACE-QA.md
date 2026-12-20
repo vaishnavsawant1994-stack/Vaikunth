@@ -327,3 +327,7 @@ Actual isolated Playwright Chromium interaction covered each registered Agent to
 ## 2026-12-21 CHAT-N protected-folder Web export-consent acceptance
 
 Current-source Playwright Web acceptance in an isolated QA profile configured a synthetic passphrase-protected folder and a Local-only Agent Chat. The exact task proposal remained approval-gated; the UI required and recorded the separate warning that the action copies protected Chat content into shared Workspace. After consent, the action receipt completed and confirmed Undo removed the task. Synthetic Chat/folder were removed; SQLite integrity `ok`, foreign-key violations `0`, synthetic records `0`, Agent runs `0`; browser errors `0`. This accepts only the Web protected-task export-consent path; packaged/native privacy and recovery acceptance remain open.
+
+## 2026-12-21 CHAT-N durable pending-run recovery across backend restart
+
+A synthetic Agent task was held at `awaiting_approval`, the isolated Vaikunth backend process was stopped and restarted against the same QA profile, and the same stable run ID/step returned still pending. After restart, explicit approval created a completed Action Engine receipt and confirmed Undo removed the task. Final isolated DB: integrity `ok`, foreign-key violations `0`, records `0`, Agent runs `0`. This proves local backend persistence and safe continuation after restart; it is not packaged/native UI restart acceptance. CHAT-N remains Partial pending native/package lifecycle and cross-surface acceptance.
