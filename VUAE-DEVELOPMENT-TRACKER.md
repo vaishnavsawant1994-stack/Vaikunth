@@ -665,3 +665,16 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 - `web` frontend regression suite: **296/296 passed**. `npm run build` passed TypeScript and Vite; output JS was **690.45 KB** (**200.61 KB gzip**) with the existing large-chunk advisory.
 - Current-source Web acceptance used isolated profile `.local/qa-actiondesk-session-reset-20261220` on ports 15173/18000: opened Actions, previewed a synthetic task without executing it, closed and reopened Actions, and verified the instruction was empty and no old preview/approval control remained. Browser page errors: **0**. No synthetic task or action receipt was created.
 - This is a safety/reliability fix, not evidence that the remaining tabs, workspace-wide request ownership, notifications, or installed native VUAE gates are accepted. VUAE-12-03 and the package remain Partial.
+
+## 2026-12-21 manual record cross-window invalidation
+
+- `web/src/platform.tsx` now publishes an empty `vaikunth:records-changed` signal after successful canonical record CRUD, automation mutations, and confirmed backup restore. The shared workspace-event bridge relays only the signal to peer same-origin tabs/windows; record payloads and content are not broadcast.
+- Added a focused event-bridge regression. It verifies a record mutation signal reaches a peer and the BroadcastChannel message contains only the event type. The focused file passed **4/4**.
+- In current-source Web on an isolated local profile, created a synthetic task in one browser tab while a second Vaikunth tab was already open on Tasks & Reminders. The peer tab displayed the task without reload. The UI then deleted it; final isolated DB integrity was `ok`, foreign-key check was empty and the synthetic record count was zero. Screenshot: `output/playwright/vuae-manual-record-cross-tab-sync-2026-12-21.png`.
+- Full `scripts/test-all.ps1`: **566 backend / 299 frontend**, TypeScript and Vite passed; output JavaScript 690.97 KB / 200.98 KB gzip with the existing chunk-size advisory. `scripts/test-desktop.ps1`: profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4** passed. Source `e622a2676e4b90e50e45d860ff93cdc009f92dce`; exact-source Windows CI run `50664380502` was in progress at the checkpoint.
+- This accepts the manual-record Web tab refresh sub-scenario only. VUAE-12-03 remains Partial for the other module, split/detached, Mini and installed/native workflows and request ownership.
+
+## 2026-12-21 installed timer delivery acknowledgement
+
+- In a fresh isolated per-user NSIS install built from source `b50726321fd6c581e7845b7cb747bdd12713db0b`, used Action Desk to preview and explicitly approve a synthetic five-minute timer. The packaged scheduler called the native notification delivery path after it became due and the durable claim was recorded with non-empty `delivered_at`.
+- The timer was undone through the packaged UI. Final isolated DB: no automation record, no delivery claim, one `timer.create` receipt marked `undone`, SQLite integrity `ok`, zero foreign-key violations. This establishes installed scheduler-to-native notification API acknowledgement for this synthetic timer only. The owner-visible Windows toast is unconfirmed; VUAE-03-05 and VUAE-04-07 remain Partial.
