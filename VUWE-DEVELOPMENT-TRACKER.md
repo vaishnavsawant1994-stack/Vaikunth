@@ -1,3 +1,9 @@
+## 2026-12-20 VUWE-R023 existing-tab refresh and queued handoff follow-up
+
+- Fixed an additional stale-view case in the dock receiver: when the canonical Chat is already open, it now refreshes the latest bounded message page and revision before focusing that tab, while retaining the transferred composer draft. New-chat dock handoffs received while the main workspace is busy are kept in a bounded in-memory queue and drained when navigation/save state allows.
+- Validation on this source: `web/npm test` **295/295**; `web/npm run build` TypeScript and Vite passed (689.92 KB JS / 200.51 KB gzip; existing chunk-size advisory). The installed QA profile opened the synthetic `R023 acceptance required` record and displayed 4/4 messages. The Add pane control was disabled because the profile had no eligible second conversation, so the new refresh-through-detach route was not runtime-accepted. No claim is made for that route or in-flight/cancelled request preservation.
+- The earlier installed-package detached-to-main exact-draft return remains accepted as recorded below. VUWE-R023 remains **Partial**. Exact-source Windows CI must be checked for this follow-up commit after push.
+
 ## 2026-12-20 VUWE-R023 installed-package return docking with draft
 
 - Fixed the native return path so ?Dock to main? remains available with unsaved composer text. The Tauri event carries a bounded transient `{chat_id, draft}` payload; recovery storage is left intact during transfer. The main window applies the draft to the matching canonical tab or a newly opened tab, and still blocks docking during edits, saving, active requests, queued requests, or changed saved messages.

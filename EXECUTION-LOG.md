@@ -74,3 +74,10 @@
 - `web/npm test` passed **295/295**; `web/npm run build` passed TypeScript and Vite; `cargo test --manifest-path web/src-tauri/Cargo.toml` passed **28/28**; `scripts/test-desktop.ps1` passed profile checks, Rust **28/28**, Cargo check and runtime/security **4/4**.
 - R023 remains Partial because request-in-flight/cancellation state preservation across movement is not yet accepted. The QA profile contains only synthetic fixtures; the user setup DB `C:\Users\omgaj\.vaikunth\setup\platform.sqlite3` retained its pre-test timestamp and was not changed.
 - Next: commit and push this source/evidence slice, then verify exact-source Windows CI. Continue the remaining R023 request-state case and other approved project work without reopening accepted phases.
+
+
+## 2026-12-20 - VUWE-R023 dock receiver refresh and handoff queue
+
+- The dock receiver now refreshes the latest canonical 50-message page and revision when its Chat is already open, preserving the detached composer draft. New-chat handoffs arriving while the main workspace is busy are bounded and queued for later application.
+- Frontend regression: **295/295**; TypeScript and Vite production build passed (**689.92 KB JS / 200.51 KB gzip**, existing chunk-size advisory). The installed QA profile opened its synthetic four-message Chat successfully, but had no eligible second conversation and disabled Add pane; the new refresh-through-detach path therefore remains unaccepted. Existing installed draft-return acceptance remains valid.
+- VUWE-R023 remains Partial, with request/cancellation preservation also open. The owner's database was not used. Exact-source CI for this follow-up commit is pending after push.
