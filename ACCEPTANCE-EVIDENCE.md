@@ -45,3 +45,8 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 ### CHAT-M focused derived-data privacy regression (2026-12-20)
 
 - Six current-source tests passed for sealed AI analysis/summary backups, no plaintext cross-module suggestion writes, encrypted private drafts, locked metadata concealment, unlock-gated semantic candidates, and encrypted/non-indexed protected attachments. No source code changed in this test-only slice; CHAT-M remains Partial for the broader derived-data and packaged/restart gates.
+
+### VUWE-R023 floating-to-split Web route (2026-12-20)
+
+- In isolated current-source Web UI, floated a synthetic split Chat, selected the existing source Chat in the dock target, and docked beside it. The app returned to side-by-side panes with two saved messages and the synthetic draft intact. Canonical row counts were unchanged; DB integrity and FK checks passed, and fixtures were purged.
+- Along with the previously recorded floating-to-tab route, this remains partial because main-workspace/tab-group targets and Native transfer acceptance are open.

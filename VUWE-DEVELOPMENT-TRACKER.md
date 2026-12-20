@@ -822,3 +822,9 @@ Each package must be updated with exact code and acceptance evidence as it close
 - Backend inspection showed exactly one canonical record and two message rows for each original ID; SQLite integrity was `ok`, FK violations were `0`. The two synthetic records were later moved through the canonical recently-deleted state and purged; isolated DB count for the R023 fixtures returned to `0`.
 - One HTTP 409 occurred only during cleanup when the UI correctly refused to reorganize a Chat while the synthetic draft was unsaved; after saving/clearing state, cleanup completed. The successful transfer itself showed no failure. No AI inference or owner content was used.
 - This accepts only the current-source Web floating split-pane-to-tab route. Main-workspace, tab-group, split-pane and native-window transfer routes plus native UI acceptance remain open. VUWE-R023 is **Partial**, not Accepted.
+
+## 2026-12-20 VUWE-R023 second Web transfer route
+
+- In a fresh run of isolated current-source Web profile `.local/qa-vuwe-r023-20261220`, opened two new synthetic Chats in split view, entered `R023 dock route draft` in the target, floated that pane, selected the source Chat in `Dock beside conversation`, and clicked `Dock beside`.
+- The floating chrome disappeared and the pane returned to a side-by-side split; the target title, its two canonical messages and the exact unsaved draft remained. API/database checks showed one canonical record and two message rows per stable original ID. SQLite integrity was `ok` with 0 FK violations; both fixtures were then purged and the fixture record count returned to 0.
+- This adds a second current-source Web route (floating to split pane) to the earlier floating-to-tab acceptance. Main-workspace/tab-group targets and all Native transfer acceptance remain open, so VUWE-R023 remains **Partial**.
