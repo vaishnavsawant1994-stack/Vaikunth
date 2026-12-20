@@ -2674,6 +2674,31 @@ def test_protected_inference_errors_are_sealed_and_migrate_with_the_chat(api):
     listed=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
     assert listed['error']==error
 
+def test_protected_folder_can_be_deleted_after_moving_its_chat_scope(api):
+    from backend import chat_private
+    source=folder(api,'Synthetic protected folder to delete')
+    destination=folder(api,'Synthetic protected folder to retain')
+    for item,phrase in ((source,'synthetic source deletion key'),(destination,'synthetic target deletion key')):
+        configured=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+        assert configured.status_code==200,configured.text
+    saved=create(api,'Synthetic protected folder deletion conversation',{'folder':source['id']})
+    current=api.get(P+f"/chats/{saved['id']}").json()
+    metadata=dict(current['meta']);metadata['folder']=destination['id']
+    moved=api.put(P+f"/chats/{saved['id']}/organize",json={'title':current['title'],'tags':current['tags'],'revision':current['revision'],'meta':metadata})
+    assert moved.status_code==200,moved.text
+    assert moved.json()['messages']==saved['messages']
+    deleted=api.delete(P+f"/folders/{source['id']}")
+    assert deleted.status_code==200,deleted.text
+    assert chat_private.cached_unlocked_key(source['id']) is None
+    retained=api.get(P+f"/chats/{saved['id']}")
+    assert retained.status_code==200 and retained.json()['meta']['folder']==destination['id']
+    assert retained.json()['messages']==saved['messages']
+    with chat_workspace.store() as c:
+        assert c.execute('SELECT 1 FROM chat_folders WHERE id=?',(source['id'],)).fetchone() is None
+        assert c.execute('SELECT 1 FROM chat_folder_keys WHERE folder_id=?',(source['id'],)).fetchone() is None
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+        assert not c.execute('PRAGMA foreign_key_check').fetchall()
+
 def test_legacy_private_title_is_migrated_after_folder_unlock(api):
     created=api.post(P+'/folders',json={'name':'Synthetic legacy metadata folder'})
     assert created.status_code==201,created.text

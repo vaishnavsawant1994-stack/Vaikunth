@@ -2865,3 +2865,9 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Protected Agent Chat plan summaries and step arguments were already encrypted, but failed-step `last_error` diagnostics were plaintext. Agent step errors are now sealed with the same conversation folder key, and the authorized Agent run API decrypts them. Legacy plaintext errors migrate to ciphertext on authorized read.
 - Added a protected Agent regression with explicit private-data export approval. A synthetic failure marker is absent from the SQLite row, present in the authorized run view, and the existing ordinary-chat retry/backup regression still passes. The inference diagnostic test also overwrites a synthetic row with a legacy plaintext marker and verifies authorized read upgrades it back to ciphertext. Focused Agent tests passed **2/2**. Integrated tests passed **554 backend / 296 frontend**, TypeScript/Vite (existing chunk-size advisory). Desktop source was unchanged; prior Rust **28/28**, Cargo check and runtime/security **4/4** remain applicable.
 - CHAT-M remains Partial for other derived-data boundaries, protected-folder cleanup, restart and installed acceptance. This source awaits exact-source Windows CI.
+
+
+## 2026-12-20 CHAT-M protected folder relocation and cleanup
+
+- Added end-to-end API/database regression for moving a synthetic chat from one protected folder to another, deleting the now-empty source folder, and verifying source key-wrapper/cache removal while destination content still decrypts exactly. SQLite integrity `ok`, foreign-key check empty; focused test passed **1/1**. This establishes safe move-then-delete. Direct deletion of a non-empty folder remains rejected to prevent data loss.
+- CHAT-M remains Partial for full derived-data review and packaged/restart acceptance; no whole-database encryption claim.
