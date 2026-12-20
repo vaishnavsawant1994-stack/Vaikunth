@@ -120,3 +120,15 @@
 - Reproduced a real isolated QA launch failure: Vite terminated with `EBUSY` while watching a locked WebView2 `Cookies` database under `web/.local`, leaving the Tauri window on `ERR_CONNECTION_REFUSED`.
 - Added `**/.local/**` to Vite's ignored watch paths. With the existing installed WebView profiles still open, Vite remained listening on `127.0.0.1:5173`, returned HTTP 200 and the Vaikunth page; the Vite error log stayed empty. The fresh isolated native window then loaded and the Setup → Vision → Screen route opened the Windows Capture Picker.
 - Frontend **296/296** passed; TypeScript and Vite production build passed (690.41 KB JS / 200.61 KB gzip; existing chunk advisory). Native frame selection/analysis has not yet been observed; CHAT-L remains Partial.
+
+## 2026-12-20 - real local protected Chat model exercise
+
+- Used the isolated local Ollama endpoint and synthetic protected Chat data with `qwen2.5:0.5b-instruct` (no cloud call). Protected auto-title returned HTTP 200, stored title metadata remained encrypted, a locked analysis request returned HTTP 423, and SQLite integrity was `ok`.
+- The same small model's structured analysis response failed validation; the API returned HTTP 502 without saving a suggestion. Evidence is sanitized in ignored `.local/qa-chatm-protected-local-title-20261220/result.json`; the failed structured-analysis attempt used a separate disposable profile and left only synthetic QA data there.
+- This is an API/model exercise, not installed UI acceptance or broad model-quality qualification. CHAT-M remains Partial for protected scope migration/deletion, full derived-data review, restart and installed-package gates. Whole-database encryption is not claimed.
+
+## 2026-12-20 - constrain protected Chat analysis output to schema
+
+- The first real Qwen 0.5B analysis used Ollama JSON mode and returned an incomplete object, correctly rejected with HTTP 502. Changed the local analysis request to send `ChatAnalysis.model_json_schema()` as Ollama's structured-output format. The exact schema is asserted in backend regression coverage.
+- Repeated the complete protected local API path in a fresh synthetic profile. Analysis returned 200 and validated; its suggestion was encrypted at rest; summary acceptance returned 200; auto-title returned 200; locked analysis returned 423; SQLite integrity was `ok`. Evidence: ignored `.local/qa-chatm-protected-schema-20261220/result.json`. The focused analysis and protected-folder regressions passed **2/2**.
+- This verifies one small local model and synthetic scenario only. `scripts/test-all.ps1` then passed **548 backend** and **296 frontend** tests, TypeScript and Vite production build (690.41 KB JS / 200.61 KB gzip; existing advisory). `scripts/test-desktop.ps1` passed desktop profile isolation, Rust **28/28**, Cargo check, and runtime/security **4/4**. Exact-source Windows CI is still required after push. CHAT-M remains Partial for protected scope migration/deletion, complete derived-data review, restart and installed-package gates.

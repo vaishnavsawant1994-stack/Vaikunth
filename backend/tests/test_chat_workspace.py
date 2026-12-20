@@ -1362,7 +1362,7 @@ def test_local_ai_analysis_is_bounded_reviewable_and_revision_checked(api,monkey
     async def fake_ollama(method,path,**kwargs):
         calls.append((method,path,kwargs))
         if method=='GET':return {'models':[{'name':'local:3b'}]}
-        request=kwargs['json'];assert request['model']=='local:3b' and request['format']=='json'
+        request=kwargs['json'];assert request['model']=='local:3b' and request['format']==chat_workspace.ChatAnalysis.model_json_schema()
         assert 'memory is only an explicitly stated durable user preference' in request['messages'][0]['content']
         supplied=json.loads(request['messages'][-1]['content']);assert supplied['source_range']=={'first_ordinal':0,'last_ordinal':0}
         assert 'Development' in supplied['allowed_folder_suggestions']
