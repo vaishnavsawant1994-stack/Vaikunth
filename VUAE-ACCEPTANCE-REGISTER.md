@@ -106,3 +106,7 @@ Current source `e622a2676e4b90e50e45d860ff93cdc009f92dce` was exercised in two r
 ### VUAE-03-05 dated installed timer addendum — 2026-12-21
 
 In an isolated per-user installed NSIS app built from `b50726321fd6c581e7845b7cb747bdd12713db0b`, an explicitly approved synthetic five-minute timer passed through the packaged scheduler. Its opaque claim was persisted with `delivered_at` after the native notification API call. Undo removed the timer and delivery claim, retained one `timer.create/undone` receipt, and left SQLite integrity `ok` with zero FK violations. This is packaged scheduler/API acknowledgement evidence, not readable OS toast evidence. The owner-visible toast remains unconfirmed; the row remains Partial.
+
+### VUAE-12-04 live refresh addendum — 2026-12-21
+
+In an isolated actual Web profile, Notification Centre stayed open while repeated successful GET /api/scheduler/reminders/history?limit=100 requests appeared on the visible 15-second refresh interval. Source also refreshes on visibility return and generic record invalidation. Frontend suite: 299/299; TypeScript/Vite passed (691.41 KB JS / 201.07 KB gzip). Browser console errors/warnings: 0. No synthetic notification or persistent record was created. This extends Web freshness evidence for the already Accepted in-app history view; it does not claim installed-package or visible Windows OS toast acceptance.
