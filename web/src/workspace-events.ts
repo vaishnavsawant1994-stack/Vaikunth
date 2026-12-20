@@ -10,6 +10,12 @@ export function subscribeWorkspaceRecordChanges(target:Pick<EventTarget,'addEven
  return ()=>target.removeEventListener(WORKSPACE_RECORDS_CHANGED,onChange);
 }
 
+/** Publish an empty record-invalidation event; never attach record content. */
+export function publishWorkspaceRecordChanges(target?:Pick<EventTarget,'dispatchEvent'>):void{
+ const host=target??(typeof window!=='undefined'?window:undefined);
+ if(host)host.dispatchEvent(new Event(WORKSPACE_RECORDS_CHANGED));
+}
+
 /** Relay only a generic invalidation signal between same-origin Vaikunth windows.
  * Record contents, chat text, credentials, and action payloads never cross this channel.
  */

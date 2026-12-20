@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {installWorkspaceEventBridge,subscribeWorkspaceRecordChanges,WORKSPACE_RECORDS_CHANGED} from '../src/workspace-events.ts';
+import {installWorkspaceEventBridge,publishWorkspaceRecordChanges,subscribeWorkspaceRecordChanges,WORKSPACE_RECORDS_CHANGED} from '../src/workspace-events.ts';
 
 class FakeChannel{
  static peers=new Map();static messages=[];
@@ -44,4 +44,17 @@ test('workspace views can refresh on record invalidation and unsubscribe on unmo
  dispose();
  target.dispatchEvent(new Event(WORKSPACE_RECORDS_CHANGED));
  assert.equal(calls,1);
+});
+
+test('record mutations publish an empty invalidation event to peer-window bridge',async()=>{
+ FakeChannel.peers.clear();FakeChannel.messages=[];
+ const source=new EventTarget(),peer=new EventTarget();let peerCalls=0;
+ peer.addEventListener(WORKSPACE_RECORDS_CHANGED,()=>peerCalls++);
+ const stopSource=installWorkspaceEventBridge(source,()=>new FakeChannel('test-mutation-publish'));
+ const stopPeer=installWorkspaceEventBridge(peer,()=>new FakeChannel('test-mutation-publish'));
+ publishWorkspaceRecordChanges(source);
+ await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(peerCalls,1);
+ assert.deepEqual(FakeChannel.messages,[{type:WORKSPACE_RECORDS_CHANGED}]);
+ stopSource();stopPeer();
 });
