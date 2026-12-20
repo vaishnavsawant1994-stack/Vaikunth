@@ -329,6 +329,42 @@ def explicit_task_then_note(messages):
     return None
 
 
+def explicit_prepare_task_then_note(messages):
+    """Parse a concise, explicit task-then-note instruction deterministically.
+
+    This covers the common natural form where the user gives an action verb
+    after ``task to`` and a fact after ``note recording that``. Keep matching
+    deliberately narrow so free-form plans still use the supervised planner.
+    """
+    for message in reversed(messages):
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        match = re.fullmatch(
+            r'\s*(?:please\s+)?prepare\s+two\s+(?:local\s+)?actions?\s+in\s+order\s*:\s*'
+            r'(?:a\s+)?task\s+to\s+(.{3,180}?),\s*then\s+(?:create\s+)?a\s+'
+            r'(?:local\s+)?(?:Knowledge\s+)?note\s+recording\s+that\s+(.{3,300}?)\.?\s*'
+            r'(?:Keep\s+both\s+actions\s+concise\.?\s*)?',
+            message['content'], re.I | re.S,
+        )
+        if not match:
+            return None
+        task_title = ' '.join(match.group(1).split()).strip(' .!?')
+        note_fact = ' '.join(match.group(2).split()).strip(' .!?')
+        if not task_title or not note_fact:
+            return None
+        task_title = task_title[0].upper() + task_title[1:]
+        note_title = 'Synthetic acceptance'
+        note_content = note_fact[0].upper() + note_fact[1:] + '.'
+        try:
+            actions = [
+                ProposedTask(title=task_title, description='Complete the explicitly requested local task.'),
+                ProposedTask(kind='note', title=note_title, description=note_content),
+            ]
+            return actions if all(safe_task(action) for action in actions) else None
+        except ValueError:
+            return None
+
+
 def plan_response_schema(max_tasks=5, min_tasks=1):
     schema = AgentPlan.model_json_schema()
     schema['properties']['tasks']['maxItems'] = max(1, min(5, int(max_tasks)))

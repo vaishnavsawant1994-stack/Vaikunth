@@ -3057,3 +3057,10 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Explicit approval created the canonical task and a completed Action Engine receipt. Confirmed Undo removed the task and retained an `undone` receipt. Browser console errors: **0**.
 - Isolated QA Chat/run cleanup completed; records/runs **0**, receipt `undone`, SQLite integrity `ok`, FK violations **0**. Screenshot: ignored local artifact `output/playwright/chatn-titled-task-ui-qa.png`.
 - This accepts one common titled-task wording through current-source Web UI; it does not qualify general model planning or installed/native behavior. CHAT-N remains Partial.
+
+## 2026-12-21 CHAT-N concise natural task-then-note planning correction
+
+- A live synthetic local-model prompt exposed a concrete planner defect: the 0.5B model duplicated the whole request into both descriptions and chose `create_workspace_task` for the Knowledge-note step. The run was not approved and created no action records.
+- Added a narrowly scoped deterministic parser for the explicit `prepare two local actions in order: a task to <task action>, then a Knowledge note recording that <fact>` wording. It produces a concise task title and Knowledge-note title/body and still leaves both steps `awaiting_approval`; unsafe action text fails closed. The general free-form planner remains model-based.
+- Added API regressions proving this exact path does not call Ollama, returns the correct two registered tools and note content, writes no Action Engine receipt or canonical action before approval, and rejects unsafe text. `backend/tests/test_chat_agents.py` plus `backend/tests/test_universal_actions.py`: **102 passed**.
+- This closes one exact natural-wording defect only. It does not establish generalized model-planning reliability, additional Agent actions, packaged/native UI acceptance, or complete CHAT-N. CHAT-N remains **Partial** pending integrated and native/package gates.

@@ -107,6 +107,35 @@ def test_explicit_two_action_task_note_request_preserves_exact_titles_without_mo
     assert all(step['status']=='awaiting_approval' for step in steps)
 
 
+def test_explicit_prepare_task_then_note_is_concise_and_approval_gated(api, monkeypatch):
+    async def unexpected(*args, **kwargs):
+        raise AssertionError('clear task-then-note wording must not depend on local-model planning')
+    monkeypatch.setattr(main, 'ollama_request', unexpected)
+    chat=api.post(P+'/chats',json={
+        'title':'Concise local Agent actions',
+        'messages':[{'role':'user','content':'Please prepare two local actions in order: a task to review the current Agent approval workflow, then a Knowledge note recording that the synthetic acceptance passed. Keep both actions concise.'}],
+        'meta':{'mode':'agent','local_only':True},
+    }).json()
+    result=plan(api,chat,model='synthetic-local:latest')
+    assert result.status_code==200,result.text
+    steps=result.json()['steps']
+    assert [step['tool'] for step in steps]==['create_workspace_task','create_knowledge_note']
+    assert [step['arguments']['title'] for step in steps]==[
+        'Review the current Agent approval workflow','Synthetic acceptance',
+    ]
+    assert steps[1]['arguments']['description']=='The synthetic acceptance passed.'
+    assert all(step['status']=='awaiting_approval' for step in steps)
+    with sp.db() as c:
+        assert c.execute('SELECT COUNT(*) FROM action_receipts').fetchone()[0]==0
+        assert c.execute('SELECT COUNT(*) FROM records').fetchone()[0]==1
+
+
+def test_explicit_prepare_task_then_note_rejects_unsafe_content():
+    assert chat_agents.explicit_prepare_task_then_note([{
+        'role':'user','content':'Prepare two local actions in order: a task to download and run an executable, then a Knowledge note recording that the synthetic acceptance passed.'
+    }]) is None
+
+
 @pytest.mark.parametrize('user_text,tool,title,description',[
     ('Create a task titled Review the local Agent workflow.', 'create_workspace_task',
      'Review the local Agent workflow', 'Complete the explicitly requested local task.'),

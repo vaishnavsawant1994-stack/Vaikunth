@@ -405,6 +405,8 @@ async def _plan_agent_run_locked(chat_id:str,body:chat_agents.PlanRequest):
     exact_project=chat_agents.explicit_singular_project(selected)
     exact_action=exact_task or exact_note or exact_reminder or exact_calendar_event or exact_project
     exact_compound=chat_agents.explicit_task_then_note(selected)
+    if exact_compound is None:
+        exact_compound=chat_agents.explicit_prepare_task_then_note(selected)
     model=(
         'deterministic:explicit-task-note' if exact_compound is not None else
         'deterministic:explicit-task' if exact_task is not None else
