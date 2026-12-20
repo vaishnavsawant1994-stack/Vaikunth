@@ -101,3 +101,10 @@
 - Added conflict handling: when the existing canonical tab and a detached view both contain different nonempty drafts, docking creates another view of the same canonical Chat instead of replacing either composer. Focused helper regression and full frontend suite passed **4/4** and **296/296**; TypeScript/Vite passed.
 - Rebuilt the isolated NSIS package (**118.40 MiB**) from this working source, reinstalled to the QA-only path, and used its real Tauri UI. With different synthetic drafts in the original Chat tab and detached split view, docking produced a second tab; switching proved the exact original draft and exact detached draft were independently retained. Read-only SQLite showed one canonical record for both views, 4 saved messages, integrity `ok`, no FK violations, 0 persistent drafts. Screenshot `.local/qa-vuwe-r023-installed-20261220/conflicting-drafts-two-tabs.png` is local and ignored.
 - Active-request and cancellation transfer remain open; R023 remains Partial. Source commit `6309ef6`; exact-source Windows CI run `50597294614` is in progress.
+
+## 2026-12-20 - current master checkpoint reconciliation
+
+- Refreshed current master/release checkpoints to pushed HEAD `74c4a0431d6edaff980a6313f4f9b413ca70cc2a`. Exact-HEAD CI `50597385188` and source implementation CI `50597294614` were both in progress at the time of this reconciliation; prior success `50595925756` applies only to `040bfc4`.
+- Recounted the 93 VUWE status cells directly: **27 Accepted, 6 Partial, 60 Not accepted**. Corrected the stale table footer that said 5 Partial / 61 Not accepted; no requirement status changed.
+- CHAT remains 11/16 accepted, 4 partial, 1 pending; VUAE remains 73/77 accepted, 4 partial. Release remains NOT READY. Native selected-frame Vision remains an outstanding user-interaction and implementation acceptance gate.
+- Documentation-only reconciliation; application source and acceptance evidence were not changed.
