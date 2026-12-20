@@ -1386,8 +1386,11 @@ def migrate_chat_protection_scope(c,i,previous,next_meta):
     if new_scope:private_folder_key(c,new_folder)
     if previous.linked_files or next_meta.linked_files:
         raise HTTPException(409,'Remove linked attachments before changing a protected conversation scope; attachment-key migration is not available.')
-    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_attachments'").fetchone() and c.execute('SELECT 1 FROM private_attachments WHERE chat_id=? LIMIT 1',(i,)).fetchone():
-        raise HTTPException(409,'Moving chats with protected attachments requires removing those attachments first; attachment-key migration is not available.')
+    has_private_attachments=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_attachments'").fetchone()
+    if has_private_attachments and c.execute('SELECT 1 FROM private_attachments WHERE chat_id=? LIMIT 1',(i,)).fetchone():
+        if not old_scope or not new_scope:
+            raise HTTPException(409,'Protected attachments can move only between unlocked protected folders. Remove protected attachments before moving this chat into or out of protected storage.')
+        sp.migrate_private_chat_attachments(c,i,old_scope,new_scope,private_folder_key(c,old_folder),private_folder_key(c,new_folder))
     if c.execute("SELECT 1 FROM chat_inference_requests WHERE chat_id=? AND status='running' LIMIT 1",(i,)).fetchone():
         raise HTTPException(409,'Wait for or cancel active inference before changing a protected conversation scope.')
     has_agent_runs=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_agent_runs'").fetchone()

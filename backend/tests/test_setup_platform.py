@@ -428,10 +428,13 @@ def test_private_attachment_requires_a_protected_canonical_chat_and_same_key_sco
     detail=c.get(f"/api/chat-workspace/chats/{chat['id']}").json()
     changed={'title':detail['title'],'messages':detail['messages'],'revision':detail['revision'],'tags':detail['tags'],'meta':{**detail['meta'],'folder':second['id']}}
     update=c.put(f"/api/chat-workspace/chats/{chat['id']}",json=changed)
-    assert update.status_code==409 and 'Moving chats' in update.json()['detail']
+    assert update.status_code==200,update.text
+    assert c.get(f"/api/setup/chat-private/files/{upload.json()['id']}/download").content==b'folder key binding'
+    with s.db() as db:
+        assert db.execute('SELECT folder_id FROM private_attachments WHERE id=?',(upload.json()['id'],)).fetchone()['folder_id']==second['id']
     # Simulate a stale/corrupt routing reference: reads must fail closed when
     # the attachment's recorded key scope no longer matches its canonical chat.
-    with s.db() as db:db.execute('UPDATE private_attachments SET folder_id=? WHERE id=?',(second['id'],upload.json()['id']))
+    with s.db() as db:db.execute('UPDATE private_attachments SET folder_id=? WHERE id=?',(folder['id'],upload.json()['id']))
     assert c.get(f"/api/setup/chat-private/files/{upload.json()['id']}/content").status_code==409
 
 def test_permanent_chat_purge_cleans_private_attachment_blobs_after_commit(c):

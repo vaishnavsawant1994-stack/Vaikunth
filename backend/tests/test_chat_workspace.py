@@ -2657,6 +2657,69 @@ def test_chat_scope_migration_rekeys_history_versions_and_recovery_drafts(api):
         assert c.execute("SELECT 1 FROM chat_info_fts WHERE chat_info_fts MATCH 'Synthetic protected migration title'").fetchone() is None
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
+def test_chat_scope_migration_reencrypts_private_attachments_between_protected_folders(api):
+    source=folder(api,'Synthetic attachment migration source')
+    destination=folder(api,'Synthetic attachment migration destination')
+    for item,phrase in ((source,'synthetic attachment source phrase'),(destination,'synthetic attachment destination phrase')):
+        configured=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+        assert configured.status_code==200,configured.text
+    saved=create(api,'Synthetic private attachment migration',{'folder':source['id']})
+    content=b'SYNTHETIC_PRIVATE_ATTACHMENT_SCOPE_MIGRATION_CANARY'
+    uploaded=api.post(f"/api/setup/chat-private/chats/{saved['id']}/files",files={'file':('synthetic-scope.txt',content,'text/plain')})
+    assert uploaded.status_code==201,uploaded.text
+    attachment=uploaded.json()
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT * FROM private_attachments WHERE id=?',(attachment['id'],)).fetchone()
+        old_storage=row['storage_name'];old_path=sp.attachment_path(old_storage)
+        old_blob=old_path.read_bytes()
+        assert row['folder_id']==source['id'] and content not in old_blob
+    metadata=dict(saved['meta']);metadata['folder']=destination['id']
+    moved=api.put(P+f"/chats/{saved['id']}/organize",json={'title':saved['title'],'tags':saved['tags'],'revision':saved['revision'],'meta':metadata})
+    assert moved.status_code==200,moved.text
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT * FROM private_attachments WHERE id=?',(attachment['id'],)).fetchone()
+        assert row['chat_id']==saved['id'] and row['folder_id']==destination['id']
+        assert row['storage_name']!=old_storage and row['metadata']!=attachment.get('metadata')
+        new_blob=sp.attachment_path(row['storage_name']).read_bytes()
+        assert content not in new_blob
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+        assert c.execute('PRAGMA foreign_key_check').fetchall()==[]
+    assert not old_path.exists()
+    assert api.get(f"/api/setup/chat-private/files/{attachment['id']}/download").content==content
+    assert api.post(P+f"/folders/{source['id']}/lock").status_code==200
+    assert api.get(f"/api/setup/chat-private/files/{attachment['id']}/download").content==content
+    assert api.post(P+f"/folders/{destination['id']}/lock").status_code==200
+    assert api.get(f"/api/setup/chat-private/files/{attachment['id']}/download").status_code==423
+
+def test_chat_scope_migration_rejects_corrupt_private_attachment_without_changing_scope(api):
+    source=folder(api,'Synthetic corrupt attachment source')
+    destination=folder(api,'Synthetic corrupt attachment destination')
+    for item,phrase in ((source,'synthetic corrupt source phrase'),(destination,'synthetic corrupt destination phrase')):
+        configured=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+        assert configured.status_code==200,configured.text
+    saved=create(api,'Synthetic corrupt private attachment migration',{'folder':source['id']})
+    uploaded=[]
+    for filename,payload in (('synthetic-valid-first.txt',b'SYNTHETIC-FIRST-CONTENT'),('synthetic-corrupt-second.txt',b'SYNTHETIC-SECOND-CONTENT')):
+        response=api.post(f"/api/setup/chat-private/chats/{saved['id']}/files",files={'file':(filename,payload,'text/plain')})
+        assert response.status_code==201,response.text
+        uploaded.append(response.json())
+    with chat_workspace.store() as c:
+        rows=c.execute('SELECT id,storage_name FROM private_attachments WHERE chat_id=? ORDER BY id',(saved['id'],)).fetchall()
+        original_names={row['storage_name'] for row in rows}
+        path=sp.attachment_path(rows[-1]['storage_name'])
+    path.write_bytes(b'corrupt encrypted bytes')
+    metadata=dict(saved['meta']);metadata['folder']=destination['id']
+    moved=api.put(P+f"/chats/{saved['id']}/organize",json={'title':saved['title'],'tags':saved['tags'],'revision':saved['revision'],'meta':metadata})
+    assert moved.status_code==409,moved.text
+    current=api.get(P+f"/chats/{saved['id']}").json()
+    assert current['meta']['folder']==source['id']
+    assert current['messages']==saved['messages']
+    with chat_workspace.store() as c:
+        rows=c.execute('SELECT id,folder_id,storage_name FROM private_attachments WHERE chat_id=? ORDER BY id',(saved['id'],)).fetchall()
+        assert all(row['folder_id']==source['id'] for row in rows)
+        assert {row['storage_name'] for row in rows}==original_names
+    assert {path.name for path in (sp.ROOT/'attachments').iterdir()}==original_names
+
 def test_chat_scope_migration_refuses_linked_master_chat_workflows(api):
     from backend import master_chat
     protected=folder(api,'Synthetic master migration protected target')

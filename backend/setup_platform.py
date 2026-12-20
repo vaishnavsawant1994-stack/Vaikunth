@@ -340,6 +340,52 @@ def private_attachment_metadata(row,key):
     except (ValueError,UnicodeError,TypeError,KeyError) as exc:
         raise HTTPException(409,'Protected attachment metadata failed authentication or validation.') from exc
 
+def migrate_private_chat_attachments(c,chat_id:str,old_folder_id:str,new_folder_id:str,old_key:bytes,new_key:bytes):
+    """Re-encrypt a chat's private files for another protected key scope.
+
+    New encrypted blobs are written under fresh managed names before their
+    canonical rows are changed in the caller's SQLite transaction. If the
+    transaction later rolls back, the unreferenced encrypted files are
+    reclaimed by the existing managed-attachment orphan sweep.
+    """
+    if not old_folder_id or not new_folder_id or old_folder_id==new_folder_id:
+        raise HTTPException(409,'Protected attachments can move only between distinct unlocked protected-folder keys.')
+    rows=c.execute('SELECT id,chat_id,folder_id,storage_name,size,metadata,created FROM private_attachments WHERE chat_id=? ORDER BY id',(chat_id,)).fetchall()
+    written=[]
+    try:
+        for row in rows:
+            if row['folder_id']!=old_folder_id:
+                raise HTTPException(409,'Protected attachment key scope does not match the conversation; verify the attachment before moving it.')
+            try:
+                source=attachment_path(row['storage_name'])
+                if row['size']<1 or row['size']>chat_private.MAX_PRIVATE_ATTACHMENT_BYTES or source.stat().st_size>len(chat_private.PRIVATE_ATTACHMENT_MAGIC)+chat_private.NONCE_BYTES+chat_private.MAX_PRIVATE_ATTACHMENT_BYTES+16:
+                    raise HTTPException(409,'Protected attachment exceeds its verified storage bounds; scope migration was stopped.')
+                ciphertext=source.read_bytes()
+                plaintext=chat_private.unseal_attachment(old_folder_id,row['id'],ciphertext,old_key)
+            except (OSError,ValueError) as exc:
+                raise HTTPException(409,'Protected attachment is missing or failed authentication; scope migration was stopped.') from exc
+            metadata=private_attachment_metadata(row,old_key)
+            if len(plaintext)!=row['size'] or not hmac.compare_digest(hashlib.sha256(plaintext).hexdigest(),metadata['sha256']):
+                raise HTTPException(409,'Protected attachment integrity validation failed; scope migration was stopped.')
+            storage=str(uuid.uuid4())+'.vpa'
+            target=attachment_path(storage)
+            sealed=chat_private.seal_attachment(new_folder_id,row['id'],plaintext,new_key)
+            metadata_bytes=json.dumps(metadata,separators=(',',':'),ensure_ascii=False).encode('utf-8')
+            sealed_metadata=chat_private.seal(new_folder_id,f"attachment-meta:{row['id']}",metadata_bytes,new_key)
+            fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            written.append(target)
+            with os.fdopen(fd,'wb') as output:
+                output.write(sealed);output.flush();os.fsync(output.fileno())
+            updated=c.execute('UPDATE private_attachments SET folder_id=?,storage_name=?,metadata=? WHERE id=? AND chat_id=? AND folder_id=? AND storage_name=?',(new_folder_id,storage,sealed_metadata,row['id'],chat_id,old_folder_id,row['storage_name']))
+            if updated.rowcount!=1:
+                raise HTTPException(409,'Protected attachment changed during scope migration; retry after refreshing the conversation.')
+            c.execute('INSERT OR IGNORE INTO private_attachment_cleanup(id,storage_name,created) VALUES (?,?,?)',(str(uuid.uuid4()),row['storage_name'],now()))
+    except BaseException:
+        for path in written:
+            try:path.unlink(missing_ok=True)
+            except OSError:pass
+        raise
+
 def private_backup_key_folder(snapshot,folder_id):
     """Resolve the protected key ancestor from the portable snapshot routing tree."""
     folders=snapshot.get('folders',{}) if isinstance(snapshot,dict) else {}
