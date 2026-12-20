@@ -2638,6 +2638,36 @@ def test_chat_scope_migration_refuses_linked_master_chat_workflows(api):
         assert row['chat_id']==saved['id']
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
+def test_protected_inference_errors_are_sealed_and_migrate_with_the_chat(api):
+    protected=folder(api,'Synthetic inference error protection')
+    assert api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic inference error phrase'}).status_code==200
+    saved=create(api,'Synthetic protected inference error',{'folder':protected['id']})
+    request_id=str(uuid.uuid4())
+    assert chat_workspace.begin_inference_request(request_id,saved['id'],'runtime-error','local:test','local')['status']=='running'
+    error='SYNTHETIC_PROVIDER_ERROR_MARKER'
+    assert chat_workspace.finish_inference_request(request_id,'runtime-error','failed',error=error)
+    with chat_workspace.store() as c:
+        raw=c.execute('SELECT error FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['error']
+        assert raw.startswith('private1.') and error not in raw
+    listed=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
+    assert listed['error']==error
+
+    def move(chat,target):
+        metadata=dict(chat['meta']);metadata['folder']=target
+        return api.put(P+f"/chats/{saved['id']}/organize",json={'title':chat['title'],'tags':chat['tags'],'revision':chat['revision'],'meta':metadata})
+    current=api.get(P+f"/chats/{saved['id']}").json()
+    moved_out=move(current,'')
+    assert moved_out.status_code==200,moved_out.text
+    with chat_workspace.store() as c:
+        assert c.execute('SELECT error FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['error']==error
+    moved_back=move(moved_out.json(),protected['id'])
+    assert moved_back.status_code==200,moved_back.text
+    with chat_workspace.store() as c:
+        raw=c.execute('SELECT error FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['error']
+        assert raw.startswith('private1.') and error not in raw
+    listed=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
+    assert listed['error']==error
+
 def test_legacy_private_title_is_migrated_after_folder_unlock(api):
     created=api.post(P+'/folders',json={'name':'Synthetic legacy metadata folder'})
     assert created.status_code==201,created.text

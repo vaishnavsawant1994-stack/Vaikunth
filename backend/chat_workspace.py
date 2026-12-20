@@ -898,8 +898,9 @@ def cancel_inference_before_start(request_id,chat_id,runtime_id):
             return {'status':'running','created':False}
         now=sp.now()
         protected=protect_inference_result(c,item['meta']['folder'],request_id,'{}')
-        c.execute("INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?, 'cancelled',?,'','',?,'Request cancelled before inference began.',?,?, '', '',?)",
-            (request_id,chat_id,runtime_id,protected,now,now,item['revision']))
+        error=protect_inference_error(c,item['meta']['folder'],request_id,'Request cancelled before inference began.')
+        c.execute("INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?, 'cancelled',?,'','',?,?,?,?, '', '',?)",
+            (request_id,chat_id,runtime_id,protected,error,now,now,item['revision']))
         return {'status':'cancelled','created':True}
 
 def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
@@ -915,7 +916,8 @@ def finish_inference_request(request_id,runtime_id,status,result=None,error=''):
         serialized=json.dumps(safe_result,ensure_ascii=False)
         chat_meta=meta(c,row['chat_id'])
         serialized=protect_inference_result(c,chat_meta.folder,request_id,serialized)
-        c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,serialized,error[:1000],sp.now(),request_id))
+        stored_error=protect_inference_error(c,chat_meta.folder,request_id,error[:1000])
+        c.execute('UPDATE chat_inference_requests SET status=?,result=?,error=?,updated=? WHERE request_id=?',(status,serialized,stored_error,sp.now(),request_id))
         return True
 
 def append_matches_completed_inference(c,chat_id,folder_id,request_id,appended_rows):
@@ -954,7 +956,7 @@ def get_inference_request(request_id,runtime_id):
         if not row:return None
         chat_meta=meta(c,row['chat_id'])
         encoded=reveal_inference_result(c,chat_meta.folder,request_id,row['result'])
-        return {**dict(row),'result':json.loads(encoded)}
+        return {**dict(row),'error':reveal_inference_error(c,chat_meta.folder,request_id,row['error']),'result':json.loads(encoded)}
 
 @router.get('/chats/{ident}/requests')
 def list_inference_requests(ident:str,request:Request,metadata_only:bool=False):
@@ -968,7 +970,7 @@ def list_inference_requests(ident:str,request:Request,metadata_only:bool=False):
             record['recoverable']=bool(row['request_input'] and row['user_message_id'] and row['status']=='completed')
             record['retryable']=bool(row['request_input'] and row['user_message_id'] and row['provider'] and row['status'] in ('interrupted','failed','cancelled'))
             if not metadata_only:
-                record.update(error=row['error'],result=json.loads(reveal_inference_result(c,item['meta']['folder'],row['request_id'],row['result'])))
+                record.update(error=reveal_inference_error(c,item['meta']['folder'],row['request_id'],row['error']),result=json.loads(reveal_inference_result(c,item['meta']['folder'],row['request_id'],row['result'])))
             requests.append(record)
         return {'requests':requests}
 
@@ -1247,6 +1249,21 @@ def reveal_inference_result(c,folder_id,request_id,value):
     try:return chat_private.unprotect_inference_recovery_result(request_id,encoded)
     except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference response cannot be decrypted or validated.') from exc
 
+def protect_inference_error(c,folder_id,request_id,value):
+    return protect_private_json(c,folder_id,f"inference-error:{request_id}",value or '')
+
+def reveal_inference_error(c,folder_id,request_id,value):
+    if not folder_id or not folder_is_key_protected(c,folder_id):return value or ''
+    if not value:return ''
+    record_id=f"inference-error:{request_id}"
+    if value.startswith('private1.'):
+        return reveal_private_json(c,folder_id,record_id,value)
+    # Older releases retained provider errors as plaintext. Seal on the first
+    # authorized read and return the existing diagnostic to the caller.
+    sealed=protect_inference_error(c,folder_id,request_id,value)
+    c.execute('UPDATE chat_inference_requests SET error=? WHERE request_id=?',(sealed,request_id))
+    return value
+
 def conversation(c,i,include_messages=True):
     r=sp.get_record(c,i)
     if r['module']!='memory' or r['kind']!='conversation': raise HTTPException(404,'Conversation not found.')
@@ -1404,9 +1421,10 @@ def migrate_chat_protection_scope(c,i,previous,next_meta):
         if new_scope:c.execute("UPDATE chat_summary_versions SET source_message_ids='[]',summary=?,source_fingerprint='' WHERE id=?",(target,row['id']))
         else:c.execute('UPDATE chat_summary_versions SET source_message_ids=?,summary=?,source_fingerprint=? WHERE id=?',(json.dumps(value['source_message_ids']),value['summary'],value['source_fingerprint'],row['id']))
 
-    for row in c.execute('SELECT request_id,result FROM chat_inference_requests WHERE chat_id=?',(i,)).fetchall():
+    for row in c.execute('SELECT request_id,result,error FROM chat_inference_requests WHERE chat_id=?',(i,)).fetchall():
         value=reveal_inference_result(c,old_folder,row['request_id'],row['result'])
-        c.execute('UPDATE chat_inference_requests SET result=? WHERE request_id=?',(protect_inference_result(c,new_folder,row['request_id'],value),row['request_id']))
+        error=reveal_inference_error(c,old_folder,row['request_id'],row['error'])
+        c.execute('UPDATE chat_inference_requests SET result=?,error=? WHERE request_id=?',(protect_inference_result(c,new_folder,row['request_id'],value),protect_inference_error(c,new_folder,row['request_id'],error),row['request_id']))
 
     for table in ('chat_append_idempotency','chat_edit_idempotency'):
         for row in c.execute(f'SELECT key,result FROM {table} WHERE chat_id=?',(i,)).fetchall():
