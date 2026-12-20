@@ -53,6 +53,7 @@ def plan(api, chat, request_id=None, model='synthetic-local:latest'):
 def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatch):
     source=api.post(P+'/folders',json={'name':'Synthetic Agent migration source'}).json()
     destination=api.post(P+'/folders',json={'name':'Synthetic Agent migration destination'}).json()
+    ordinary=api.post(P+'/folders',json={'name':'Synthetic Agent migration ordinary'}).json()
     for item,phrase in ((source,'synthetic agent migration source phrase'),(destination,'synthetic agent migration destination phrase')):
         response=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
         assert response.status_code==200,response.text
@@ -65,6 +66,9 @@ def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatc
     created_plan=plan(api,chat)
     assert created_plan.status_code==200,created_plan.text
     run=created_plan.json();run_id=run['run_id']
+    diagnostic='Synthetic protected Agent step diagnostic'
+    with cw.store(True) as c:
+        c.execute('UPDATE chat_agent_steps SET last_error=? WHERE run_id=? AND step_index=0',(cw.protect_private_json(c,source['id'],f"agent-run:{run_id}:step-error:0",diagnostic),run_id))
     metadata=dict(chat['meta']);metadata['folder']=destination['id']
     moved=api.put(P+f"/chats/{chat['id']}/organize",json={'title':chat['title'],'tags':chat['tags'],'revision':chat['revision'],'meta':metadata})
     assert moved.status_code==200,moved.text
@@ -72,12 +76,28 @@ def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatc
     assert restored.status_code==200,restored.text
     value=restored.json()
     assert value['summary']==marker and value['steps'][0]['arguments']['title']=='Synthetic private plan step'
+    assert value['steps'][0]['last_error']==diagnostic
     with cw.store() as c:
         raw=c.execute('SELECT summary FROM chat_agent_runs WHERE run_id=?',(run_id,)).fetchone()['summary']
         step=c.execute('SELECT arguments FROM chat_agent_steps WHERE run_id=?',(run_id,)).fetchone()['arguments']
+        error=c.execute('SELECT last_error FROM chat_agent_steps WHERE run_id=?',(run_id,)).fetchone()['last_error']
         assert raw.startswith('private1.') and step.startswith('private1.')
+        assert error.startswith('private1.')
         assert marker not in raw and 'Synthetic private plan step' not in step
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+    moved_out_meta=dict(moved.json()['meta']);moved_out_meta['folder']=ordinary['id']
+    moved_out=api.put(P+f"/chats/{chat['id']}/organize",json={'title':moved.json()['title'],'tags':moved.json()['tags'],'revision':moved.json()['revision'],'meta':moved_out_meta})
+    assert moved_out.status_code==200,moved_out.text
+    assert api.get(P+f'/agent-runs/{run_id}').json()['summary']==marker
+    with cw.store() as c:
+        raw=c.execute('SELECT summary FROM chat_agent_runs WHERE run_id=?',(run_id,)).fetchone()['summary']
+        assert raw==marker
+        error=c.execute('SELECT last_error FROM chat_agent_steps WHERE run_id=?',(run_id,)).fetchone()['last_error']
+        assert error==diagnostic
+    moved_back_meta=dict(moved_out.json()['meta']);moved_back_meta['folder']=source['id']
+    moved_back=api.put(P+f"/chats/{chat['id']}/organize",json={'title':moved_out.json()['title'],'tags':moved_out.json()['tags'],'revision':moved_out.json()['revision'],'meta':moved_back_meta})
+    assert moved_back.status_code==200,moved_back.text
+    assert api.get(P+f'/agent-runs/{run_id}').json()['summary']==marker
 
 
 def test_agent_plan_with_created_record_and_action_receipt_stays_fail_closed_on_scope_move(api,monkeypatch):
