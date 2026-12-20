@@ -2844,3 +2844,10 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 ## 2026-12-20 CHAT-L native Vision owner-confirmed acceptance
 
 - Owner confirmed current-source Tauri Windows Capture Picker selection of a synthetic Notepad window, visible preview, local Qwen result identifying the synthetic text, and Stop clearing the preview and turning Vision off. CHAT-L is accepted for its phase scope. Installed-package lifecycle remains in CHAT-O/P; no screenshot was independently captured.
+
+
+## 2026-12-20 CHAT-M Master Chat migration boundary
+
+- Expanded the protected-scope migration preflight to reject conversations referenced by `master_workflow_steps`. Master Chat objective, delegated subtasks and replies require coordinated protection migration; leaving those workflow rows behind could expose derived text after a folder move. The request fails before data changes.
+- Added an isolated regression verifying HTTP 409, unchanged canonical conversation and workflow link, and SQLite integrity `ok`. Focused migration/privacy tests passed **4/4**. Integrated `scripts/test-all.ps1` passed **552 backend / 296 frontend**, TypeScript and Vite (existing large-chunk advisory). Desktop source did not change; the preceding desktop suite passed Rust **28/28**, Cargo check and runtime/security **4/4**.
+- CHAT-M remains Partial. Cross-scope migration currently fails closed for private attachments, active inference, Agent Chat, Master Chat, applied derived actions and mismatched recovery-draft scopes. Non-empty folder cleanup, full derived-data review and packaged/restart security acceptance remain open. CI run `50608126967` for preceding commit `6044880` was still in progress; this guard needs exact-source CI.

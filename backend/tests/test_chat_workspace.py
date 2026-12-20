@@ -2615,6 +2615,29 @@ def test_chat_scope_migration_rekeys_history_versions_and_recovery_drafts(api):
         assert c.execute("SELECT 1 FROM chat_info_fts WHERE chat_info_fts MATCH 'Synthetic protected migration title'").fetchone() is None
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
+def test_chat_scope_migration_refuses_linked_master_chat_workflows(api):
+    from backend import master_chat
+    protected=folder(api,'Synthetic master migration protected target')
+    assert api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':'synthetic master migration phrase'}).status_code==200
+    saved=create(api,'Synthetic Master-linked ordinary conversation')
+    workflow_id=str(uuid.uuid4())
+    request_id=str(uuid.uuid4())
+    with chat_workspace.store(True) as c:
+        master_chat.ensure_tables(c)
+        now=sp.now()
+        c.execute('INSERT INTO master_workflows(id,objective,model,status,created,updated) VALUES (?,?,?,?,?,?)',(workflow_id,'synthetic workflow','local:test','ready',now,now))
+        c.execute('INSERT INTO master_workflow_steps(workflow_id,step_index,chat_id,status,request_id,subtask,updated) VALUES (?,?,?,?,?,?,?)',(workflow_id,0,saved['id'],'pending',request_id,'synthetic delegated task',now))
+    current=api.get(P+f"/chats/{saved['id']}").json()
+    metadata=dict(current['meta']);metadata['folder']=protected['id']
+    moved=api.put(P+f"/chats/{saved['id']}/organize",json={'title':current['title'],'tags':current['tags'],'revision':current['revision'],'meta':metadata})
+    assert moved.status_code==409 and 'Master Chat workflow references' in moved.json()['detail']
+    unchanged=api.get(P+f"/chats/{saved['id']}").json()
+    assert unchanged['meta']['folder']=='' and unchanged['messages']==saved['messages']
+    with chat_workspace.store() as c:
+        row=c.execute('SELECT chat_id FROM master_workflow_steps WHERE workflow_id=?',(workflow_id,)).fetchone()
+        assert row['chat_id']==saved['id']
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+
 def test_legacy_private_title_is_migrated_after_folder_unlock(api):
     created=api.post(P+'/folders',json={'name':'Synthetic legacy metadata folder'})
     assert created.status_code==201,created.text

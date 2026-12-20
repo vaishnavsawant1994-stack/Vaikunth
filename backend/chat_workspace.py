@@ -1376,6 +1376,9 @@ def migrate_chat_protection_scope(c,i,previous,next_meta):
     has_agent_runs=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_agent_runs'").fetchone()
     if has_agent_runs and c.execute('SELECT 1 FROM chat_agent_runs WHERE chat_id=? LIMIT 1',(i,)).fetchone():
         raise HTTPException(409,'Resolve or remove Agent Chat activity before changing a protected conversation scope.')
+    has_master_steps=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='master_workflow_steps'").fetchone()
+    if has_master_steps and c.execute('SELECT 1 FROM master_workflow_steps WHERE chat_id=? LIMIT 1',(i,)).fetchone():
+        raise HTTPException(409,'Resolve or remove Master Chat workflow references before changing a protected conversation scope.')
     for table in ('chat_ai_task_actions','chat_ai_record_actions'):
         if c.execute('SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=?',(table,)).fetchone() and c.execute(f'SELECT 1 FROM {table} a JOIN chat_ai_suggestions s ON s.id=a.suggestion_id WHERE s.chat_id=? LIMIT 1',(i,)).fetchone():
             raise HTTPException(409,'Undo or retain approved derived records before changing a protected conversation scope.')
