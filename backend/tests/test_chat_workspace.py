@@ -26,8 +26,8 @@ def api(tmp_path,monkeypatch):
     return TestClient(main.app)
 
 P='/api/chat-workspace'
-def create(api,title='Example',meta=None):
-    r=api.post(P+'/chats',json={'title':title,'messages':[{'role':'user','content':'hello there'},{'role':'assistant','content':'hi'}],'meta':meta or {}})
+def create(api,title='Example',meta=None,tags=''):
+    r=api.post(P+'/chats',json={'title':title,'tags':tags,'messages':[{'role':'user','content':'hello there'},{'role':'assistant','content':'hi'}],'meta':meta or {}})
     assert r.status_code==201,r.text
     return r.json()
 
@@ -2526,6 +2526,35 @@ def test_locked_private_folder_hides_chat_and_folder_metadata(api):
     assert api.post(P+f'/folders/{folder_id}/unlock',json={'method':'passphrase','passphrase':'synthetic recovery phrase'}).status_code==200
     unlocked=api.get(P+'/library').json()
     assert any(item['id']==saved['id'] and item['title']=='SYNTHETIC_PRIVATE_TITLE_MARKER' for item in unlocked['chats'])
+
+def test_inherited_private_chat_metadata_stays_out_of_search_indexes(api):
+    root=folder(api,'Synthetic inherited privacy root')
+    phrase='synthetic inherited privacy recovery phrase'
+    assert api.put(P+f"/folders/{root['id']}/key-protection",json={'method':'passphrase','passphrase':phrase}).status_code==200
+    child=folder(api,'Synthetic inherited privacy child',root['id'])
+    title='SYNTHETIC_INHERITED_PRIVATE_TITLE_2048'
+    tags='SYNTHETIC_INHERITED_PRIVATE_TAG_2048'
+    saved=create(api,title,{'folder':child['id']},tags=tags)
+
+    with chat_workspace.store() as c:
+        raw=json.loads(c.execute('SELECT payload FROM records WHERE id=?',(saved['id'],)).fetchone()['payload'])
+        assert raw['title']=='Private conversation' and raw['tags']==''
+        assert title not in json.dumps(raw) and tags not in json.dumps(raw)
+        assert c.execute('SELECT 1 FROM chat_messages_fts WHERE chat_messages_fts MATCH ?',(title,)).fetchone() is None
+        assert c.execute('SELECT 1 FROM chat_info_fts WHERE chat_info_fts MATCH ?',(title,)).fetchone() is None
+        assert c.execute('SELECT 1 FROM chat_folder_fts WHERE chat_folder_fts MATCH ?',(child['name'],)).fetchone() is None
+
+    rebuilt=api.post(P+'/search/rebuild')
+    assert rebuilt.status_code==200,rebuilt.text
+    assert api.get(P+'/search',params={'query':title}).json()['total']==0
+    assert api.get(P+'/search',params={'query':tags}).json()['total']==0
+    assert api.post(P+f"/folders/{root['id']}/lock").status_code==200
+    locked=api.get(P+'/library').json()
+    assert not any(item['id']==saved['id'] or title in json.dumps(item) for item in locked['chats'])
+    assert api.post(P+f"/folders/{root['id']}/unlock",json={'method':'passphrase','passphrase':phrase}).status_code==200
+    unlocked=api.get(P+'/library').json()
+    restored=next(item for item in unlocked['chats'] if item['id']==saved['id'])
+    assert restored['title']==title and restored['tags']==tags
 
 def test_legacy_private_title_is_migrated_after_folder_unlock(api):
     created=api.post(P+'/folders',json={'name':'Synthetic legacy metadata folder'})

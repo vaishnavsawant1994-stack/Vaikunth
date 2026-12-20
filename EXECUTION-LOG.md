@@ -149,3 +149,9 @@
 - Deleting an empty protected folder now evicts its unlocked key from process memory after the folder/key-wrapper deletion commits. Inherited child deletion does not evict an ancestor's key.
 - Focused protected-folder lock/deletion tests passed **2/2**. Full `scripts/test-all.ps1` passed **549 backend / 296 frontend**, TypeScript and Vite (**690.41 KB JS / 200.61 KB gzip**, existing advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4**.
 - CHAT-M stays partial: protected content migration, non-empty protected-scope deletion, derived-data review and installed/restart acceptance remain open.
+
+## 2026-12-20 - inherited private metadata search acceptance
+
+- Added a regression for a chat in a child folder inheriting its parent key. It checks encrypted/redacted title and tags, exclusion from message/info/folder FTS, safe search-index rebuild, locked library hiding, and exact metadata recovery after unlocking the ancestor.
+- Focused regression passed **1/1**. Full `scripts/test-all.ps1` passed **550 backend / 296 frontend**, TypeScript and Vite (**690.41 KB JS / 200.61 KB gzip**, existing advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4**.
+- This adds inherited-scope acceptance evidence; it does not implement protected-content migration or close CHAT-M/CHAT-P.
