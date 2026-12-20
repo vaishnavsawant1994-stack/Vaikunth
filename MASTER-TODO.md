@@ -1,6 +1,6 @@
-# Master To-do - current execution queue
+﻿# Master To-do - current execution queue
 
-**Source checkpoint:** Pushed HEAD `109176dbf22c773963b916bcfe5487cf66b2333a` on `main`, including implementation commit `d4e7fa6`. Exact-HEAD Windows CI run `50585686074` passed, including backend/frontend checks, TypeScript/Vite, Rust, desktop runtime/security, NSIS generation, checksums, and artifact upload. Local full suite: backend 547, frontend 295, Rust 28, desktop runtime/security 4. Earlier run `50585128894` for `38d293a` remains in progress; latest HEAD has its own successful full workflow.
+**Source checkpoint:** Pushed HEAD `85e09794606f3170f58b8296960f3e881498c0e0` on `main`. Exact-HEAD Windows CI run `50594472400` is in progress. For this frontend-only dock receiver follow-up, `web/npm test` passed 295/295 and TypeScript/Vite production build passed (689.92 KB JS / 200.51 KB gzip; existing chunk-size advisory). Prior exact-source CI run `50592388800` passed for `8560b86`; backend/Rust/runtime results remain tied to the recorded earlier source checkpoints.
 
 ## Current phase counts
 
@@ -20,7 +20,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 
 ## Independent next work
 
-1. Continue VUWE-R023: Web and current-source Tauri grouped-tab transfers, Web split docking, Web split-to-tab transfer, and current-source Tauri detached-window transfer passed with draft/history retention. Installed-package detached-to-main draft return now also passed with the exact draft and saved history retained; only in-flight/cancelled request-state preservation remains open. Evidence is in `VUWE-DEVELOPMENT-TRACKER.md` and `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`.
+1. Continue VUWE-R023: Web and current-source Tauri grouped-tab transfers, Web split docking, Web split-to-tab transfer, and current-source Tauri detached-window transfer passed with draft/history retention. Installed-package detached-to-main draft return passed. Existing-tab latest-history refresh and in-flight/cancelled request-state transfer remain open; keep R023 Partial. Evidence is in `VUWE-DEVELOPMENT-TRACKER.md` and `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`.
 2. CHAT-M focused privacy regressions passed 6/6 for sealed summaries/analysis, no plaintext suggestion writes, protected drafts, locked metadata, unlock-gated semantic retrieval, and protected attachments. Continue safe cross-scope move/derived-data boundaries and isolated packaged/restart checks; whole-SQLite encryption is not claimed.
 3. Continue CHAT-N approved registered-tool workflows, cancellation/recovery and native/package acceptance through the shared Action Engine. Arbitrary code execution remains out of scope.
 4. Continue CHAT-O install/upgrade/reinstall data-preservation, uninstall and backend/token lifecycle checks using an isolated dataset; document the unsigned release decision.
