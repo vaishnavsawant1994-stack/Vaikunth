@@ -3030,3 +3030,10 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Explicitly approved each action. Vaikunth created the matching canonical Workspace task and Knowledge note and displayed completed Action Engine receipts. Confirmed Undo for both; each receipt became `undone`, and each canonical record disappeared. Page console errors: **0**.
 - Screenshot after undo: `output/playwright/chatn-compound-agent-qa.png` (synthetic QA profile; ignored by Git). Isolated DB cleanup removed the synthetic Chat and run; records/runs **0**, receipts retained as `undone`, SQLite integrity `ok`, FK violations **0**.
 - This accepts current-source Web create/approve/undo for the new explicit compound form. The Agent parser is deterministic for this exact form; this is not evidence of generalized model reasoning or installed/native acceptance. CHAT-N remains Partial.
+
+## 2026-12-21 CHAT-N Web project and calendar cross-module acceptance
+
+- In current-source Playwright Chromium, an exact Agent project request was shown as a one-step approval preview. After approval, the canonical `CHAT-N cross-surface QA project` appeared in the main My Work ? Projects interface with the requested description. Its Action Engine receipt was visible and Undo removed the project.
+- A separate local-only Agent Chat scheduled `CHAT-N QA review` for 2027-01-15 10:00 +05:30. After approval, navigating to Calendar, moving to January 2027 and opening January 15 showed the event with the correct title, local time and details. Undo removed it and retained the receipt as `undone`.
+- Browser console errors: **0**. Isolated QA cleanup: records **0**, Agent runs **0**, both receipts `undone`, SQLite integrity `ok`, FK violations **0**. Screenshot after cleanup/undo: ignored local file `output/playwright/chatn-project-calendar-crossmodule-qa.png`.
+- This closes Web cross-module visibility for project and calendar Agent outputs. It does not establish installed/native UI behavior, generalized model planning or packaged restart recovery; CHAT-N remains Partial.
