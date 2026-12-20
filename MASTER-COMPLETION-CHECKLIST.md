@@ -1,6 +1,6 @@
 # Master Completion Checklist
 
-**Source checkpoint:** `42ae129c03ab379f2b7ea3e622ee9ca133aec1fa` (2026-12-20). Exact-source Windows CI run `50577242128` is in progress; earlier run `50574099394` passed. The package ledger is 11/16 CHAT phases accepted, 4 partial, 1 pending; VUAE 73/77 rows accepted and VUWE 27/93 accepted, 6 partial, 60 not accepted.
+**Source checkpoint:** `40466b9a49432f219536088c0f8649a4173fa4ce` (2026-12-20). Exact-source Windows CI run `50577521032` passed; earlier run `50574099394` passed. The package ledger is 11/16 CHAT phases accepted, 4 partial, 1 pending; VUAE 73/77 rows accepted and VUWE 27/93 accepted, 6 partial, 60 not accepted.
 
 This is the package-level execution ledger. Detailed phase requirements remain in the linked CHAT, VUAE and VUWE registers. `ACCEPTED` means the phase/package acceptance recorded by its authoritative tracker; implementation alone is not acceptance.
 

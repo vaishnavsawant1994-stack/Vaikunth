@@ -10,6 +10,15 @@ A recount of all 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` records 
 - Sanitized local runtime screenshot: `.playwright-cli/page-2026-12-20T03-41-24-487Z.png` (the tab-group target is selected and the post-transfer draft/status are visible). The screenshot is a local QA artifact and is not committed.
 - VUWE-R023 remains **Partial**. This extends Web tab-group evidence; native transfer/window acceptance remains open. Exact-source Windows CI run **50575938299** for `cb960a2f9c5ceb5762396a4279234c93da15c8cf` was still in progress at the time of this entry.
 
+## 2026-12-20 VUWE-R023 native floating Chat transfer into grouped tab
+
+- Used the current-source Tauri development application in isolated profile `.local/qa-vuwe-r023-native-cdp-20261220`. A loopback-only WebView2 debugging endpoint drove the actual native WebView UI; no screen or media capture was opened.
+- Created a synthetic saved Chat through the UI and used the Chat `Branch here` action for a second canonical conversation. Assigned both open tabs to a synthetic tab group, opened one beside the other, entered `R023 synthetic native draft survives floating transfer` in the split Chat, floated it, and used `Move to tab`.
+- The UI reported that the floating Chat moved into its existing conversation tab while keeping canonical identity and unsaved state. The moved tab stayed in the named group and retained the draft. Switching to the other Chat and back restored the same draft; the target still showed its two original saved messages. WebView page-error count during the switch/return check was 0.
+- During the isolated test, SQLite showed exactly two canonical synthetic conversations with message counts 2 and 1, `integrity_check=ok`, and zero FK violations. Both records were then moved to Recently Deleted and purged through the native UI. Final DB check: zero matching records, `integrity_check=ok`, zero FK violations. One small local model request was used to create the first saved synthetic fixture; its answer quality was not part of this workspace acceptance.
+- Sanitized screenshots are local QA artifacts: `.local/qa-vuwe-r023-native-cdp-20261220/r023-native-transfer.png` and `r023-native-transfer-restored.png`; not committed.
+- VUWE-R023 remains **Partial**. The current-source Tauri development window now passes the grouped-tab transfer route. Transfer to a detached native window and the installed-package route remain unverified. Exact-source Windows CI run **50577521032** for commit `40466b9a49432f219536088c0f8649a4173fa4ce` passed.
+
 # 2026-12-19 WM-18 desktop runtime launch-gate and token-log regression (R079)
 
 - Added a subprocess regression proving desktop backend startup fails closed when its random runtime token is absent, when desktop mode is absent, or when a non-desktop mode is supplied. Error output must not echo the token.
