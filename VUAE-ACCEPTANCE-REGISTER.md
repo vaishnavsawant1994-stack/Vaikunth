@@ -87,6 +87,10 @@ Current item totals: **73 Accepted, 4 Partial, 0 Pending** (77 tracked rows). Ac
 
 Do not infer acceptance for VUAE packages that have no rows yet. Add requirement rows as implementation and evidence become available.
 
+### VUAE-12-03 dated acceptance addendum — 2026-12-20
+
+On source `d77fb23ff5d2d3b5f05e3cab3b90753e522f1f59`, an isolated current-source main Chat Web workflow opened global Actions, previewed a synthetic `task.create` without writing, explicitly approved it, displayed the canonical execution receipt, and successfully Undid the created record. The isolated DB ended with integrity `ok`, no FK violations, and zero records; only the expected `action_executed` and `action_undone` audit entries remained. Playwright CLI reported 0 console errors/warnings. This closes one additional Web acceptance scenario only; the VUAE-12-03 row stays Partial for remaining workspace/module, tab/split/detached, native and installed-package paths.
+
 ## 2026-12-20 VUAE-12-02 installed synthetic-audio follow-up
 
 - In the isolated side-by-side installed QA package, an offline eSpeak WAV was routed through a synthetic `MediaStream` to the actual Action Desk **Dictate locally** control and installed local Whisper Tiny. The transcript was “Remind me to review Vaikunth tomorrow at 9 a.m.” The actual Action Desk preview then parsed the corrected text as `reminder.create · review Vaikunth`, due 21/12/2026 at 09:00 Asia/Kolkata.
