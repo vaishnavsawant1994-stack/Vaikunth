@@ -12,6 +12,7 @@ test('workspace restoration rebinds the primary tab and retains only available c
   assert.equal(result.layout.root.first.panels[0].id,'primary-tab-current');
   assert.equal(result.layout.root.second.panels.length,1);
   assert.equal(result.layout.root.second.panels[0].conversationId,'conversation-two');
+  assert.deepEqual(result.modulePanels,[]);
   assert.equal(JSON.stringify(result.layout).includes('files-panel'),false);
   assert.equal(JSON.stringify(result.layout).includes('conversation-missing'),false);
 });
@@ -24,8 +25,22 @@ test('workspace restoration safely drops unavailable splits and unsupported modu
 });
 
 test('invalid and absent layouts restore to the generated default workspace',()=>{
-  assert.deepEqual(reconcileWorkspaceChatLayout(null,'tab-current','',new Set()),{layout:null,splitConversationIds:[]});
-  assert.deepEqual(reconcileWorkspaceChatLayout({...layout,root:{type:'unknown'}},'tab-current','',new Set()),{layout:null,splitConversationIds:[]});
+  assert.deepEqual(reconcileWorkspaceChatLayout(null,'tab-current','',new Set()),{layout:null,splitConversationIds:[],modulePanels:[]});
+  assert.deepEqual(reconcileWorkspaceChatLayout({...layout,root:{type:'unknown'}},'tab-current','',new Set()),{layout:null,splitConversationIds:[],modulePanels:[]});
+});
+
+test('workspace restoration retains workspace-scoped modules and drops project-scoped modules without fresh scope',()=>{
+  const scoped={version:1,workspaceId:'workspace-scoped',root:{type:'group',id:'group-scoped',activePanelId:'primary-old',panels:[
+    {id:'primary-old',kind:'chat'},
+    {id:'memory-panel',kind:'memory'},
+    {id:'activity-panel',kind:'activity'},
+    {id:'control-panel',kind:'control-centre'},
+    {id:'files-panel',kind:'files',projectId:'project-private'},
+    {id:'notes-panel',kind:'notes',projectId:'project-private'},
+  ]}};
+  const result=reconcileWorkspaceChatLayout(scoped,'tab-current','',new Set());
+  assert.deepEqual(result.modulePanels.map(panel=>panel.id),['memory-panel','activity-panel','control-panel']);
+  assert.deepEqual(result.layout.root.panels.map(panel=>panel.id),['primary-tab-current','memory-panel','activity-panel','control-panel']);
 });
 
 test('workspace restart reconciliation preserves the 3x3 grid for nine eligible chats',()=>{

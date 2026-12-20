@@ -329,6 +329,9 @@ function App() {
     setSupportWorkspacePanels(current=>[...current,{id,kind,...(panelPage?{page:panelPage}:{})}]);
     setWorkspacePanelOrder(order=>[...order,id]);
   }
+  function supportPanelsFromLayout(panels:WorkspacePanelRef[]){
+    return panels.filter(panel=>panel.kind!=='chat').map(panel=>({id:panel.id,kind:panel.kind as 'files'|'tasks'|'memory'|'knowledge'|'notes'|'activity'|'control-centre',...(['files','tasks','memory','knowledge'].includes(panel.kind)?{page:panel.kind as Page}:{})}));
+  }
   function closeWorkspaceModulePanel(id:string){
     if(!window.confirm('Close this module panel? Unsaved form fields in it will be discarded.'))return;
     setSupportWorkspacePanels(current=>current.filter(panel=>panel.id!==id));
@@ -541,7 +544,7 @@ function App() {
       if(target.id!==activeTabId)switchTab(target.id,true);
       const conversations=new Set(ordered.map(tab=>tab.chat?.id).filter((id):id is string=>!!id));
       const reconciled=reconcileWorkspaceChatLayout(snapshot.layout,target.id,target.chat?.id||'',conversations);
-      setSupportWorkspacePanels([]);setWorkspaceLayoutOverride(reconciled.layout);setSplitChatId(reconciled.splitConversationIds[0]||'');setExtraSplitChatIds(reconciled.splitConversationIds.slice(1,8));setWorkspaceSplitRatios({});setSavedNotice(`Restored ${ordered.length} eligible tabs from “${snapshot.name}”.`);
+      setSupportWorkspacePanels(supportPanelsFromLayout(reconciled.modulePanels));setWorkspaceLayoutOverride(reconciled.layout);setSplitChatId(reconciled.splitConversationIds[0]||'');setExtraSplitChatIds(reconciled.splitConversationIds.slice(1,8));setWorkspaceSplitRatios({});setSavedNotice(`Restored ${ordered.length} eligible tabs from “${snapshot.name}”.`);
     }catch(error){setError(error instanceof Error?error.message:'Could not restore this workspace snapshot.');}
     finally{snapshotRestoreInFlight.current=false;}
   }  function deleteWorkspaceSnapshotFromUi(){const snapshot=workspaceSnapshots.find(item=>item.id===selectedWorkspaceSnapshotId);if(!snapshot)return;if(!window.confirm(`Delete workspace snapshot “${snapshot.name}”? This removes only its local layout references.`))return;persistWorkspaceSnapshots(deleteWorkspaceSnapshot(workspaceSnapshots,snapshot.id));setSelectedWorkspaceSnapshotId('');}
@@ -560,7 +563,7 @@ function App() {
     const target=sessionRegistry.workspaces.find(item=>item.id===id)||baseRegistry.workspaces.find(item=>item.id===id);if(!target||target.archived)return false;
     let nextTabs=workspaceTabsRef.current.get(id)||[];if(!nextTabs.length)nextTabs=[{...emptyWorkspaceTab(crypto.randomUUID()),workspaceId:id}];
     const targetTab=nextTabs[0],availableConversationIds=new Set(nextTabs.flatMap(tab=>tab.chat?[tab.chat.id]:[]));
-    const reconciledLayout=reconcileWorkspaceChatLayout(target.layout,targetTab.id,targetTab.chat?.id||'',availableConversationIds),restoredSplitIds=reconciledLayout.splitConversationIds,restoredLayout=reconciledLayout.layout;    workspaceTabsRef.current.set(id,nextTabs);tabsRef.current=nextTabs;setTabs(nextTabs);setSupportWorkspacePanels([]);const targetGroups=readWorkspaceTabGroups(target.tabGroups);setTabGroups(targetGroups);setSelectedTabGroupId(targetGroups[0]?.id||'');
+    const reconciledLayout=reconcileWorkspaceChatLayout(target.layout,targetTab.id,targetTab.chat?.id||'',availableConversationIds),restoredSplitIds=reconciledLayout.splitConversationIds,restoredLayout=reconciledLayout.layout;    workspaceTabsRef.current.set(id,nextTabs);tabsRef.current=nextTabs;setTabs(nextTabs);setSupportWorkspacePanels(supportPanelsFromLayout(reconciledLayout.modulePanels));const targetGroups=readWorkspaceTabGroups(target.tabGroups);setTabGroups(targetGroups);setSelectedTabGroupId(targetGroups[0]?.id||'');
     const registryForSwitch=baseRegistry.workspaces.some(item=>item.id===virtualWorkspaceRegistry.activeWorkspaceId)?{...baseRegistry,workspaces:baseRegistry.workspaces.map(item=>item.id===virtualWorkspaceRegistry.activeWorkspaceId?sessionRegistry.workspaces.find(saved=>saved.id===item.id)||item:item)}:sessionRegistry;
     const nextRegistry=registryForSwitch.activeWorkspaceId===id?registryForSwitch:switchVirtualWorkspace({...registryForSwitch,activeWorkspaceId:virtualWorkspaceRegistry.activeWorkspaceId},id);persistVirtualWorkspaceRegistry(nextRegistry);
     historyRequest.current++;activeTabIdRef.current=targetTab.id;setActiveTabId(targetTab.id);setActiveChat(targetTab.chat);setNewMeta(targetTab.meta);setTemporary(targetTab.temporary);setMessages(targetTab.messages);historySnapshot.current=[...targetTab.historySnapshot];setHistoryOffset(targetTab.historyOffset);setHistoryTotal(targetTab.historyTotal);setDraft(targetTab.draft);setUseContext(targetTab.useContext);setCollaborationSourceIds(targetTab.collaborationSourceIds||[]);setDetailTab(targetTab.detailTab);setPage(targetTab.page);setChatPanel(targetTab.chatPanel);setError(targetTab.error);setSavedNotice('Switched to '+target.name+'.');setPending(false);setHistoryLoading(false);setEditIndex(null);setSplitChatId(restoredSplitIds[0]||'');setExtraSplitChatIds(restoredSplitIds.slice(1,8));setWorkspaceLayoutOverride(restoredLayout);setWorkspacePanelOrder([]);setWorkspaceSplitRatios({});setSidebarOpen(false);return true;
