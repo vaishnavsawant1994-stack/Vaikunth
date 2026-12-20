@@ -882,7 +882,7 @@ def begin_inference_request(request_id,chat_id,runtime_id,model,provider,user_me
             except ValueError:raise HTTPException(422,'User message ID must be a UUID.')
         now=sp.now()
         _REVOKED_INFERENCE_RECOVERY.discard(request_id)
-        stored_input=chat_private.protect_inference_recovery_input(request_id,request_input) if retain_input else ''
+        stored_input=protect_inference_recovery_input(c,item['meta']['folder'],request_id,request_input) if retain_input else ''
         stored_result=protect_inference_result(c,item['meta']['folder'],request_id,'{}')
         c.execute('INSERT INTO chat_inference_requests(request_id,chat_id,status,runtime_id,model,provider,result,error,created,updated,user_message_id,request_input,base_revision) VALUES (?,?,?,?,?,?,?,\'\',?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET status=excluded.status,runtime_id=excluded.runtime_id,model=excluded.model,provider=excluded.provider,result=excluded.result,error=\'\',updated=excluded.updated,user_message_id=excluded.user_message_id,request_input=excluded.request_input,base_revision=excluded.base_revision',(request_id,chat_id,'running',runtime_id,model,provider,stored_result,now,now,user_message_id if retain_input else '',stored_input,item['revision']))
         return {'status':'running'}
@@ -926,7 +926,7 @@ def append_matches_completed_inference(c,chat_id,folder_id,request_id,appended_r
     if not request or request['status']!='completed' or not request['user_message_id'] or not request['request_input']:
         return False
     try:
-        prompt=chat_private.unprotect_inference_recovery_input(request_id,request['request_input'])
+        prompt=reveal_inference_recovery_input(c,folder_id,request_id,request['request_input'])
         result=json.loads(reveal_inference_result(c,folder_id,request_id,request['result']))
     except (HTTPException,ValueError,TypeError,UnicodeError):
         return False
@@ -975,14 +975,13 @@ def list_inference_requests(ident:str,request:Request,metadata_only:bool=False):
         return {'requests':requests}
 
 def prepare_inference_retry(request_id):
-    with store() as c:
+    with store(True) as c:
         row=c.execute('SELECT * FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()
         if not row:raise HTTPException(404,'Saved inference request was not found.')
         if not row['provider'] or row['status'] not in ('interrupted','failed','cancelled'):raise HTTPException(409,'Only interrupted, failed, or cancelled requests can be retried.')
         if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request has no retained input; autosave was not enabled when it started.')
-        try:request_input=chat_private.unprotect_inference_recovery_input(request_id,row['request_input'])
-        except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
         item=conversation(c,row['chat_id'],include_messages=False)
+        request_input=reveal_inference_recovery_input(c,item['meta']['folder'],request_id,row['request_input'])
         if item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after this request. Reload and resolve the revision before retrying.')
         user=c.execute('SELECT role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(row['chat_id'],row['user_message_id'])).fetchone()
         if user and (user['role']!='user' or reveal_chat_content(c,item['meta']['folder'],row['user_message_id'],user['content'])!=request_input):raise HTTPException(409,'The stable user message ID points to different content.')
@@ -1015,8 +1014,7 @@ def recover_inference_request(ident:str,request_id:str,request:Request):
         assistant=c.execute('SELECT message_id FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,response_id)).fetchone()
         if assistant:return {'recovered':True,'already_saved':True,'conversation':conversation(c,ident,include_messages=False)}
         if not row['request_input'] or not row['user_message_id']:raise HTTPException(409,'This request did not retain recovery input because autosave was not enabled when it started.')
-        try:request_input=chat_private.unprotect_inference_recovery_input(request_id,row['request_input'])
-        except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
+        request_input=reveal_inference_recovery_input(c,item['meta']['folder'],request_id,row['request_input'])
         user=c.execute('SELECT ordinal,role,content FROM chat_messages WHERE chat_id=? AND message_id=?',(ident,row['user_message_id'])).fetchone()
         if user and (user['role']!='user' or reveal_chat_content(c,item['meta']['folder'],row['user_message_id'],user['content'])!=request_input):raise HTTPException(409,'The stable user message ID points to different content.')
         if not user and item['revision']!=row['base_revision']:raise HTTPException(409,'Conversation changed after the request. Reload and resolve the revision before recovery.')
@@ -1237,6 +1235,29 @@ def read_summary_version_payload(c,row):
     try:return {'summary':row['summary'],'source_message_ids':json.loads(row['source_message_ids']),'source_fingerprint':row['source_fingerprint']}
     except (TypeError,ValueError) as exc:raise HTTPException(409,'Summary history failed validation.') from exc
 
+def protect_inference_recovery_input(c,folder_id,request_id,value):
+    """Seal opted-in retry input with the same folder key as protected messages."""
+    if not value:return ''
+    if folder_id and folder_is_key_protected(c,folder_id):
+        return protect_private_json(c,folder_id,f"inference-input:{request_id}",value)
+    return chat_private.protect_inference_recovery_input(request_id,value)
+
+def reveal_inference_recovery_input(c,folder_id,request_id,stored):
+    """Read legacy device-protected inputs and upgrade protected rows in place."""
+    if not stored:return ''
+    if folder_id and folder_is_key_protected(c,folder_id):
+        if stored.startswith('private1.'):
+            return reveal_private_json(c,folder_id,f"inference-input:{request_id}",stored)
+        try:value=chat_private.unprotect_inference_recovery_input(request_id,stored)
+        except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
+        sealed=protect_private_json(c,folder_id,f"inference-input:{request_id}",value)
+        c.execute('UPDATE chat_inference_requests SET request_input=? WHERE request_id=? AND request_input=?',(sealed,request_id,stored))
+        return value
+    if stored.startswith('private1.'):
+        raise HTTPException(409,'Protected inference recovery input has no matching protected conversation scope; restore a verified backup.')
+    try:return chat_private.unprotect_inference_recovery_input(request_id,stored)
+    except (ValueError,UnicodeError) as exc:raise HTTPException(409,'Retained inference recovery input cannot be decrypted or validated.') from exc
+
 def protect_inference_result(c,folder_id,request_id,value):
     if folder_id and folder_is_key_protected(c,folder_id):
         return protect_private_json(c,folder_id,f"inference:{request_id}",value)
@@ -1425,10 +1446,12 @@ def migrate_chat_protection_scope(c,i,previous,next_meta):
         if new_scope:c.execute("UPDATE chat_summary_versions SET source_message_ids='[]',summary=?,source_fingerprint='' WHERE id=?",(target,row['id']))
         else:c.execute('UPDATE chat_summary_versions SET source_message_ids=?,summary=?,source_fingerprint=? WHERE id=?',(json.dumps(value['source_message_ids']),value['summary'],value['source_fingerprint'],row['id']))
 
-    for row in c.execute('SELECT request_id,result,error FROM chat_inference_requests WHERE chat_id=?',(i,)).fetchall():
+    for row in c.execute('SELECT request_id,result,error,request_input FROM chat_inference_requests WHERE chat_id=?',(i,)).fetchall():
         value=reveal_inference_result(c,old_folder,row['request_id'],row['result'])
         error=reveal_inference_error(c,old_folder,row['request_id'],row['error'])
-        c.execute('UPDATE chat_inference_requests SET result=?,error=? WHERE request_id=?',(protect_inference_result(c,new_folder,row['request_id'],value),protect_inference_error(c,new_folder,row['request_id'],error),row['request_id']))
+        request_input=reveal_inference_recovery_input(c,old_folder,row['request_id'],row['request_input']) if row['request_input'] else ''
+        stored_input=protect_inference_recovery_input(c,new_folder,row['request_id'],request_input) if request_input else ''
+        c.execute('UPDATE chat_inference_requests SET result=?,error=?,request_input=? WHERE request_id=?',(protect_inference_result(c,new_folder,row['request_id'],value),protect_inference_error(c,new_folder,row['request_id'],error),stored_input,row['request_id']))
 
     for table in ('chat_append_idempotency','chat_edit_idempotency'):
         for row in c.execute(f'SELECT key,result FROM {table} WHERE chat_id=?',(i,)).fetchall():

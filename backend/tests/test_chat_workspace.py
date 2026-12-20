@@ -2657,6 +2657,59 @@ def test_chat_scope_migration_rekeys_history_versions_and_recovery_drafts(api):
         assert c.execute("SELECT 1 FROM chat_info_fts WHERE chat_info_fts MATCH 'Synthetic protected migration title'").fetchone() is None
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
+def test_protected_inference_recovery_input_uses_folder_key_and_migrates_with_scope(api):
+    source=folder(api,'Synthetic inference-input source')
+    destination=folder(api,'Synthetic inference-input destination')
+    plain=folder(api,'Synthetic inference-input ordinary')
+    for item,phrase in ((source,'synthetic inference-input source phrase'),(destination,'synthetic inference-input destination phrase')):
+        configured=api.put(P+f"/folders/{item['id']}/key-protection",json={'method':'passphrase','passphrase':phrase})
+        assert configured.status_code==200,configured.text
+    request_id,user_id=str(uuid.uuid4()),str(uuid.uuid4())
+    prompt='SYNTHETIC_PROTECTED_RECOVERY_PROMPT_5D71'
+    saved=api.post(P+'/chats',json={'title':'Synthetic recovery-input scope','messages':[{'id':user_id,'role':'user','content':prompt}],'meta':{'folder':source['id'],'auto_save':'always'}})
+    assert saved.status_code==201,saved.text
+    chat=saved.json()
+    assert chat_workspace.begin_inference_request(request_id,chat['id'],'runtime-private','llama3.2:latest','local',user_id,prompt)['status']=='running'
+    assert chat_workspace.finish_inference_request(request_id,'runtime-private','failed',error='synthetic retryable failure')
+
+    with chat_workspace.store() as c:
+        raw=c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['request_input']
+        assert raw.startswith('private1.') and prompt not in raw
+        assert chat_workspace.reveal_inference_recovery_input(c,source['id'],request_id,raw)==prompt
+    assert api.post(P+f"/folders/{source['id']}/lock").status_code==200
+    locked_retry=api.post('/api/chat/requests/'+request_id+'/retry')
+    assert locked_retry.status_code==423,locked_retry.text
+    assert api.post(P+f"/folders/{source['id']}/unlock",json={'method':'passphrase','passphrase':'synthetic inference-input source phrase'}).status_code==200
+
+    # Existing protected rows used the older request-bound device wrapper. An
+    # authorized retry read upgrades that value to the folder-key envelope.
+    legacy=chat_workspace.chat_private.protect_inference_recovery_input(request_id,prompt)
+    with chat_workspace.store(True) as c:
+        c.execute('UPDATE chat_inference_requests SET request_input=? WHERE request_id=?',(legacy,request_id))
+    recovered=chat_workspace.prepare_inference_retry(request_id)
+    assert recovered['request_input']==prompt and recovered['chat_id']==chat['id']
+    with chat_workspace.store() as c:
+        raw=c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['request_input']
+        assert raw.startswith('private1.') and prompt not in raw
+
+    def move(current,target):
+        metadata=dict(current['meta']);metadata['folder']=target
+        return api.put(P+f"/chats/{chat['id']}/organize",json={'title':current['title'],'tags':current['tags'],'revision':current['revision'],'meta':metadata})
+    moved_out=move(api.get(P+f"/chats/{chat['id']}").json(),plain['id'])
+    assert moved_out.status_code==200,moved_out.text
+    with chat_workspace.store() as c:
+        raw=c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['request_input']
+        assert raw.startswith(('dpapiq1.','plainq1.')) and prompt not in raw
+        assert chat_workspace.reveal_inference_recovery_input(c,'',request_id,raw)==prompt
+
+    moved_back=move(moved_out.json(),destination['id'])
+    assert moved_back.status_code==200,moved_back.text
+    with chat_workspace.store() as c:
+        raw=c.execute('SELECT request_input FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['request_input']
+        assert raw.startswith('private1.') and prompt not in raw
+        assert chat_workspace.reveal_inference_recovery_input(c,destination['id'],request_id,raw)==prompt
+        assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+
 def test_chat_scope_migration_reencrypts_private_attachments_between_protected_folders(api):
     source=folder(api,'Synthetic attachment migration source')
     destination=folder(api,'Synthetic attachment migration destination')

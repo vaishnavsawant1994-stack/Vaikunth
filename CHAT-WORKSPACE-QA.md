@@ -193,6 +193,12 @@ The 2026-12-16 open-gates block above is historical and superseded for CHAT-J by
 - Owner-confirmed interaction in the isolated current-source Tauri app: selected the synthetic Notepad window in the Windows Capture Picker; the selected-frame preview appeared; local Qwen Vision returned a result identifying the synthetic Notepad text; Stop turned Vision off and cleared the preview/session.
 - No screenshot was independently captured because the Computer Use `node_repl`/`@oai/sky` tool was unavailable in this session. This is current-source native development-window evidence, not installed-package acceptance. CHAT-L is accepted for its phase scope; installer acceptance remains CHAT-O/P.
 
+## 2026-12-20 CHAT-M protected inference-recovery input encryption
+
+- For protected Chats with autosave/recovery enabled, the retained inference prompt is sealed by the private-folder key and request ID. It is not left only under the account-level recovery wrapper. Authorized access upgrades legacy request-bound inputs to the folder-key envelope. Protected-scope migration rekeys retained prompts; opting out still deletes them.
+- Automated synthetic acceptance confirms no prompt marker in the stored envelope, exact content after each scope move, and HTTP 423 when retry is attempted while the folder is locked. Focused regression: **1 passed**; complete Chat Workspace module: **170 passed**. Integrated tests: **563 backend / 298 frontend**, TypeScript and Vite; desktop checks: Rust **28/28**, Cargo check, runtime/security **4/4**.
+- This does not close CHAT-M. Linked Knowledge, Master Chat and applied-derived references continue to fail closed until coordinated handling exists. Whole-database encryption is not implemented or claimed. Installed/native security acceptance and exact-source CI remain separate gates.
+
 
 ## 2026-12-20 CHAT-M transactional conversation-scope migration regression
 
