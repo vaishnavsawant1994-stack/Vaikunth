@@ -801,3 +801,12 @@ Each package must be updated with exact code and acceptance evidence as it close
 
 - Recounted the 93 current item rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`: **27 Accepted, 5 Partial, 61 Not accepted**. Replaced the stale `1/93` current-total sentence in the register; dated historical entries remain historical snapshots.
 - This corrects bookkeeping only. Accepted rows retain their listed evidence scope; it does not accept any package, imply installed-package qualification, or qualify v0.8. WM-01 through WM-20 and the final release gates remain open as specified by their row-level requirements.
+
+
+## 2026-12-20 VUWE-R023 floating Chat to tab transfer implementation
+
+- Added a floating-pane `Move to tab` action for eligible saved Chats. It reuses an existing canonical conversation tab when available, creates a tab reference otherwise, carries loaded history/page metadata, composer draft, provider/model choice, context scope, pane section and scroll position, and refuses divergent unsaved views or active request/save/page operations.
+- Recovery draft transfer promotes opted-in composer text to the canonical saved-chat recovery key before deleting the split-only draft record, so an interrupted move retains a recovery copy. This preserves the existing manual-save default and does not create a second conversation record.
+- Added five focused disposition tests for new-tab creation, clean-tab replacement, dirty-tab preservation, conflict rejection and identical unsaved state. `npm test -- --run`: **295 passed**. `npm run build`: TypeScript and Vite passed; output JS 688.10 KB (200.00 KB gzip), with the existing >500 KB chunk advisory. `git diff --check` passed.
+- A disposable browser profile and synthetic chats were prepared, but the end-to-end move path was not successfully exercised; Native Windows acceptance was not run. VUWE-R023 therefore remains **Not accepted** and VUWE remains **27/93 accepted**. This source change is implementation progress only, not package acceptance.
+- The exact-source CI run for the preceding documentation commit `dabaa393990d9848b6d85bc582f4b4badd64fa44` (run **50562224962**) completed successfully. It does not cover this source change; a new CI run is needed after commit/push.
