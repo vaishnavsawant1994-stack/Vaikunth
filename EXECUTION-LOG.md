@@ -114,3 +114,9 @@
 - Implemented unlocked-only protected-folder local analysis and auto-title. Canonical message content is decrypted in memory for loopback Ollama; suggestion, summary-version and conversation metadata/title writes use the existing folder-key encryption. Locked calls return HTTP 423 before model requests.
 - Regression: protected API analysis, summary acceptance and title update with a mocked loopback model, ciphertext checks and lock denial. The full `scripts/test-all.ps1` passed **548 backend tests**, **296 frontend tests**, TypeScript and Vite (690.41 KB JS / 200.61 KB gzip; existing chunk advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4**.
 - No live local-model or Web/native UI acceptance was claimed. CHAT-M remains Partial; cross-scope move/delete/migration, restart and installed-package acceptance are outstanding.
+
+## 2026-12-20 - isolated native Vision Vite watcher fix
+
+- Reproduced a real isolated QA launch failure: Vite terminated with `EBUSY` while watching a locked WebView2 `Cookies` database under `web/.local`, leaving the Tauri window on `ERR_CONNECTION_REFUSED`.
+- Added `**/.local/**` to Vite's ignored watch paths. With the existing installed WebView profiles still open, Vite remained listening on `127.0.0.1:5173`, returned HTTP 200 and the Vaikunth page; the Vite error log stayed empty. The fresh isolated native window then loaded and the Setup → Vision → Screen route opened the Windows Capture Picker.
+- Frontend **296/296** passed; TypeScript and Vite production build passed (690.41 KB JS / 200.61 KB gzip; existing chunk advisory). Native frame selection/analysis has not yet been observed; CHAT-L remains Partial.

@@ -1,3 +1,10 @@
+## 2026-12-20 isolated native Vision launch and Vite watcher recovery
+
+- Diagnosed why the fresh isolated Tauri QA window showed `ERR_CONNECTION_REFUSED`: the shared Vite watcher terminated with `EBUSY` while traversing a locked WebView2 `Cookies` database under `web/.local`.
+- Updated `web/vite.config.ts` to ignore `**/.local/**` as application data. Restarted the isolated native session; the actual UI loaded, Setup → Vision → Screen opened, and the native Windows Capture Picker is now open. The current picker session has not yet returned a selected frame; no image analysis is claimed.
+- Runtime check with installed WebView profiles still open: the Vite listener remained active on `127.0.0.1:5173`, returned HTTP 200 with the Vaikunth entry page, and the post-fix Vite error log remained empty. Frontend suite **296/296** and TypeScript/Vite build passed (690.41 KB JS / 200.61 KB gzip; existing chunk-size advisory).
+- This fixes the isolated QA launch failure and provides a live native UI route; CHAT-L remains partial until the owner-selected frame and local analysis are observed.
+
 ## 2026-12-20 CHAT-M protected local AI derived data
 
 - Removed the unsafe/incomplete blanket refusal for local AI analysis and automatic titles in key-protected folders. The endpoints now require the protected-folder key to be unlocked, decrypt canonical message bodies only in memory for the loopback Ollama request, and keep locked folders gated with HTTP 423.
