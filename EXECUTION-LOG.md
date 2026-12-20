@@ -137,3 +137,9 @@
 
 - In the isolated current-source Tauri window, the owner selected the synthetic Notepad window in the Windows Capture Picker, confirmed the frame preview appeared, and confirmed that local Vision analysis identified the synthetic Notepad text. After Stop, the owner confirmed Vision showed off and the preview was cleared.
 - This closes the native selected-window Vision workflow for CHAT-L's current-source phase scope. The required Computer Use `node_repl` runtime was unavailable, so no independent screenshot was captured; the acceptance record is explicitly owner-confirmed. This was not installed-package acceptance. CHAT-L is accepted; CHAT-O/P release checks remain open.
+
+## 2026-12-20 - inherited protected-folder lock refusal
+
+- Fixed `/folders/{id}/lock` so an inherited child folder returns HTTP 409 with guidance to lock the key-owning ancestor, rather than reporting a false success while leaving the actual key unlocked. Added a regression that checks refusal, ancestor still unlocked, and ancestor lock propagation.
+- Focused regression passed **1/1**. Full `scripts/test-all.ps1` passed **548 backend / 296 frontend**, TypeScript and Vite (690.41 KB JS / 200.61 KB gzip; existing advisory). `scripts/test-desktop.ps1` passed profile isolation, Rust **28/28**, Cargo check and runtime/security **4/4**.
+- This corrects one API security-state inconsistency but does not complete CHAT-M. Cross-key migration is still securely rejected; protected deletion, full derived-data review, restart and installed-package acceptance remain open.

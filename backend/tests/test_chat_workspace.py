@@ -345,6 +345,10 @@ def test_inherited_private_folder_status_tracks_ancestor_lock(api):
     assert status.json()['protection_folder_id']==root['id']
     assert status.json()['unlocked'] is True and status.json()['attachments_encrypted'] is True
 
+    inherited_lock=api.post(P+f"/folders/{child['id']}/lock")
+    assert inherited_lock.status_code==409 and 'Lock the protecting ancestor' in inherited_lock.json()['detail']
+    assert api.get(P+f"/folders/{root['id']}/key-protection").json()['unlocked'] is True
+
     assert api.post(P+f"/folders/{root['id']}/lock").status_code==200
     locked=api.get(P+f"/folders/{child['id']}/key-protection")
     assert locked.status_code==200,locked.text

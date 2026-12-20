@@ -1704,9 +1704,13 @@ def unlock_folder(ident:str,p:FolderProtection,request:Request):
 @router.post('/folders/{ident}/lock')
 def lock_folder(ident:str,request:Request):
     voice.guard(request)
-    with store() as c:folder(c,ident)
-    chat_private.lock_folder(ident)
-    return {'folder_id':ident,'locked':True}
+    with store() as c:
+        folder(c,ident)
+        protected_id=protected_folder_ancestor(c,ident)
+        if protected_id and protected_id!=ident:
+            raise HTTPException(409,'This folder inherits protection from an ancestor. Lock the protecting ancestor to close its entire key scope.')
+    if protected_id:chat_private.lock_folder(protected_id)
+    return {'folder_id':ident,'protection_folder_id':protected_id or '', 'locked':True}
 
 @router.get('/folders/{ident}/key-protection')
 def folder_key_protection_status(ident:str,request:Request):
