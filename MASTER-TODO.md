@@ -1,13 +1,14 @@
 # Master To-do - current execution queue
 
-**Source baseline:** `09f1bee14b223efaaa78c301a5469578552dc6ed`, `main`; exact-source Windows CI `50566679015` passed. Its unsigned artifact was safely installed side-by-side in a disposable current-user profile; protected media workflow acceptance is still open.
+**Source baseline:** `b2a22e7415f7ce9bbeb31a62682c4931368decaa`, `main`; exact-source Windows CI `50570421369` was in progress at last check. Previous source CI `50566679015` for `09f1bee14b223efaaa78c301a5469578552dc6ed` passed.
 
 ## Active package: CHAT-J - installed protected MP3/MP4
 
 1. Fetch and verify exact-source CI artifact (done: run `50566679015`; CI completed successfully).
 2. Side-by-side current-user install (done): uniquely identified `Vaikunth CHAT-J QA`, separate Start Menu folder, install path `web/.local/qa-chatj-installed-current/app`; installer SHA-256 `B30C3212CE3CAA3AEF858791049B7610935B95AADB03D213E6A04935604FEF07`. Existing per-user registrations were preserved. App and bundled backend launched with separate setup, voice, vision, logs, and WebView data paths.
-3. Whisper Tiny is now installed through the app's explicit model-download UI in the isolated profile (`voice/models/whisper-tiny/model.bin`, 75,538,270 bytes). Synthetic MP3/MP4 fixtures are present under `web/.local/qa-chatj-installed-current/fixtures`; upload, ciphertext, round-trip, local transcription, no-cloud/no-Knowledge checks, lock denial, and cleanup are still pending.
-4. Installed UI acceptance: created and protected a synthetic empty folder with passphrase plus current-account protection; accepted native confirmations during the earlier delete drill. That drill ended with SQLite `integrity_check=ok` and zero folder/key/message rows. The current preparation run has recreated one synthetic empty protected folder/key and zero message rows; final cleanup remains pending.
+3. Passed in the isolated installed QA package: Whisper Tiny was downloaded using the app UI; a local-only synthetic protected Chat used installed Qwen; synthetic MP3 (24,076 bytes) and audio-only MP4 (22,404 bytes) uploaded into encrypted private Files; both `/api/voice/transcribe` requests returned `200` with no cloud requests. MP3 decrypted download via the installed backend was `200`, byte-identical to source SHA-256. Tiny-model transcripts were inaccurate (`make unlocal...` / `make us local...`), so format/routing/privacy path passed but transcription accuracy did not.
+4. Passed privacy/lifecycle checks: transcript text was transient and absent from searchable DB text; private attachment metadata used encrypted `v1.` envelopes and blobs had `VPA1` prefix with plaintext absent; folder lock cleared the open view; locked conversation-message and attachment-download reads returned `423`; UI removal plus API cleanup left zero private attachments/files. SQLite `integrity_check=ok`, FK violations `0`. The disposable profile currently retains one synthetic protected folder/key and one synthetic Chat with two encrypted messages; no owner data is present.
+5. Still pending for CHAT-J: packaged OCR, supported media preview/playback breadth, other generated/archive/backup attachment cases, exact CI artifact install/upgrade/reinstall lifecycle, full QA-profile cleanup, and transcription-quality acceptance. This slice does not close CHAT-J or CHAT-O.
 5. Update CHAT-J tracker and acceptance rows only for the passed scenario; run focused tests if source changes, then full suites before closing the package.
 
 ## Next package: CHAT-L - native Windows Vision

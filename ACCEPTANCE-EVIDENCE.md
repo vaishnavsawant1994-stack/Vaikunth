@@ -2,7 +2,7 @@
 
 | Evidence area | Current source | Latest evidence / boundary |
 |---|---|---|
-| CHAT-J installed attachments | `CHAT-DEVELOPMENT-TRACKER.md` dated entries; `CHAT-WORKSPACE-QA.md` | Protected text, archive/backup and protected OCR/media slices have recorded package evidence. Installed protected MP3/MP4 upload + local transcription is the current named gate.
+| CHAT-J installed attachments | `CHAT-DEVELOPMENT-TRACKER.md` dated entries; `CHAT-WORKSPACE-QA.md` | Isolated installed QA package passed protected MP3/MP4 encrypted upload and local-only Whisper Tiny routing; MP3 byte-roundtrip matched SHA-256, and locked message/file reads returned 423. Tiny-model transcript accuracy was poor. Broader formats, OCR/playback, recovery and installer lifecycle remain open; CHAT-J is Partial.
 | CHAT-L Live Voice | CHAT tracker 2026-12-20 entry | Real Gemini Live call completed; user confirmed audible reply. Do not list Gemini Live as pending.
 | CHAT-L native Vision | CHAT tracker 2026-12-20 entries | Native Graphics Capture source/encoding/raw IPC are implemented and unit/build checked; no selected frame + local model answer observed. Acceptance remains open.
 | CHAT-M privacy | CHAT tracker and `SECURITY.md` | Protected-folder safeguards exist; SQLite-wide encryption is not implemented. Validate derived-data and package boundaries.
