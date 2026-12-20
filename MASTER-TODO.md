@@ -1,6 +1,6 @@
 ﻿# Master To-do - current execution queue
 
-**Source checkpoint:** Pushed HEAD `bc104e94c20ce404df829ba2d24cccd5167015f8` on `main`. Exact-HEAD Windows CI run `50599352433` is in progress. The earlier implementation commit `6309ef6c83a2727de815d29d1cc53dc0d890775e` passed exact-source CI run `50597294614`. Local `web/npm test` passed 296/296; focused detached-chat tests passed 4/4; TypeScript/Vite passed (690.41 KB JS / 200.61 KB gzip; existing chunk-size advisory). The isolated 118.40 MiB NSIS QA package built, installed, and passed conflicting-draft and latest-history dock checks. Prior exact-source CI run `50595925756` passed for `040bfc4`; backend/Rust/runtime results remain tied to the recorded source checkpoints.
+**Source checkpoint:** Pushed HEAD `a100c4ea393a1e08a3e69b63030361040ddb2b7b` on `main`. Exact-HEAD Windows CI run `50600314642` is in progress. Prior source `6309ef6c83a2727de815d29d1cc53dc0d890775e` passed exact-source CI `50597294614`; current source has local frontend tests/build evidence and awaits exact CI. Local `web/npm test` passed 296/296; focused detached-chat tests passed 4/4; TypeScript/Vite passed (690.41 KB JS / 200.61 KB gzip; existing chunk-size advisory). The isolated 118.40 MiB NSIS QA package built, installed, and passed conflicting-draft and latest-history dock checks. Prior exact-source CI run `50595925756` passed for `040bfc4`; backend/Rust/runtime results remain tied to the recorded source checkpoints.
 
 ## Current phase counts
 
