@@ -21,3 +21,8 @@ Sanitized screenshots, synthetic profiles and generated installer artifacts are 
 - Opened Preview in the installed UI; the protected blob-backed media player reached `readyState=4`, duration 2.919229 seconds, and `paused=false` after play initiation. The fixture has an AAC audio stream and no video stream. Audible output and completed playback were not confirmed, so only preview/player initialization is accepted.
 - Removed that exact synthetic attachment through the UI confirmation; the UI reported removal and its row disappeared.
 - This does not close CHAT-J. Packaged OCR, audible media playback, wider formats, generated/archive/backup attachment cases, installer upgrade/reinstall acceptance, and remaining evidence stay open.
+
+### CHAT-J archive/backup regression slice (2026-12-20)
+
+- Focused current-source pytest run passed 2 tests: encrypted protected Chat archive restore with private attachment ID remapping; encrypted managed-attachment backup/restore with tamper and idempotent-restore checks.
+- These are backend/API regression results, not installed UI acceptance. Other protected attachment backup/export/restore combinations and broader media lifecycle remain open.
