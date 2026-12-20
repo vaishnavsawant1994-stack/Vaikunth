@@ -398,8 +398,8 @@ async def _plan_agent_run_locked(chat_id:str,body:chat_agents.PlanRequest):
         selected.reverse()
     if not rows or not has_user_request:
         raise HTTPException(409,'Save a user request in this Agent chat before planning.')
-    exact_task=chat_agents.explicit_singular_task(selected)
-    exact_note=chat_agents.explicit_singular_note(selected)
+    exact_task=chat_agents.explicit_singular_task(selected) or chat_agents.explicit_titled_task(selected)
+    exact_note=chat_agents.explicit_singular_note(selected) or chat_agents.explicit_titled_note(selected)
     exact_reminder=chat_agents.explicit_singular_reminder(selected)
     exact_calendar_event=chat_agents.explicit_singular_calendar_event(selected)
     exact_project=chat_agents.explicit_singular_project(selected)

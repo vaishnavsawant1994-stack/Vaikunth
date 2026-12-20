@@ -107,6 +107,33 @@ def test_explicit_two_action_task_note_request_preserves_exact_titles_without_mo
     assert all(step['status']=='awaiting_approval' for step in steps)
 
 
+@pytest.mark.parametrize('user_text,tool,title,description',[ 
+    ('Create a task titled Review the local Agent workflow.', 'create_workspace_task',
+     'Review the local Agent workflow', 'Complete the explicitly requested local task.'),
+    ('Create a Knowledge note titled Agent QA evidence with the content: The current-source workflow passed approval and undo.',
+     'create_knowledge_note', 'Agent QA evidence',
+     'The current-source workflow passed approval and undo.'),
+])
+def test_explicit_titled_single_action_preserves_user_content_without_model(api, monkeypatch, user_text, tool, title, description):
+    async def unexpected(*args, **kwargs):
+        raise AssertionError('explicitly titled requests must not depend on local-model wording')
+    monkeypatch.setattr(main, 'ollama_request', unexpected)
+    chat=api.post(P+'/chats',json={
+        'title':'Explicitly titled local action',
+        'messages':[{'role':'user','content':user_text}],
+        'meta':{'mode':'agent','local_only':True},
+    }).json()
+    result=plan(api,chat,model='synthetic-local:latest')
+    assert result.status_code==200,result.text
+    assert result.json()['model'].startswith('deterministic:explicit-')
+    assert len(result.json()['steps'])==1
+    step=result.json()['steps'][0]
+    assert step['tool']==tool
+    assert step['arguments']['title']==title
+    assert step['arguments']['description']==description
+    assert step['status']=='awaiting_approval'
+
+
 def test_unexecuted_agent_plan_rekeys_with_protected_conversation(api,monkeypatch):
     source=api.post(P+'/folders',json={'name':'Synthetic Agent migration source'}).json()
     destination=api.post(P+'/folders',json={'name':'Synthetic Agent migration destination'}).json()

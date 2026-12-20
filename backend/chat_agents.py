@@ -131,7 +131,7 @@ def requested_task_limit(messages):
 
 
 def explicit_singular_task(messages):
-    """Parse a narrowly phrased, exact one-task instruction without model guessing."""
+    """Parse a narrowly phrased exact one-task request without model guessing."""
     for message in reversed(messages):
         if message.get('role') != 'user' or not isinstance(message.get('content'), str):
             continue
@@ -145,6 +145,28 @@ def explicit_singular_task(messages):
         title = ' '.join(match.group(1).split()).strip(' .!?')
         if not title or len(title) > 160:
             return None
+        try:
+            task = ProposedTask(title=title, description='Complete the explicitly requested local task.')
+            return task if safe_task(task) else None
+        except ValueError:
+            return None
+    return None
+
+
+def explicit_titled_task(messages):
+    """Preserve an explicitly named task title in common natural wording."""
+    for message in reversed(messages):
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        match = re.fullmatch(
+            r'\s*(?:please\s+)?(?:create|make|add)\s+(?:one|a|an|single)\s+'
+            r'(?:(?:local|workspace)\s+)?task\s+titled\s+["\'`]?(.{1,160}?)'
+            r'["\'`]?[.!]?\s*',
+            message['content'], re.I | re.S,
+        )
+        if not match:
+            return None
+        title = ' '.join(match.group(1).split()).strip(' .!?"\'`')
         try:
             task = ProposedTask(title=title, description='Complete the explicitly requested local task.')
             return task if safe_task(task) else None
@@ -170,6 +192,29 @@ def explicit_singular_note(messages):
         description = match.group(2).strip()
         if not title or len(title) > 160 or not description:
             return None
+        try:
+            note = ProposedTask(kind='note', title=title, description=description)
+            return note if safe_task(note) else None
+        except ValueError:
+            return None
+    return None
+
+
+def explicit_titled_note(messages):
+    """Parse a title-and-content Knowledge note request without model guessing."""
+    for message in reversed(messages):
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        match = re.fullmatch(
+            r'\s*(?:please\s+)?(?:create|make|add)\s+(?:one|a|an|single)\s+'
+            r'(?:(?:local)\s+)?(?:knowledge\s+)?note\s+titled\s+["\'`]?(.{1,160}?)'
+            r'["\'`]?\s+with\s+(?:the\s+)?(?:content|text)\s*:\s*(.{1,4000}?)\s*',
+            message['content'], re.I | re.S,
+        )
+        if not match:
+            return None
+        title = ' '.join(match.group(1).split()).strip(' .!?"\'`')
+        description = match.group(2).strip().strip('"\'`')
         try:
             note = ProposedTask(kind='note', title=title, description=description)
             return note if safe_task(note) else None

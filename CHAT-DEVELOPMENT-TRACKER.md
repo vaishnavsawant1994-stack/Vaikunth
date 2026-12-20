@@ -3044,3 +3044,9 @@ CHAT-J is now **Implemented / accepted** for its consolidated scope. The newer d
 - Reloaded the browser page, reopened the saved Chat and its Summary panel, and verified the same pending Agent step and exact request were still present. The step then completed only after explicit approval; Undo changed the receipt to `undone` and removed the task.
 - Browser console errors: **0**. Isolated profile cleanup removed the synthetic Chat and run. Records/runs **0**, receipt retained `undone`, SQLite integrity `ok`, FK violations **0**. Screenshot: ignored local artifact `output/playwright/chatn-reload-recovery-qa.png`.
 - This accepts browser page-reload persistence and resume for one pending deterministic task. It does not prove packaged/native UI recovery or model-generated request recovery; CHAT-N remains Partial.
+
+## 2026-12-21 CHAT-N common titled task/note fidelity
+
+- Extended deterministic planning for explicit single-action requests written as `create a task titled …` and `create a Knowledge note titled … with the content: …`. The parser preserves the requested title/content and applies the existing local-action safety policy; actions remain `awaiting_approval` until the user approves.
+- Added parameterized API regressions that fail if Ollama is called for these exact requests and assert tool, title, body and approval state. Agent Chat + Universal Actions suites: **100 passed**.
+- This is implementation/regression evidence for the common exact-title forms; it is not generalized model-planning quality or browser/native package acceptance. CHAT-N remains Partial.

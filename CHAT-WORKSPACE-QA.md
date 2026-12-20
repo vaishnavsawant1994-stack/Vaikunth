@@ -351,3 +351,7 @@ Using current-source Playwright Chromium and an isolated QA profile, an approved
 ## 2026-12-21 CHAT-N Web pending-run recovery after browser reload
 
 In the isolated current-source Web profile, a one-step Agent task plan remained `awaiting_approval` after page reload and reopening its saved Chat/Summary panel. The user-facing flow then approved the task and undid it; its receipt became `undone`, and the canonical task was removed. Browser console errors: `0`; synthetic Chat/run removed; records/runs `0`; SQLite integrity `ok`, foreign-key violations `0`. Screenshot: ignored local file `output/playwright/chatn-reload-recovery-qa.png`. This accepts Web reload persistence for a pending deterministic task only, not packaged/native recovery or model-generated plans.
+
+## 2026-12-21 CHAT-N common titled task/note request fidelity
+
+Current source now recognizes common explicit single-action requests with `task titled …` and `Knowledge note titled … with the content: …` wording. Exact titles and note content are preserved deterministically, with the existing safety policy and per-action approval unchanged. Parameterized API regressions confirm the local planner is not called and the action remains pending. Agent Chat + Universal Actions suites: `100 passed`. This is not evidence of generalized model-plan quality or packaged/native UI acceptance.
