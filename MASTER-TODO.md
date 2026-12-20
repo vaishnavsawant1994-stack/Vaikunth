@@ -7,7 +7,7 @@
 1. Fetch and verify exact-source CI artifact (done: run `50566679015`; CI completed successfully).
 2. Side-by-side current-user install (done): uniquely identified `Vaikunth CHAT-J QA`, separate Start Menu folder, install path `web/.local/qa-chatj-installed-current/app`; installer SHA-256 `B30C3212CE3CAA3AEF858791049B7610935B95AADB03D213E6A04935604FEF07`. Existing per-user registrations were preserved. App and bundled backend launched with separate setup, voice, vision, logs, and WebView data paths.
 3. Still pending: use synthetic protected Chat/folder and synthetic MP3/MP4 fixtures; verify upload, ciphertext at rest, unlocked round-trip, local Whisper transcription, no cloud requests, no Knowledge persistence, locked-folder denial, removal/journal cleanup and SQLite integrity.
-4. Installed WebView responds to loopback CDP inspection, but the current scripted click path hangs. No protected-media UI/API operation was submitted, and no media acceptance is claimed. Diagnose a reliable owned-app interaction route before proceeding; then delete only synthetic records and capture sanitized evidence.
+4. Installed UI acceptance: created a synthetic empty folder, configured passphrase plus current-account protection, then accepted the native confirmation to delete the empty folder. Final isolated SQLite integrity was `ok`; folder, key, and message counts were all `0`. This verifies the installed folder protection setup/deletion UI only. MP3/MP4 upload/transcription and the rest of the media lifecycle remain pending.
 5. Update CHAT-J tracker and acceptance rows only for the passed scenario; run focused tests if source changes, then full suites before closing the package.
 
 ## Next package: CHAT-L - native Windows Vision
