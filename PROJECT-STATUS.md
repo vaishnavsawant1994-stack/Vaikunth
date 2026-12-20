@@ -1,12 +1,12 @@
 # Current project status - 2026-12-20
 
-**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - current pushed source `45a78eea096044fc6effc8c4ff3f921756c48170` - version baseline v0.7.0.
+**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - current pushed source `aaa6466b2f53436174ce8ce2724167a6303829fe` - version baseline v0.7.0.
 
-**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50614705181` for current HEAD is in progress; backend tests were running at the last poll. The unsigned QA install is not a release candidate.
+**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50616476409` for current HEAD is queued. Exact-source CI `50614705181` passed on preceding commit `45a78ee`, before the latest frontend transfer-gate changes. The unsigned QA install is not a release candidate.
 
 **Current requirement registers:** CHAT: 12/16 phases accepted, three partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, six partial, 60 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
 
-**Immediate work:** CHAT-J is accepted: installed protected MP3/MP4 local-transcription, PNG OCR and scanned-PDF page OCR plus archive/backup evidence are recorded. CHAT-L is accepted for phase scope: the owner confirmed current-source Tauri selected-window capture, local analysis identifying synthetic text, and Stop clearing the preview; installed-package lifecycle remains CHAT-O/P. Gemini Live Voice has passed and is not pending. CHAT-M/N/O/P, remaining VUAE/VUWE and approved-platform scope remain unfinished.
+**Immediate work:** CHAT-J is accepted: installed protected MP3/MP4 local-transcription, PNG OCR and scanned-PDF page OCR plus archive/backup evidence are recorded. CHAT-L is accepted for phase scope: the owner confirmed current-source Tauri selected-window capture, local analysis identifying synthetic text, and Stop clearing the preview; installed-package lifecycle remains CHAT-O/P. Gemini Live Voice has passed and is not pending. CHAT-M/N/O/P and remaining VUAE/VUWE/platform scope remain unfinished. VUWE-R023 now has explicitly tested Web transfer gates for in-flight inference, save/page activity, and unsaved message rows; that item remains Partial because in-flight requests do not transfer and the remaining native/package matrix is open.
 
 The continuously maintained checklist and item links are in [MASTER-COMPLETION-CHECKLIST.md](MASTER-COMPLETION-CHECKLIST.md), with the immediate queue in [MASTER-TODO.md](MASTER-TODO.md). This block is current; the dated audit below is retained as historical evidence.
 
