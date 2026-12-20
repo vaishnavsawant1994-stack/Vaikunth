@@ -37,3 +37,10 @@
 - Purged the synthetic R023 records through the app and checked the isolated DB: integrity `ok`, no foreign-key violations, and no matching fixtures remained. No owner content or remote model call was used.
 - Updated master checklist, active to-do, release readiness, blockers and evidence index to source commit `0a664bd373e4935589c52ce1d774628c50701764` and current phase/item counts. Corrected stale CHAT-J Partial wording and old VUWE-R023 failure wording. CHAT-J remains Accepted; VUWE-R023 remains Partial pending native detached-window and installed-package paths.
 - Exact-source Windows CI `50579079257` was still in progress when checked. No new runtime acceptance is claimed by these documentation changes; no tests were rerun for documentation-only edits.
+
+## 2026-12-20 - prepared native CHAT-L synthetic screen-selection acceptance
+
+- Built and launched the current-source Tauri app from isolated profile `.local/qa-chatl-native-vision-20261220`; its first run required a cold Rust build. A disposable Notepad window shows only the synthetic phrase `VAIKUNTH NATIVE VISION QA - 2026-12-20`.
+- Opened Vision through the native Chat UI, then invoked `Select window or display`. Windows shows the `Windows Capture Picker` process and the UI reports it is waiting for the source picker. Owner selection is pending. No frame was captured, analyzed, saved or uploaded; CHAT-L remains Partial.
+- Local `ollama list` returned the installed `qwen2.5vl:3b` model. This checks availability only and is not inference evidence.
+- Exact-source CI passed for `0a664bd` in run `50579079257` and for `91526ef` in run `50579729377`. The next source changes require a new exact-source run.

@@ -9,7 +9,7 @@
 | CHAT-M privacy | CHAT tracker and `SECURITY.md` | Protected-folder safeguards exist; SQLite-wide encryption is not implemented. Validate derived-data and package boundaries.
 | VUAE items | `VUAE-ACCEPTANCE-REGISTER.md` | 73/77 item rows accepted; 4 partial. Acceptance rows do not imply package completion.
 | VUWE items | `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md` | 27/93 accepted, 6 partial, 60 not accepted. Requirement IDs are reconstructed; retain this limitation. Current-source Tauri grouped-tab evidence was added for R023, which remains Partial. |
-| Exact-source CI | GitHub Windows workflow | Run 50577521032 passed for source `40466b9a49432f219536088c0f8649a4173fa4ce`. Run 50579079257 for `0a664bd373e4935589c52ce1d774628c50701764` was in progress at the last check. CI artifacts are unsigned development builds, not installed-package or release qualification. |
+| Exact-source CI | GitHub Windows workflow | Run 50579079257 passed for `0a664bd373e4935589c52ce1d774628c50701764`; latest run 50579729377 passed for `91526ef64f06b076bdad8835a694d02d9185dc92`, including installer/checksum artifact generation. CI artifacts are unsigned development builds, not installed-package or release qualification. |
 | Prior Windows CI | GitHub Windows workflow | Run 50558925536 succeeded for `a4698af`; does not verify later source automatically.
 | Local regression evidence | CHAT/VUAE/VUWE trackers | Counts are from different source checkpoints; always label exact source and do not combine as one current full-suite result.
 
