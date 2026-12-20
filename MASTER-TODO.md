@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Source checkpoint:** pushed HEAD `38d293a48a3fdd8c3dbd2f6e4bf9b3360294cef9` on `main`, including implementation commit `d4e7fa6`. Exact-source Windows CI run `50585128894` was in progress at last check. Local full suite passed: backend 547, frontend 295, TypeScript/Vite; Rust 28 and desktop runtime/security 4. Previous source `37200f3` passed run `50582073040`.
+**Source checkpoint:** Pushed HEAD `109176dbf22c773963b916bcfe5487cf66b2333a` on `main`, including implementation commit `d4e7fa6`. Exact-HEAD Windows CI run `50585686074` passed, including backend/frontend checks, TypeScript/Vite, Rust, desktop runtime/security, NSIS generation, checksums, and artifact upload. Local full suite: backend 547, frontend 295, Rust 28, desktop runtime/security 4. Earlier run `50585128894` for `38d293a` remains in progress; latest HEAD has its own successful full workflow.
 
 ## Current phase counts
 
