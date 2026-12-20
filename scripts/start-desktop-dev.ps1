@@ -10,6 +10,11 @@ $env:VAIKUNTH_PROJECT_ROOT = $root
 $env:VAIKUNTH_PYTHON = Join-Path $root '.venv\Scripts\python.exe'
 $env:VAIKUNTH_MODEL = 'llama3.2:latest'
 $desktopData = if ([string]::IsNullOrWhiteSpace($DataDir)) { Join-Path $root '.local\dev\desktop-data' } else { [System.IO.Path]::GetFullPath($DataDir) }
+$localDataRoot = [System.IO.Path]::GetFullPath((Join-Path $root '.local'))
+$localDataPrefix = $localDataRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+if ($desktopData -ne $localDataRoot -and -not $desktopData.StartsWith($localDataPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Desktop development data must remain inside the repository .local directory.'
+}
 $env:CARGO_TARGET_DIR = Join-Path $desktopData 'target'
 $tauriConfigPath = ''
 if (-not [string]::IsNullOrWhiteSpace($TauriConfig)) {
