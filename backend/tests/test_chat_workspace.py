@@ -2651,6 +2651,12 @@ def test_protected_inference_errors_are_sealed_and_migrate_with_the_chat(api):
         assert raw.startswith('private1.') and error not in raw
     listed=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
     assert listed['error']==error
+    with chat_workspace.store(True) as c:c.execute('UPDATE chat_inference_requests SET error=? WHERE request_id=?',(error,request_id))
+    legacy=api.get(P+f"/chats/{saved['id']}/requests").json()['requests'][0]
+    assert legacy['error']==error
+    with chat_workspace.store() as c:
+        upgraded=c.execute('SELECT error FROM chat_inference_requests WHERE request_id=?',(request_id,)).fetchone()['error']
+        assert upgraded.startswith('private1.') and error not in upgraded
 
     def move(chat,target):
         metadata=dict(chat['meta']);metadata['folder']=target
