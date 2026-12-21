@@ -124,11 +124,12 @@ async function installDesktopBridge(){
 }
 async function sendDesktopTestNotification(){
   if(!desktopShell)throw Error('This capability is available in Vaikunth Desktop.');
-  const {isPermissionGranted,requestPermission,sendNotification}=await import('@tauri-apps/plugin-notification');
+  const {isPermissionGranted,requestPermission}=await import('@tauri-apps/plugin-notification');
   let granted=await isPermissionGranted();
   if(!granted)granted=(await requestPermission())==='granted';
   if(!granted)throw Error('Windows notification permission was not granted.');
-  await sendNotification({title:'Vaikunth Desktop',body:'Desktop notification test. No conversation content is included.'});
+  const {invoke}=await import('@tauri-apps/api/core');
+  await invoke('desktop_notify',{title:'Vaikunth Desktop',body:'Desktop notification test. No conversation content is included.'});
 }
 async function saveKeepRemindersInTray(enabled:boolean){
   if(!desktopShell)throw Error('This capability is available in Vaikunth Desktop.');
@@ -140,9 +141,10 @@ async function deliverReminderNotification(kind:'reminder'|'timer'|'alarm'|'cale
   const body=kind==='alarm'?'An alarm is due. Open Vaikunth to dismiss it.':kind==='timer'?'A timer is finished. Open Vaikunth to dismiss it.':kind==='calendar_event'?'A calendar event is due. Open Vaikunth to view it.':'A reminder is due. Open Vaikunth to view it.';
   const title=kind==='alarm'?'Vaikunth alarm':kind==='timer'?'Vaikunth timer':kind==='calendar_event'?'Vaikunth calendar event':'Vaikunth reminder';
   if(desktopShell){
-    const {isPermissionGranted,sendNotification}=await import('@tauri-apps/plugin-notification');
+    const {isPermissionGranted}=await import('@tauri-apps/plugin-notification');
     if(!await isPermissionGranted())return false;
-    await sendNotification({title,body});
+    const {invoke}=await import('@tauri-apps/api/core');
+    await invoke('desktop_notify',{title,body});
     return true;
   }
   if(!('Notification' in window)||Notification.permission!=='granted')return false;

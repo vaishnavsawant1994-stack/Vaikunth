@@ -4484,6 +4484,7 @@ name = "vaikunth-desktop"
 version = "0.7.0"
 dependencies = [
  "image",
+ "notify-rust",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

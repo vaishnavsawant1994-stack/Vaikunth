@@ -27,6 +27,7 @@ use tauri::{
 #[cfg(target_os = "windows")]
 const WINDOWS_SCREEN_CAPTURE_BROWSER_ARGS: &str = "--enable-features=msWebOOUI --disable-features=msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+#[cfg(not(target_os = "windows"))]
 use tauri_plugin_notification::NotificationExt;
 
 struct Runtime(Mutex<RuntimeProcess>);
@@ -505,12 +506,27 @@ fn desktop_notify(app: tauri::AppHandle, title: String, body: String) -> Result<
     if !notification_text_valid(&title, &body) {
         return Err("Notification text is empty or exceeds its size limit.".into());
     }
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|_| "Windows notification could not be shown.".to_string())
+    #[cfg(target_os = "windows")]
+    {
+        let mut notification = notify_rust::Notification::new();
+        notification
+            .summary(&title)
+            .body(&body)
+            .app_id(&app.config().identifier);
+        notification
+            .show()
+            .map(|_| ())
+            .map_err(|error| format!("Windows notification could not be shown: {error}"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        app.notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|_| "Desktop notification could not be shown.".to_string())
+    }
 }
 
 #[cfg(target_os = "windows")]
