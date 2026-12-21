@@ -251,6 +251,20 @@ def test_pdf_chat_export_preserves_unicode_and_escapes_markup(api):
     text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
     assert '??????' in text and '<script>literal</script>' in text
 
+def test_knowledge_record_pdf_export_is_bounded_and_rejects_non_knowledge_records(api):
+    record=api.post('/api/setup/records',json={'module':'knowledge','kind':'document','title':'Synthetic Notes / QA','content':'Knowledge export marker 6194 & <script>literal</script>'})
+    assert record.status_code==201,record.text
+    response=api.get(P+f"/knowledge/{record.json()['id']}/export/pdf")
+    assert response.status_code==200 and response.headers['content-type'].startswith('application/pdf')
+    assert 'vaikunth-knowledge-Synthetic-Notes-QA.pdf' in response.headers['content-disposition']
+    from pypdf import PdfReader
+    text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
+    assert 'Synthetic Notes / QA' in text and 'Knowledge export marker 6194' in text and '<script>literal</script>' in text
+    task=api.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Not Knowledge','content':'Task content'})
+    assert task.status_code==201,task.text
+    refused=api.get(P+f"/knowledge/{task.json()['id']}/export/pdf")
+    assert refused.status_code==404
+
 def test_single_message_exports_use_stable_id_and_only_that_message(api):
     saved=create(api,'Single message export')
     selected=saved['messages'][0]

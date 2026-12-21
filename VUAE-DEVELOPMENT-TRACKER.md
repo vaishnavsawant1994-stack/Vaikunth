@@ -788,6 +788,23 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 ## 2026-12-21 VUAE-06 Knowledge and Workspace record exports
 
 - Expanded the existing record export control to offer TXT, Markdown, and JSON downloads. Filenames are normalized to safe ASCII components; Markdown includes the record title and body; JSON preserves the exported record fields with an explicit JSON MIME type. The feature reuses canonical local records and adds no second file store.
-- Added formatter regression coverage for text content, Markdown title/body, JSON round-trip fields, and safe filenames. Full frontend suite: **313 passed**; TypeScript and Vite production build passed (**700.94 KB JS / 203.61 KB gzip**, existing >500 KB advisory); `git diff --check` passed.
-- This is implementation/build evidence only. Actual browser and installed Windows download acceptance have not yet been recorded. VUAE-06 remains Partial; its existing document creation and plain-text export items are still the only accepted VUAE-06 register rows. Exact-source Windows CI for this change has not run.
+- Formatter regressions and the full frontend suite passed **313/313**; TypeScript and Vite production build passed (**700.94 KB JS / 203.61 KB gzip**, existing >500 KB advisory). Exact-source Windows CI Run `50820910719` passed and produced the verified NSIS artifact.
+- Actual Web and installed Windows UI acceptance for all three formats is recorded as VUAE-06-03 below. The managed TXT upload/preview/byte-identical download/removal lifecycle passed in the installed package as VUAE-06-04. VUAE-06 remains Partial for broader generated-file, extraction/OCR/media, protected-file, archive/backup/recovery and lifecycle acceptance.
 
+## 2026-12-21 VUAE-06-03 Web export acceptance
+
+- On current source `cf7bddd320f5cf1cc7478897fd1008dae9cb0121`, isolated Chromium created a synthetic Knowledge record and downloaded TXT, Markdown, and JSON using the real Knowledge Export menu. Each filename and extension were correct; the three files preserved the expected content, Markdown heading, and parseable record fields. Browser page errors: **0**.
+- Deleted the synthetic Web record through the UI; its title no longer appeared in the page. Installed Windows acceptance was subsequently completed and is recorded below. VUAE-06-03 is accepted for Web and installed Windows; current register totals are **81 Accepted / 2 Partial / 0 Pending (83 rows)**. VUAE-06 remains a Partial package.
+
+## 2026-12-21 VUAE-06 exact-source Windows package acceptance
+
+- GitHub Actions CI Run `50820910719` passed exact source `cf7bddd320f5cf1cc7478897fd1008dae9cb0121`, including all configured regression/build checks, NSIS installer generation, SHA-256 manifest generation and artifact upload. The downloaded artifact SHA-256 matched its manifest.
+- In the installed NSIS package, Knowledge record exports downloaded as TXT, Markdown and JSON with expected filenames and content; parsed JSON preserved record fields. The synthetic record was deleted. My Files uploaded a synthetic TXT, displayed encrypted-at-rest status, opened Preview, downloaded byte-identical content, then removed the file after the UI confirmation. Cleanup left the Files list empty, SQLite integrity `ok`, no foreign-key violations and an empty attachment blob directory.
+- VUAE-06-03 and VUAE-06-04 are accepted for their tested workflows in Web and packaged Windows respectively. The VUAE-06 package remains Partial because broader generated-file formats, extraction/OCR/media, protected-file, archive/backup/recovery and complete lifecycle acceptance are not closed here.
+
+
+## 2026-12-21 VUAE-06 bounded Knowledge PDF export
+
+- Added a bounded local Knowledge PDF endpoint using the existing PDF renderer. It accepts only canonical Knowledge note/document/source records, enforces a 6 MB UTF-8 input cap and 2 MB output cap, returns a safe title-derived filename, and sets no-store/nosniff headers. The UI exposes PDF beside TXT, Markdown, and JSON and reports API errors.
+- Added backend coverage for PDF signature/content/filename and refusal of non-Knowledge records. Focused test passed. Full `scripts/test-all.ps1`: **572 backend / 313 frontend passed**; TypeScript and Vite passed. `scripts/test-desktop.ps1`: **28 Rust tests**, Cargo check, and **4 runtime/security tests** passed. `git diff --check` passed.
+- Actual isolated Web UI exported a synthetic Knowledge record to a valid `%PDF-` file with expected title-derived filename; the record was removed and page errors were `0`. Exact-source installed Windows acceptance and CI for this new source are still required; VUAE-06 remains Partial pending that gate and the linked CHAT-J lifecycle evidence reconciliation.

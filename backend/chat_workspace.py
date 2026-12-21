@@ -3335,6 +3335,20 @@ def export_message(ident:str,message_id:str,p:MessageExport,request:Request):
     if len(raw)>2_000_000:raise HTTPException(413,'Single-message export exceeds the 2 MB limit.')
     return Response(raw,media_type=media,headers={'Content-Disposition':f'attachment; filename="vaikunth-message.{p.format}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
+@router.get('/knowledge/{ident}/export/pdf')
+def export_knowledge_pdf(ident:str,request:Request):
+    voice.guard(request)
+    with store() as c:
+        record=sp.get_record(c,ident)
+        if not record or record['module']!='knowledge' or record['kind'] not in ('note','document','source'):
+            raise HTTPException(404,'Knowledge record not found.')
+        title=record['title'];content=record['content']
+    if len(content.encode('utf-8'))>6_000_000:raise HTTPException(413,'Knowledge PDF export exceeds the 6 MB text limit.')
+    raw=render_message_pdf(title,{'role':'assistant','content':content})
+    if len(raw)>2_000_000:raise HTTPException(413,'Knowledge PDF export exceeds the 2 MB file limit.')
+    safe=re.sub(r'[^A-Za-z0-9_-]+','-',title.encode('ascii','ignore').decode('ascii')).strip('-')[:64] or 'record'
+    return Response(raw,media_type='application/pdf',headers={'Content-Disposition':f'attachment; filename="vaikunth-knowledge-{safe}.pdf"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
 @router.post('/chats/{ident}/merge',status_code=201)
 def merge_chat(ident:str,p:Merge,request:Request):
     voice.guard(request)
