@@ -1,12 +1,12 @@
-# Current project status - 2026-12-20
+# Current project status - 2026-12-21
 
-**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` - current pushed source `454e93a6490ba83884808083cd240f14dc5b8131` - version baseline v0.7.0.
+**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` at `d8bd70559d0ae974171be7924384d8861dfca16c`; latest application source `7efe3dbf114029bca642d50bba01aab5668c1ca2` - version baseline v0.7.0.
 
-**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source Windows CI run `50616601629` for current HEAD is in progress with backend tests running. Exact-source CI `50614705181` passed on preceding commit `45a78ee`, before the latest frontend transfer-gate changes. The unsigned QA install is not a release candidate.
+**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source CI `50696133827` passed on `b0d04e8`; CI `50697597614` for current main `d8bd705` is in progress. The unsigned QA installer is not a release candidate.
 
-**Current requirement registers:** CHAT: 12/16 phases accepted, three partial, one pending. VUAE: 73/77 tracked requirement rows accepted, four partial; package-wide acceptance is separate and VUAE-09 has no item rows. VUWE: 27/93 reconstructed requirement rows accepted, six partial, 60 not accepted. The previously reported package aggregate 11/48 accepted, 33 partial, four pending is not traceable to a consolidated checked-in package matrix; do not treat it as independently verified.
+**Current requirement registers:** CHAT: **14/16 phases accepted, 1 partial (CHAT-O), 1 pending (CHAT-P)**. CHAT-N is accepted for its defined functional scope; packaged Undo/panel redisplay remain CHAT-O/P acceptance checks. VUAE/VUWE requirement status remains in the master checklist and item registers; v0.8 remains unqualified.
 
-**Immediate work:** CHAT-J is accepted: installed protected MP3/MP4 local-transcription, PNG OCR and scanned-PDF page OCR plus archive/backup evidence are recorded. CHAT-L is accepted for phase scope: the owner confirmed current-source Tauri selected-window capture, local analysis identifying synthetic text, and Stop clearing the preview; installed-package lifecycle remains CHAT-O/P. Gemini Live Voice has passed and is not pending. CHAT-M/N/O/P and remaining VUAE/VUWE/platform scope remain unfinished. VUWE-R023 now has explicitly tested Web transfer gates for in-flight inference, save/page activity, and unsaved message rows; that item remains Partial because in-flight requests do not transfer and the remaining native/package matrix is open.
+**Immediate work:** CHAT-N functional scope is accepted: all five registered Agent actions passed real Web approval/Undo flows, and a source-identical isolated Windows package passed representative task approval, cancellation, and persisted pending-run restart checks. CHAT-O still owns the installed feature matrix, including packaged Undo/panel redisplay, upgrade/reinstall data preservation and signing decision. CHAT-P remains pending integrated release qualification. CHAT-M is accepted for its documented privacy scope; v0.8 remains unqualified.
 
 The continuously maintained checklist and item links are in [MASTER-COMPLETION-CHECKLIST.md](MASTER-COMPLETION-CHECKLIST.md), with the immediate queue in [MASTER-TODO.md](MASTER-TODO.md). This block is current; the dated audit below is retained as historical evidence.
 
