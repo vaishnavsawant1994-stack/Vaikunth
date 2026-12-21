@@ -30,6 +30,27 @@ test('workspace CRUD bounds metadata, switches safely, archives and confirms rem
   assert.throws(()=>createVirtualWorkspace(personal,'invalid',' '.repeat(3)),VirtualWorkspaceError);
 });
 
+test('workspace project links stay isolated across workspaces and persist as canonical references only',()=>{
+  const storage=memoryStorage();
+  let registry=createDefaultVirtualWorkspaceRegistry();
+  registry=createVirtualWorkspace(registry,'workspace-alpha','Alpha');
+  registry=createVirtualWorkspace(registry,'workspace-beta','Beta');
+  registry=linkVirtualWorkspaceProject(registry,'workspace-alpha','project-alpha');
+  registry=linkVirtualWorkspaceProject(registry,'workspace-beta','project-beta');
+
+  registry=switchVirtualWorkspace(registry,'workspace-alpha');
+  registry=linkVirtualWorkspaceProject(registry,'workspace-alpha',null);
+  assert.equal(registry.workspaces.find(workspace=>workspace.id==='workspace-alpha').projectId,null);
+  assert.equal(registry.workspaces.find(workspace=>workspace.id==='workspace-beta').projectId,'project-beta');
+
+  assert.equal(writeVirtualWorkspaceRegistry(storage,registry),true);
+  const serialized=storage.values.get(virtualWorkspaceStorageKey);
+  assert.equal(serialized.includes('project-beta'),true);
+  assert.equal(serialized.includes('project-alpha'),false);
+  assert.equal(serialized.includes('Synthetic project body'),false);
+  assert.deepEqual(readVirtualWorkspaceRegistry(storage),registry);
+});
+
 test('workspace layout duplication retains layout topology but strips canonical chat, project, and task identities',()=>{
   const personal=createDefaultVirtualWorkspaceRegistry();
   let registry=createVirtualWorkspace(personal,'workspace-source','Research');
