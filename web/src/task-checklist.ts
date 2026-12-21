@@ -15,3 +15,7 @@ export function checklistTaskRecord(parent:ChecklistParent,title:string){
 export function rootWorkspaceRecords<T extends {parent_id?:string|null}>(records:readonly T[],query:string){
  return query.trim()?records:[...records.filter(record=>!record.parent_id)];
 }
+
+export function taskWorkspaceRecords<T extends {kind:string;parent_id?:string|null}>(records:readonly T[],query:string){
+ return rootWorkspaceRecords(records,query).filter(record=>record.kind==='list'||record.kind==='task');
+}
