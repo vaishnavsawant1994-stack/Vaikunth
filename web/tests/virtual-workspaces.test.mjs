@@ -7,6 +7,7 @@ import {
   readVirtualWorkspaceRegistry,removeVirtualWorkspace,renameVirtualWorkspace,
   setVirtualWorkspaceAppearance,switchVirtualWorkspace,validateVirtualWorkspaceRegistry,
   virtualWorkspaceStorageKey,VirtualWorkspaceError,writeVirtualWorkspaceRegistry,saveVirtualWorkspaceSession,
+  setWorkspaceDetachedConversation,pruneWorkspaceDetachedConversations,
 } from '../src/virtual-workspaces.ts';
 
 function memoryStorage(seed={}){const values=new Map(Object.entries(seed));return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),values};}
@@ -28,6 +29,14 @@ test('workspace CRUD bounds metadata, switches safely, archives and confirms rem
   assert.equal(removeVirtualWorkspace(archived,'workspace-dev').workspaces.length,1);
   assert.throws(()=>removeVirtualWorkspace(personal,'workspace-personal'),VirtualWorkspaceError);
   assert.throws(()=>createVirtualWorkspace(personal,'invalid',' '.repeat(3)),VirtualWorkspaceError);
+});
+
+test('removing a workspace transfers detached restoration references to a survivor',()=>{
+  let registry=createVirtualWorkspace(createDefaultVirtualWorkspaceRegistry(),'workspace-research','Research');
+  registry=setWorkspaceDetachedConversation(registry,'workspace-research','chat-canonical-a',true);
+  const removed=removeVirtualWorkspace(registry,'workspace-research');
+  assert.equal(removed.activeWorkspaceId,'workspace-personal');
+  assert.deepEqual(removed.workspaces[0].detachedConversationIds,['chat-canonical-a']);
 });
 
 test('workspace project links stay isolated across workspaces and persist as canonical references only',()=>{
@@ -90,6 +99,23 @@ test('workspace session round trips the active layout through local registry per
   const restored=readVirtualWorkspaceRegistry(storage);
   assert.deepEqual(restored.workspaces[0].layout,layout);
   assert.deepEqual(restored.workspaces[0].tabIds,['tab-main','tab-side']);
+});
+
+test('detached conversations belong to one workspace and close removes stale references',()=>{
+  let registry=createVirtualWorkspace(createDefaultVirtualWorkspaceRegistry(),'workspace-research','Research');
+  registry=setWorkspaceDetachedConversation(registry,'workspace-personal','chat-canonical-a',true);
+  assert.deepEqual(registry.workspaces.find(item=>item.id==='workspace-personal')?.detachedConversationIds,['chat-canonical-a']);
+  registry=setWorkspaceDetachedConversation(registry,'workspace-research','chat-canonical-a',true);
+  assert.deepEqual(registry.workspaces.find(item=>item.id==='workspace-personal')?.detachedConversationIds,[],'moving a detached view transfers its workspace ownership');
+  assert.deepEqual(registry.workspaces.find(item=>item.id==='workspace-research')?.detachedConversationIds,['chat-canonical-a']);
+  registry=pruneWorkspaceDetachedConversations(registry,new Set());
+  assert.deepEqual(registry.workspaces.find(item=>item.id==='workspace-research')?.detachedConversationIds,[],'closed native windows are pruned');
+});
+
+test('detached conversation assignment rejects missing workspace and invalid reference',()=>{
+  const registry=createDefaultVirtualWorkspaceRegistry();
+  assert.throws(()=>setWorkspaceDetachedConversation(registry,'missing','chat-canonical-a',true),/Workspace does not exist/);
+  assert.throws(()=>setWorkspaceDetachedConversation(registry,'workspace-personal','contains text',true),/ID is invalid/);
 });
 
 test('workspace registry persistence stores references only and rejects malformed or oversized records',()=>{

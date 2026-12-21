@@ -103,9 +103,13 @@ export function archiveVirtualWorkspace(registry:VirtualWorkspaceRegistry,id:str
 }
 export function removeVirtualWorkspace(registry:VirtualWorkspaceRegistry,id:string):VirtualWorkspaceRegistry{
  const checked=validateVirtualWorkspaceRegistry(registry);if(checked.workspaces.length===1)throw new VirtualWorkspaceError('Keep at least one workspace.');
- const workspaces=checked.workspaces.filter(workspace=>workspace.id!==id);if(workspaces.length===checked.workspaces.length)throw new VirtualWorkspaceError('Workspace does not exist.');
+ const removed=checked.workspaces.find(workspace=>workspace.id===id);if(!removed)throw new VirtualWorkspaceError('Workspace does not exist.');
+ const workspaces=checked.workspaces.filter(workspace=>workspace.id!==id);
  const activeWorkspaceId=checked.activeWorkspaceId===id?(workspaces.find(workspace=>!workspace.archived)||workspaces[0]).id:checked.activeWorkspaceId;
- return validateVirtualWorkspaceRegistry({...checked,activeWorkspaceId,workspaces});
+ const remaining=workspaces.find(workspace=>workspace.id===activeWorkspaceId)!;
+ const detachedConversationIds=[...new Set([...remaining.detachedConversationIds,...removed.detachedConversationIds])];
+ if(detachedConversationIds.length>8)throw new VirtualWorkspaceError('Close some detached Chats before removing this workspace so their workspace restoration can be kept safely.');
+ return validateVirtualWorkspaceRegistry({...checked,activeWorkspaceId,workspaces:workspaces.map(workspace=>workspace.id===activeWorkspaceId?{...workspace,detachedConversationIds}:workspace)});
 }
 export function duplicateWorkspaceLayout(registry:VirtualWorkspaceRegistry,sourceId:string,newId:string,name:string):VirtualWorkspaceRegistry{
  const checked=validateVirtualWorkspaceRegistry(registry),source=checked.workspaces.find(workspace=>workspace.id===sourceId);
@@ -136,4 +140,27 @@ export function saveVirtualWorkspaceSession(registry:VirtualWorkspaceRegistry,id
  const detachedConversationIds=session.detachedConversationIds.filter(conversationId=>!temporaryConversationIds.has(conversationId));
  const workspaces=checked.workspaces.map(workspace=>workspace.id===id?{...workspace,layout,tabIds,tabGroups,detachedConversationIds}:workspace);
  return validateVirtualWorkspaceRegistry({...checked,workspaces});
+}
+
+/** Assign an eligible detached canonical conversation to one workspace, or remove stale/closed references. */
+export function setWorkspaceDetachedConversation(registry:VirtualWorkspaceRegistry,workspaceId:string,conversationId:string,detached:boolean):VirtualWorkspaceRegistry{
+ const checked=validateVirtualWorkspaceRegistry(registry);
+ if(!validId(conversationId))throw new VirtualWorkspaceError('Detached conversation ID is invalid.');
+ if(detached&&!checked.workspaces.some(workspace=>workspace.id===workspaceId))throw new VirtualWorkspaceError('Workspace does not exist.');
+ const existing=checked.workspaces.find(workspace=>workspace.id===workspaceId);
+ if(detached&&existing&&!existing.detachedConversationIds.includes(conversationId)&&existing.detachedConversationIds.length>=8)throw new VirtualWorkspaceError('A workspace can restore at most eight detached conversations.');
+ return validateVirtualWorkspaceRegistry({...checked,workspaces:checked.workspaces.map(workspace=>{
+  const detachedConversationIds=workspace.detachedConversationIds.filter(id=>id!==conversationId);
+  if(detached&&workspace.id===workspaceId)detachedConversationIds.push(conversationId);
+  return detachedConversationIds.length===workspace.detachedConversationIds.length&&detachedConversationIds.every((id,index)=>id===workspace.detachedConversationIds[index])?workspace:{...workspace,detachedConversationIds};
+ })});
+}
+
+/** Remove references to native detached windows that no longer exist. */
+export function pruneWorkspaceDetachedConversations(registry:VirtualWorkspaceRegistry,liveConversationIds:ReadonlySet<string>):VirtualWorkspaceRegistry{
+ const checked=validateVirtualWorkspaceRegistry(registry);
+ return validateVirtualWorkspaceRegistry({...checked,workspaces:checked.workspaces.map(workspace=>{
+  const detachedConversationIds=workspace.detachedConversationIds.filter(id=>liveConversationIds.has(id));
+  return detachedConversationIds.length===workspace.detachedConversationIds.length?workspace:{...workspace,detachedConversationIds};
+ })});
 }
