@@ -667,11 +667,47 @@ fn fresh_token() -> String {
     uuid::Uuid::new_v4().to_string() + &uuid::Uuid::new_v4().to_string()
 }
 
-fn desktop_allowed_origin() -> &'static str {
-    // Tauri serves both its packaged URL and its dev URL through the secure
-    // tauri.localhost origin. Using the underlying Vite URL in debug builds
-    // causes local Voice/Vision APIs to reject requests from the actual WebView.
-    "http://tauri.localhost"
+fn valid_loopback_dev_origin(origin: &str) -> bool {
+    let Some((scheme, authority)) = origin.split_once("://") else {
+        return false;
+    };
+    if scheme != "http"
+        || authority.contains('/')
+        || authority.contains('@')
+        || authority.contains('?')
+        || authority.contains('#')
+    {
+        return false;
+    }
+    let Some((host, port)) = authority.rsplit_once(':') else {
+        return false;
+    };
+    (host == "127.0.0.1" || host == "localhost") && port.parse::<u16>().is_ok_and(|value| value > 0)
+}
+
+fn desktop_allowed_origin_for(debug_build: bool, override_origin: Option<&str>) -> String {
+    if debug_build {
+        if let Some(origin) = override_origin.filter(|value| valid_loopback_dev_origin(value)) {
+            return origin.to_string();
+        }
+    }
+    // Packaged Tauri serves from this secure origin. A custom Vite origin is
+    // accepted only for an explicitly configured loopback debug session.
+    "http://tauri.localhost".to_string()
+}
+
+fn desktop_allowed_origin() -> String {
+    #[cfg(debug_assertions)]
+    {
+        return desktop_allowed_origin_for(
+            true,
+            std::env::var("VAIKUNTH_ALLOWED_ORIGIN").ok().as_deref(),
+        );
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        desktop_allowed_origin_for(false, None)
+    }
 }
 
 fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
@@ -1947,7 +1983,37 @@ mod tests {
 
     #[test]
     fn desktop_runtime_allows_the_tauri_webview_origin_in_dev_and_release() {
-        assert_eq!(desktop_allowed_origin(), "http://tauri.localhost");
+        assert_eq!(
+            desktop_allowed_origin_for(false, Some("http://127.0.0.1:5175")),
+            "http://tauri.localhost"
+        );
+        assert_eq!(
+            desktop_allowed_origin_for(true, Some("http://127.0.0.1:5175")),
+            "http://127.0.0.1:5175"
+        );
+        assert_eq!(
+            desktop_allowed_origin_for(true, Some("http://localhost:8124")),
+            "http://localhost:8124"
+        );
+        for rejected in [
+            "https://127.0.0.1:5175",
+            "http://evil.example:5175",
+            "http://127.0.0.1.evil:5175",
+            "http://user@127.0.0.1:5175",
+            "http://127.0.0.1:5175/path",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1",
+        ] {
+            assert!(!valid_loopback_dev_origin(rejected), "{rejected}");
+            assert_eq!(
+                desktop_allowed_origin_for(true, Some(rejected)),
+                "http://tauri.localhost"
+            );
+        }
+        assert_eq!(
+            desktop_allowed_origin_for(true, None),
+            "http://tauri.localhost"
+        );
     }
 
     #[test]
