@@ -6,6 +6,8 @@ A later isolated Windows test used 0.7.0 baseline artifact 17397751794 and exact
 
 **Current status note (2026-12-15):** this file retains historical native QA evidence. Current project/phase status is in [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md). Windows CI run [49532022261](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/49532022261) passed for source `ad5073598db507cdfb4ce1f859067533d97ea125`; successful build/artifact generation does not close installed-package feature acceptance, signing, or v0.8 qualification.
 
+**Latest CHAT-O package evidence (2026-12-21):** the current checkout at tracker head `726d49c1117b1d2ff29c7b41abcc9e3332d4723f` passed exact-HEAD Windows CI run [50763203770](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50763203770). A locally built installer from that checkout was installed under an isolated `.local` QA profile. The actual installed Tauri/WebView2 UI completed a synthetic local Qwen Chat with 0 page errors; the bundled backend bound to loopback, rejected unauthenticated health requests with 403, rotated its random port on relaunch, and exited when its owned app window closed. The installer and installed-executable hashes and full details are recorded in `CHAT-DEVELOPMENT-TRACKER.md`. This adds current-source install/runtime/inference evidence; it does not close semantic-version/schema upgrade and rollback, the complete current-candidate installed feature matrix, or signing/release qualification.
+
 ## Current implementation
 
 - Tauri 2 window reuses the existing React app and has native decorations, minimum dimensions, app icons, high-DPI WebView rendering, and saved/restored geometry.

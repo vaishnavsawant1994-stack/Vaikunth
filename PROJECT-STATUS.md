@@ -1,12 +1,12 @@
 # Current project status - 2026-12-21
 
-**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` at `d8bd70559d0ae974171be7924384d8861dfca16c`; latest application source `7efe3dbf114029bca642d50bba01aab5668c1ca2` - version baseline v0.7.0.
+**Repository:** `vaishnavsawant1994-stack/Vaikunth` - `main` at tracker head `726d49c1117b1d2ff29c7b41abcc9e3332d4723f`; latest application source `51b4e6f0578e9f7ed5661f8b5aff81fcae83d7dc` - version baseline v0.7.0.
 
-**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-source CI `50696133827` passed on `b0d04e8`; CI `50697597614` for current main `d8bd705` is in progress. The unsigned QA installer is not a release candidate.
+**Release status:** Advanced Chat v0.8 and the full approved project are not qualified. Exact-HEAD Windows CI [`50763203770`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50763203770) passed, including installer, checksum, and artifact steps. The v0.7.0 installer remains an unsigned development build, not a release candidate.
 
-**Current requirement registers:** CHAT: **14/16 phases accepted, 1 partial (CHAT-O), 1 pending (CHAT-P)**. CHAT-N is accepted for its defined functional scope; packaged Undo/panel redisplay remain CHAT-O/P acceptance checks. VUAE/VUWE requirement status remains in the master checklist and item registers; v0.8 remains unqualified.
+**Current requirement registers:** CHAT: **15/16 phases accepted, 1 pending (CHAT-P)**. CHAT-O is accepted for the v0.7.0 native/installer scope based on current-source installed Chat and Vision, token/loopback lifecycle, update/reinstall preservation, and prior installed Voice/Agent/protected-data evidence. VUAE/VUWE requirement status remains in the master checklist and item registers; v0.8 remains unqualified.
 
-**Immediate work:** CHAT-N functional scope is accepted: all five registered Agent actions passed real Web approval/Undo flows, and a source-identical isolated Windows package passed representative task approval, cancellation, and persisted pending-run restart checks. CHAT-O still owns the installed feature matrix, including packaged Undo/panel redisplay, upgrade/reinstall data preservation and signing decision. CHAT-P remains pending integrated release qualification. CHAT-M is accepted for its documented privacy scope; v0.8 remains unqualified.
+**Immediate work:** CHAT-O is closed for its defined v0.7.0 native/installer scope. CHAT-P remains pending the versioned v0.8 upgrade/schema rollback, integrated exact-candidate feature matrix, complete release regression, and final release/signing decision. CHAT-M is accepted for its documented privacy scope; v0.8 remains unqualified.
 
 The continuously maintained checklist and item links are in [MASTER-COMPLETION-CHECKLIST.md](MASTER-COMPLETION-CHECKLIST.md), with the immediate queue in [MASTER-TODO.md](MASTER-TODO.md). This block is current; the dated audit below is retained as historical evidence.
 
@@ -61,7 +61,7 @@ The tracker's reconciled matrix is authoritative. It reports **9 accepted, 6 par
 | CHAT-L Voice and Vision | Partial | Current-source physical microphone/dictation and playback, Live Voice provider session, and actual analysis of a shared screen/window frame remain open. |
 | CHAT-M Privacy and private folders | Partial | Six focused regressions passed for sealed analyses/summaries, cross-module suggestion isolation, protected drafts, locked metadata, unlock-gated semantic retrieval, and protected attachments. Cross-scope re-encryption migration, complete derived-data boundary review, and packaged/restart acceptance remain. Whole-SQLite encryption is not implemented. |
 | CHAT-N Supervised agents | Partial | Broader approved-tool workflow and current-source native UI/recovery/cancellation audit acceptance remain. Arbitrary code execution is out of scope. |
-| CHAT-O Native and installer | Partial | Feature-by-feature installed-package acceptance, upgrade/reinstall data preservation, hardware/device acceptance, and signing/release decision remain. |
+| CHAT-O Native and installer | Accepted (v0.7.0 scope) | Current-source installed Chat/Vision and token lifecycle, previous installed Voice/Agent/protected-data paths, and same-version update/reinstall preservation are recorded. Future v0.8 candidate upgrade/rollback and integrated release checks are CHAT-P. |
 | CHAT-P v0.8 qualification | Pending | Close mandatory I/J/L/M/N/O gates, complete integrated browser/native/installer regression, then make the release decision. |
 
 ## Documentation freshness defects found and repaired
