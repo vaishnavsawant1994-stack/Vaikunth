@@ -1,7 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {detachedChatDockEligible,dockedDraftsConflict,restoreDetachedChats} from '../src/detached-chat-restore.ts';
+import {canDetachSavedChat,detachedChatDockEligible,dockedDraftsConflict,restoreDetachedChats} from '../src/detached-chat-restore.ts';
+
+test('active native detaching is limited to saved unscoped conversations with settled state',()=>{
+  const ready={chatId:randomUUID(),temporary:false,folderId:'',projectId:'',taskId:'',archived:false,deleted:false,editing:false,hasUnsavedChanges:false,saving:false,requestActive:false,queuedRequests:0};
+  assert.equal(canDetachSavedChat(ready),true);
+  for(const change of [
+    {chatId:null},
+    {temporary:true},
+    {folderId:'folder-1'},
+    {projectId:'project-1'},
+    {taskId:'task-1'},
+    {archived:true},
+    {deleted:true},
+    {editing:true},
+    {hasUnsavedChanges:true},
+    {saving:true},
+    {requestActive:true},
+    {queuedRequests:1},
+  ])assert.equal(canDetachSavedChat({...ready,...change}),false);
+});
 
 test('different unsaved composers require separate views of the same canonical Chat',()=>{
   assert.equal(dockedDraftsConflict('main draft','detached draft'),true);

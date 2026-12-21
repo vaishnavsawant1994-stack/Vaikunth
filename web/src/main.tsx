@@ -28,7 +28,7 @@ import {canOpenSplitConversation,existingBookmarkTargetTab,hasConversationChange
 import {queuedAssistantProvenanceIndex} from './chat-provenance-index';
 import {loadFolderScopedDraft as loadDraftContent} from './chat-recovery';
 import {SerializedTaskQueue} from './draft-recovery-queue';
-import {detachedChatDockEligible,dockedDraftsConflict,restoreDetachedChats} from './detached-chat-restore';
+import {canDetachSavedChat,detachedChatDockEligible,dockedDraftsConflict,restoreDetachedChats} from './detached-chat-restore';
 import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
 import {existingConversationTabIndex,workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
 import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab as reorderTabsByPin,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from './workspace-tabs';
@@ -1276,6 +1276,7 @@ function App() {
   function branchFrom(i:number){if(!activeChat||activeDirty||navBlocked)return;void chatApi<ChatDocument>('/chats/'+activeChat.id+'/fork?include_messages=false','POST',{title:(activeChat.title+' (branch)').slice(0,160),through:i+1}).then(c=>{setChatRefresh(x=>x+1);openDocument(c);}).catch(e=>setSavedNotice(e.message));}
   const chatTitle=activeChat?.title||messages.find(m=>m.role==='user')?.content.replace(/\s+/g,' ').trim()||'New conversation';
   const dockDetachedEligible=detachedChatDockEligible({detachedChatId,activeChatId:activeChat?.id||null,recoveryEnabled:draftRecovery,recoveryReadyFor,hasEdit:editIndex!==null,saving:savingChat,requestActive:busy.current,queuedRequests:queuedRequests.length,messagesUnchanged:!!activeChat&&JSON.stringify(messages)===JSON.stringify(activeChat.messages)});
+  const detachActiveEligible=desktopShell&&!detachedChatId&&canDetachSavedChat({chatId:activeChat?.id||null,temporary,folderId:currentMeta.folder,projectId:currentMeta.project,taskId:currentMeta.task,archived:!!activeChat?.meta.archived,deleted:!!activeChat?.meta.deleted,editing:editIndex!==null,hasUnsavedChanges:activeDirty,saving:savingChat,requestActive:busy.current,queuedRequests:queuedRequests.length});
   const workspaceCommands:WorkspaceCommand[]=[
     {id:'new-chat',title:'New Chat',description:'Open a fresh conversation tab',keywords:['conversation','tab'],shortcut:'Ctrl+N',disabled:navigationBlocked||voice.recording||voice.busy||savingChat,run:()=>reset()},
     {id:'universal-action-desk',title:'Open Vaikunth Actions',description:'Create a local task, project, note, reminder, or timer with review and approval',keywords:['task','project','note','reminder','timer','action','voice'],disabled:voice.recording||voice.busy,run:openGlobalActionDesk},
@@ -1294,6 +1295,7 @@ function App() {
     ...Object.keys(floatingSplitPanes).map(id=>({id:'dock-'+id,title:'Dock floating Chat: '+id.slice(0,8),description:'Return this floating Chat to the split layout',keywords:['move','dock'],run:()=>dockSplitPane(id)})),
     ...(detachedChatId?[{id:'dock-detached-chat',title:'Dock detached Chat to main window',description:'Return this saved Chat to the main Vaikunth window',keywords:['native','window','dock'],disabled:!dockDetachedEligible,run:()=>void dockDetachedConversation()}]:[]),
     ...(desktopShell?[
+      ...(detachActiveEligible&&activeChat?[{id:'detach-active-chat',title:'Detach active Chat: '+activeChat.title,description:'Open this saved Chat in a separate Windows window and transfer its composer draft',keywords:['native','window','detach'],run:()=>void detachSplitConversation(activeChat.id,draft)}]:[]),
       {id:'mini-vaikunth',title:'Open Mini Vaikunth',description:'Open the native compact assistant window',keywords:['mini','window'],run:()=>void openMiniVaikunth()},
       ...splitChatIds.map(id=>({id:'detach-'+id,title:'Detach native window: '+(tabs.find(tab=>tab.chat?.id===id)?.chat?.title||id.slice(0,8)),description:'Open this saved Chat in a separate Windows window',keywords:['native','window'],run:()=>void detachSplitConversation(id,'')})),
     ]:[]),

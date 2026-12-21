@@ -1,5 +1,9 @@
 const CHAT_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export function canDetachSavedChat(state:{chatId:string|null;temporary:boolean;folderId:string;projectId:string;taskId:string;archived:boolean;deleted:boolean;editing:boolean;hasUnsavedChanges:boolean;saving:boolean;requestActive:boolean;queuedRequests:number}):boolean{
+ return !!state.chatId&&!state.temporary&&!state.folderId&&!state.projectId&&!state.taskId&&!state.archived&&!state.deleted&&!state.editing&&!state.hasUnsavedChanges&&!state.saving&&!state.requestActive&&state.queuedRequests===0;
+}
+
 export function detachedChatDockEligible(state:{detachedChatId:string|null;activeChatId:string|null;recoveryEnabled:boolean;recoveryReadyFor:string;hasEdit:boolean;saving:boolean;requestActive:boolean;queuedRequests:number;messagesUnchanged:boolean}):boolean{
  return !!state.detachedChatId&&state.activeChatId===state.detachedChatId&&(!state.recoveryEnabled||state.recoveryReadyFor===state.detachedChatId)&&!state.hasEdit&&!state.saving&&!state.requestActive&&state.queuedRequests===0&&state.messagesUnchanged;
 }
