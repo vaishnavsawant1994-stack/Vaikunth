@@ -1,5 +1,10 @@
 ## 2026-12-21 VUAE-01-07 exact-source packaged Agent action lifecycle
 
+## 2026-12-21 VUAE-12-03 installed Mini Vaikunth Action Desk acceptance
+
+- In native Mini Vaikunth from the isolated installed Windows package, Action Desk preview wrote nothing; explicit approval created a canonical Knowledge record; the primary window observed it; approved Undo removed it.
+- Page/console errors: `0`. Read-only database checks: integrity `ok`, FK violations `0`, no synthetic records. Screenshot: `.local/qa-vuae-toast-20261221/mini-action-undo.png`. This accepts the packaged Mini Action Desk create/undo path; VUAE-12-03 remains Partial.
+
 ## 2026-12-21 VUAE-12-03 installed detached Chat Action Desk acceptance
 
 - The isolated installed Windows package opened a synthetic saved Chat in a detached native window. Action Desk preview had no write side effect; explicit approval created a canonical Knowledge record and receipt; approved Undo removed the record, and a query from the primary window confirmed removal. The synthetic Chat was purged with the canonical organize/confirm-delete sequence.
