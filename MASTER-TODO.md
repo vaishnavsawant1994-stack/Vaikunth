@@ -1,11 +1,11 @@
 # Master To-do - current execution queue
 
-**Latest source commit:** `3467c7239eefedc5802050b40526785399e2a081` on `main`. Current-source local regressions passed **571 backend / 305 frontend / TypeScript and Vite / 28 Rust / 4 desktop runtime-security**. Exact-HEAD Windows CI Run [`50795307867`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50795307867) passed backend/frontend, Rust/runtime-security, unsigned Windows/NSIS build, checksums and artifact upload. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
+**Latest application source commit:** `2cf863fb8628a2ff2d70d80f2189434e1807070d`; current acceptance records are in the branch worktree on `main`. Exact-source Windows CI Run [`50810605797`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50810605797) passed **564 backend tests, 7 skipped, 310 frontend tests, TypeScript/Vite build, Rust 28/28, runtime/security 4/4**, NSIS build, checksums and artifact upload. The skipped CI cases require optional OCR/media/speech dependencies. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
 
 ## Current phase counts
 
 - CHAT: **15/16 accepted**, 1 pending (CHAT-P). CHAT-A through CHAT-O are accepted for their defined phase scopes; CHAT-O is accepted for the v0.7.0 native/installer scope.
-- VUAE: **77/79 registered requirements accepted**, 2 partial. VUAE-03-05 is accepted on current-source installed Windows notification-center evidence; VUAE-09 package-level coverage remains incomplete.
+- VUAE: **79/81 registered requirements accepted**, 2 partial. VUAE-03, VUAE-04 and VUAE-05 are accepted for their defined local scope; VUAE-09 package-level coverage and VUAE-12-02/12-03 remain incomplete.
 - VUWE: **35/93 reconstructed requirements accepted**, 8 partial, 50 not accepted. VUWE-R051 is newly accepted on isolated current-source Web and Native windows.
 - These are different registers; do not add them into an unverified major-package aggregate.
 
