@@ -94,3 +94,10 @@ Older dated entries above that say CHAT-M remains Partial are historical checkpo
 
 - Actual isolated Tauri UI verified workspace creation, rename, icon/color, switching, duplicated layout identity, archive/restore/removal, and active-workspace removal. A linked canonical project stayed associated with its original workspace; the second workspace remained unlinked; duplication did not carry the project link. Removal deleted only workspace-owned layout/tab references. Synthetic project data was removed through the UI.
 - Final isolated `platform.sqlite3`: `PRAGMA integrity_check` = `ok`; `PRAGMA foreign_key_check` = empty. Web acceptance and the focused 6/6 virtual-workspace tests are recorded in the reconstructed register. Application source checkpoint `87ec68d`; exact-source Windows CI `50737746370` passed. R047 and R048 accepted; WM-11 remains partial (R049/R050 and package-level integration remain open).
+
+
+### VUWE-R049 native workspace restart and switching (2026-12-21)
+
+- On the current app source, isolated Tauri QA saved Alpha with two Chat tabs and a Chat layout, and Beta with one saved Chat tab, a Beta-only tab group, and a Tasks + Chat split. After gracefully stopping and relaunching the owned Tauri dev process against the same isolated profile, Beta was active and its Tasks panel, Chat tab, and group were restored. Switching to Alpha and back to Beta preserved each workspace's different tabs, group, and layout.
+- The test exposed that safe unscoped module panels were not being reconstructed on restart. Startup now accepts a valid single-Chat workspace layout, restores unscoped module references, and continues to drop project/task-scoped panels pending authorization. A second native restart confirmed the Tasks + Chat layout and group.
+- Focused `workspace-session-layout` tests: **6/6 passed**. Full frontend suite: **304/304 passed**. TypeScript/Vite build passed (697.05 KB JS, 202.45 KB gzip). Native screenshots: `output/playwright/vuwe-r049-native-alpha-2026-12-21.png` and `output/playwright/vuwe-r049-native-beta-2026-12-21.png`. Web restart/switch acceptance remains unverified, so R049 remains Partial.

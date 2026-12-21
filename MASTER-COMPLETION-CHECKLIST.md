@@ -1,6 +1,6 @@
 # Master Completion Checklist
 
-**Current implementation/test checkpoint:** application source `87ec68d136e478a108ff4db3166588f0d2fe9be5`. Exact-source Windows CI run [`50737746370`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50737746370) passed backend/frontend, TypeScript/Vite, Rust/runtime-security, and Windows installer/artifact steps. Frontend suite passed **303/303** locally. CHAT phase totals: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P). VUWE reconstructed register: **34 accepted, 7 partial, 52 not accepted**. v0.8 remains unqualified.
+**Current implementation/test checkpoint:** application source `51b4e6f0578e9f7ed5661f8b5aff81fcae83d7dc`. Prior-source Windows CI run [`50737746370`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50737746370) passed backend/frontend, TypeScript/Vite, Rust/runtime-security, and Windows installer/artifact steps. Current source `51b4e6f` passes the full frontend suite **304/304** and TypeScript/Vite locally; exact-source Windows CI is pending. CHAT phase totals: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P). VUWE reconstructed register: **34 accepted, 8 partial, 51 not accepted**. v0.8 remains unqualified.
 
 This is the package-level execution ledger. Detailed phase requirements remain in the linked CHAT, VUAE and VUWE registers. `ACCEPTED` means the phase/package acceptance recorded by its authoritative tracker; implementation alone is not acceptance.
 

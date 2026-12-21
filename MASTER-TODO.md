@@ -1,12 +1,12 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `87ec68d136e478a108ff4db3166588f0d2fe9be5` on `main`. Frontend suite: **303/303 passed** locally; TypeScript/Vite passed. Exact-source Windows CI Run [`50737746370`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50737746370) passed its configured backend, frontend, Rust/runtime-security, Windows installer, checksum, and artifact steps. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P); CHAT-N is accepted for its defined functional scope. VUAE: **73/77 accepted**, 4 partial. VUWE: **34/93 accepted**, 7 partial, 52 not accepted. v0.8 remains unqualified.
+**Latest application source checkpoint:** `51b4e6f0578e9f7ed5661f8b5aff81fcae83d7dc` on `main`. Frontend suite: **304/304 passed** locally; TypeScript/Vite passed. Prior-source Windows CI Run [`50737746370`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50737746370) passed its configured backend, frontend, Rust/runtime-security, Windows installer, checksum, and artifact steps. Exact-source CI for `51b4e6f` is pending. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P); CHAT-N is accepted for its defined functional scope. VUAE: **73/77 accepted**, 4 partial. VUWE: **34/93 accepted**, 8 partial, 51 not accepted. v0.8 remains unqualified.
 
 ## Current phase counts
 
 - CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P). CHAT-A through CHAT-N are accepted for their defined phase scopes.
 - VUAE: **73/77 registered requirements accepted**, 4 partial. Package-level VUAE-09 requirement coverage remains incomplete.
-- VUWE: **32/93 reconstructed requirements accepted**, 9 partial, 52 not accepted.
+- VUWE: **34/93 reconstructed requirements accepted**, 8 partial, 51 not accepted.
 - These are different registers; do not add them into an unverified major-package aggregate.
 
 ## CHAT-J - accepted
@@ -21,7 +21,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
 
 ## Independent next work
 
-1. Continue VUWE-R023 and the remaining VUWE register. R047 and R048 are accepted on current-source Web and native evidence; WM-11 remains partial because R049/R050 and the other WM-11 package acceptance are still open. R023 remains Partial for transfer/request ownership and acceptance combinations.
+1. Continue VUWE-R023 and the remaining VUWE register. R047/R048 are accepted. R049 is partial: current-source native restart/switch passed for two isolated workspaces, but Web restart/switch acceptance remains open. R050 and the remaining WM-11 package integration are open. R023 remains Partial for transfer/request ownership and acceptance combinations.
 2. CHAT-O: a same-version cross-build update and uninstall/reinstall preservation path passed for an isolated v0.7.0 CI installer pair; this is recorded in `CHAT-DEVELOPMENT-TRACKER.md`. Remaining: latest-source/release-candidate upgrade and rollback coverage, installed feature matrix, packaged Agent Undo and pending-run panel redisplay, backend/token lifecycle, hardware-dependent acceptance, and signing decision. CHAT-N functional acceptance is recorded; arbitrary code execution remains out of scope.
 3. Continue remaining VUAE partial rows: VUAE-03-05 packaged native reminder notification (the package scheduler acknowledgement is verified, readable OS toast is not), VUAE-04-07 installed calendar-event delivery/OS notification, VUAE-12-02 physical microphone acceptance, and VUAE-12-03 remaining split/detached/native cross-surface workflow acceptance. Synthetic dictation-to-preview does not count as human-mic acceptance. Manual record mutations and one reviewed Summary-to-Knowledge action now have accepted Web peer-window refresh sub-scenarios; native/installed and other cross-surface scenarios remain open.
 4. Continue the remaining VUWE reconstructed register and package journeys; distinguish implementation, browser/native evidence, and acceptance.
