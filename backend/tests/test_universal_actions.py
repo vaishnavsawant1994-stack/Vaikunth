@@ -100,6 +100,67 @@ def test_compound_action_execution_resumes_without_duplicate_records(monkeypatch
     records=c.get('/api/setup/records',params={'module':'workspace'}).json()['records']+c.get('/api/setup/records',params={'module':'knowledge'}).json()['records']
     assert sorted(record['title'] for record in records)==['Prepare build','QA passed']
 
+def test_compound_action_resolves_approved_project_dependency_without_duplicate_records(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    before=c.get('/api/setup/status').json()['counts']
+    preview=c.post('/api/actions/compound/preview',json={
+        'instruction':'create project: Build bridge then create milestone: First review for project: Build bridge'
+    })
+    assert preview.status_code==200,preview.text
+    actions=preview.json()['actions']
+    assert [item['action'] for item in actions]==['project.create','milestone.create']
+    assert actions[1]['depends_on_index']==0 and actions[1]['project_id']==''
+    assert c.get('/api/setup/status').json()['counts']==before
+    key=str(uuid.uuid4())
+    body={'actions':actions,'idempotency_key':key,'approved':False}
+    assert c.post('/api/actions/compound/execute',json=body).status_code==403
+    body['approved']=True
+    first=c.post('/api/actions/compound/execute',json=body)
+    assert first.status_code==200,first.text
+    result=first.json()
+    assert result['status']=='completed' and len(result['completed'])==2
+    project_id=result['completed'][0]['record']['id']
+    milestone=result['completed'][1]['record']
+    assert milestone['project_id']==project_id
+    retry=c.post('/api/actions/compound/execute',json=body)
+    assert retry.status_code==200,retry.text
+    assert retry.json()['status']=='completed'
+    assert [item['replayed'] for item in retry.json()['completed']]==[True,True]
+    workspace=c.get('/api/setup/records',params={'module':'workspace'}).json()['records']
+    assert sum(item['kind']=='project' and item['title']=='Build bridge' for item in workspace)==1
+    assert sum(item['kind']=='milestone' and item['title']=='First review' and item['project_id']==project_id for item in workspace)==1
+
+def test_compound_project_dependency_resumes_after_milestone_failure(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    actions=c.post('/api/actions/compound/preview',json={
+        'instruction':'create project: Retry bridge then create milestone: Retry review for project: Retry bridge'
+    }).json()['actions']
+    key=str(uuid.uuid4())
+    body={'actions':actions,'idempotency_key':key,'approved':True}
+    original=universal_actions.execute
+    calls={'count':0}
+    def fail_dependent_once(action,http_request):
+        calls['count']+=1
+        if calls['count']==2:
+            raise universal_actions.HTTPException(503,'Synthetic transient dependency failure.')
+        return original(action,http_request)
+    monkeypatch.setattr(universal_actions,'execute',fail_dependent_once)
+    interrupted=c.post('/api/actions/compound/execute',json=body)
+    assert interrupted.status_code==200,interrupted.text
+    assert interrupted.json()['status']=='partial'
+    assert interrupted.json()['failed_index']==1
+    assert len(interrupted.json()['completed'])==1
+    project_id=interrupted.json()['completed'][0]['record']['id']
+    monkeypatch.setattr(universal_actions,'execute',original)
+    resumed=c.post('/api/actions/compound/execute',json=body)
+    assert resumed.status_code==200,resumed.text
+    result=resumed.json()
+    assert result['status']=='completed' and [item['replayed'] for item in result['completed']]==[True,False]
+    assert result['completed'][1]['record']['project_id']==project_id
+    workspace=c.get('/api/setup/records',params={'module':'workspace'}).json()['records']
+    assert sum(item['kind']=='project' and item['title']=='Retry bridge' for item in workspace)==1
+    assert sum(item['kind']=='milestone' and item['title']=='Retry review' and item['project_id']==project_id for item in workspace)==1
+
 def test_compound_execution_rejects_tampered_repeated_target_before_any_write(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Execution target','content':'Original description'}).json()

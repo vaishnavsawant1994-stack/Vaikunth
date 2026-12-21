@@ -2,7 +2,7 @@
 
 Updated 2026-12-22. Statuses here refer only to the concrete requirements listed below. Package and release status remain separate.
 
-Current item totals: **86 Accepted, 0 Partial, 0 Pending** (86 tracked rows). Acceptance of an item does not imply every VUAE package or v0.8 qualification.
+Current item totals: **87 Accepted, 0 Partial, 0 Pending** (87 tracked rows). Acceptance of an item does not imply every VUAE package or v0.8 qualification.
 
 | ID | Requirement | Status | Evidence / remaining work |
 |---|---|---|---|
@@ -104,6 +104,7 @@ On source `d77fb23ff5d2d3b5f05e3cab3b90753e522f1f59`, an isolated current-source
 - This proves packaged UI/local-engine synthetic-audio-to-review integration. The synthetic stream did not exercise a physical microphone or recognized human speech; VUAE-12-02 remains Partial pending the human-input acceptance boundary recorded in its row. No reminder was created.
 
 | VUAE-01-17 | Reject repeated existing-record targets at the compound execution boundary before any write | Accepted | `test_compound_execution_rejects_tampered_repeated_target_before_any_write` submits approved per-action previews for two updates to one task directly to compound execution. The server returns 422 and the test verifies the task title/status and canonical record counts are unchanged. Full local regression: 533 backend and 273 frontend tests; TypeScript/Vite passed. Exact-source Windows CI for this change is pending. This row accepts only execution preflight safety; it does not qualify VUAE-01 or the release. |
+| VUAE-01-18 | Preview and execute an explicitly dependent compound that creates a project then its milestone, with approval, stable retry and no duplicate records | Accepted | `test_compound_action_resolves_approved_project_dependency_without_duplicate_records` verifies write-free preview, required approval, canonical project-to-milestone relationship and replay without duplicates. `test_compound_project_dependency_resumes_after_milestone_failure` simulates a transient failure after project creation and verifies retry replays the project receipt then creates one linked milestone. Actual isolated Web Action Desk preview displayed the dependency and explicit approval created both canonical receipts; both records were undone. The isolated SQLite profile returned integrity `ok`, zero FK violations and zero synthetic records. This accepts this bounded create-project-then-milestone dependency; it does not imply open-ended plan generation or all native/package combinations. |
 
 ### VUAE-12-03 dated acceptance addendum — 2026-12-21
 

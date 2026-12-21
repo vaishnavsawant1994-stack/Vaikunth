@@ -3,7 +3,7 @@
 | Scope | Authoritative detailed source | Current checked count | Master mapping |
 |---|---|---:|---|
 | CHAT-A through CHAT-P | `CHAT-DEVELOPMENT-TRACKER.md`, `CHAT-WORKSPACE-QA.md` | 16 phases; consolidated current count 11 accepted, 4 partial, 1 pending | `MASTER-COMPLETION-CHECKLIST.md` CHAT table |
-| VUAE | `VUAE-ACCEPTANCE-REGISTER.md`, `VUAE-DEVELOPMENT-TRACKER.md` | 86 registered item rows: 86 accepted; package matrix: 5 accepted, 6 partial, 1 pending. VUAE-09 has no item rows or approved executable connector scope | Master VUAE table; VUAE-09 remains Pending at package level despite all currently registered rows being accepted |
+| VUAE | `VUAE-ACCEPTANCE-REGISTER.md`, `VUAE-DEVELOPMENT-TRACKER.md` | 87 registered item rows: 87 accepted; package matrix: 5 accepted, 6 partial, 1 pending. VUAE-09 has no item rows or approved executable connector scope | Master VUAE table; VUAE-09 remains Pending at package level despite all currently registered rows being accepted |
 | VUWE | `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`, `VUWE-DEVELOPMENT-TRACKER.md` | 93 reconstructed rows: 27 accepted, 6 partial, 60 not accepted | Master VUWE table |
 | Voice | `VOICE-COMPLETION-QA.md`, `VOICE-QA.md` | Current deltas are in dated CHAT-L / VUAE tracker entries | CHAT-L, VUAE-12 |
 | Vision | `VISION-QA.md`, dated CHAT-L tracker entries | Web image/camera/screen accepted as recorded; native Windows selected-frame acceptance open | CHAT-L |

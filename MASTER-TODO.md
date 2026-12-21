@@ -5,7 +5,7 @@
 ## Current phase counts
 
 - CHAT: **15/16 accepted**, 1 pending (CHAT-P). CHAT-A through CHAT-O are accepted for their defined phase scopes; CHAT-O is accepted for the v0.7.0 native/installer scope.
-- VUAE: **86/86 registered requirements accepted**, 0 partial, 0 pending item rows. VUAE-12-02 now has current-source human local dictation and Action Desk preview evidence; VUAE-07-02 accepts optional Memory expiry and local-context exclusion. Package scope: VUAE-03 through VUAE-06 and VUAE-10 are accepted; VUAE-01/02/07/08/11/12 remain partial; VUAE-09 is pending with no item-level rows yet. Accepted item rows do not imply package completion.
+- VUAE: **87/87 registered requirements accepted**, 0 partial, 0 pending item rows. VUAE-01-18 accepts the bounded project-create then linked-milestone compound and safe retry; VUAE-12-02 has current-source human local dictation-to-preview evidence; VUAE-07-02 accepts optional Memory expiry and local-context exclusion. Package scope: VUAE-03 through VUAE-06 and VUAE-10 are accepted; VUAE-01/02/07/08/11/12 remain partial; VUAE-09 is pending with no item-level rows yet. Accepted item rows do not imply package completion.
 - VUWE: **37/93 reconstructed requirements accepted**, 7 partial, 49 not accepted. VUWE-R049 and VUWE-R050 are accepted on isolated current-source Web and Native evidence; VUWE-R051 remains accepted. The 93 IDs are reconstructed tracking rows, not a recovered original register.
 - These are different registers; do not add them into an unverified major-package aggregate.
 

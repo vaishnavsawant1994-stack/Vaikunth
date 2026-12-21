@@ -27,7 +27,7 @@ This is the package-level execution ledger. Detailed phase requirements remain i
 
 ## VUAE - 12 packages
 
-**Item rows currently registered:** 86; all 86 are Accepted in `VUAE-ACCEPTANCE-REGISTER.md`. Package acceptance is tracked separately: VUAE-03 through VUAE-06 and VUAE-10 are Accepted; VUAE-01, VUAE-02, VUAE-07, VUAE-08, VUAE-11 and VUAE-12 are Partial; VUAE-09 is Pending because no approved connected-service requirements are defined in the register. Accepted item rows do not establish package completion.
+**Item rows currently registered:** 87; all 87 are Accepted in `VUAE-ACCEPTANCE-REGISTER.md`. Package acceptance is tracked separately: VUAE-03 through VUAE-06 and VUAE-10 are Accepted; VUAE-01, VUAE-02, VUAE-07, VUAE-08, VUAE-11 and VUAE-12 are Partial; VUAE-09 is Pending because no approved connected-service requirements are defined in the register. VUAE-01-18 accepts one bounded dependency case, while VUAE-01 remains partial for other action/dependency cases and native/installed acceptance. Accepted item rows do not establish package completion.
 
 | ID | Feature | Status | Dependencies / remaining task | Acceptance evidence | Test environment / command | Source / limits |
 |---|---|---|---|---|---|---|

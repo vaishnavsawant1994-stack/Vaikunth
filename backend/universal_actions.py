@@ -48,6 +48,7 @@ class ActionPreview(BaseModel):
     target_id:str=Field('',max_length=36)
     target_title:str=Field('',max_length=160)
     expected_updated:str=Field('',max_length=40)
+    depends_on_index:int|None=Field(default=None,ge=0,le=4)
     confirmation_required:Literal[True]=True
 
 class ExecuteActionRequest(ActionPreview):
@@ -369,10 +370,22 @@ def compound_preview(request:CompoundPreviewRequest,http_request:Request):
     voice.guard(http_request)
     actions=[]
     update_targets=set()
-    for instruction in split_compound_instruction(request.instruction):
-        item=preview(ActionPreviewRequest(instruction=instruction,timezone=request.timezone),http_request)
+    for index,instruction in enumerate(split_compound_instruction(request.instruction)):
+        try:
+            item=preview(ActionPreviewRequest(instruction=instruction,timezone=request.timezone),http_request)
+        except HTTPException as exc:
+            parsed=interpret_instruction(instruction,request.timezone)
+            dependency=next((prior_index for prior_index,prior in enumerate(actions) if prior['action']=='project.create' and parsed.action=='milestone.create' and prior['title'].casefold()==parsed.project_title.casefold()),None)
+            if exc.status_code!=422 or dependency is None or 'No active project has that exact title' not in str(exc.detail):
+                raise
+            item=parsed.model_dump()
+            item['depends_on_index']=dependency
         if item['action']=='application.open':
             raise HTTPException(422,'Opening an application must be approved as a separate action.')
+        if item.get('depends_on_index') is not None:
+            dependency=item['depends_on_index']
+            if dependency>=index or actions[dependency]['action']!='project.create' or item['action']!='milestone.create' or item['project_title'].casefold()!=actions[dependency]['title'].casefold():
+                raise HTTPException(422,'This compound plan contains an invalid project dependency.')
         target_id=item.get('target_id')
         if target_id and target_id in update_targets:
             raise HTTPException(422,'A compound plan cannot update the same existing record more than once; preview each change separately.')
@@ -385,16 +398,28 @@ def compound_execute(request:CompoundExecuteRequest,http_request:Request):
     voice.guard(http_request)
     if request.approved is not True:raise HTTPException(403,'Review the complete compound plan and approve it before execution.')
     update_targets=set()
-    for action in request.actions:
+    for index,action in enumerate(request.actions):
         if action.target_id and action.target_id in update_targets:
             raise HTTPException(422,'A compound plan cannot update the same existing record more than once; preview each change separately.')
         if action.target_id:update_targets.add(action.target_id)
+        if action.depends_on_index is not None:
+            dependency=action.depends_on_index
+            if dependency>=index or request.actions[dependency].action!='project.create' or action.action!='milestone.create' or action.project_id or action.project_title.casefold()!=request.actions[dependency].title.casefold():
+                raise HTTPException(422,'This compound plan contains an invalid project dependency.')
     root=uuid.UUID(request.idempotency_key)
     results=[]
     for index,action in enumerate(request.actions):
         action_key=str(uuid.uuid5(root,str(index)))
         try:
-            result=execute(ExecuteActionRequest(**action.model_dump(),idempotency_key=action_key,approved=True),http_request)
+            action_data=action.model_dump()
+            if action.depends_on_index is not None:
+                dependency_result=results[action.depends_on_index]
+                project_id=dependency_result.get('record',{}).get('id')
+                if not project_id:
+                    raise HTTPException(409,'The prerequisite project did not return a canonical record ID; this step was not executed.')
+                action_data['project_id']=project_id
+            action_data['depends_on_index']=None
+            result=execute(ExecuteActionRequest(**action_data,idempotency_key=action_key,approved=True),http_request)
         except HTTPException as exc:
             if not results:raise
             return {'status':'partial','completed':results,'failed_index':index,'error':exc.detail,'retryable':exc.status_code in (408,409,429,500,502,503,504)}
@@ -414,6 +439,7 @@ def execute_in_transaction(request:ExecuteActionRequest,http_request:Request,con
 def _execute_action(request:ExecuteActionRequest,http_request:Request,connection):
     voice.guard(http_request)
     if request.approved is not True:raise HTTPException(403,'Review the action and approve it before execution.')
+    if request.depends_on_index is not None:raise HTTPException(422,'Plan dependencies must execute through the approved compound action endpoint.')
     spec=REGISTRY.get(request.action)
     if not spec:raise HTTPException(422,'Action is not in the executable registry.')
     if spec['due_required'] and not request.due:raise HTTPException(422,'A scheduled reminder, timer, or calendar event needs a due time.')
