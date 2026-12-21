@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `a3b437b55a1b52a07f168676ff747a4ebacacd05` plus uncommitted R050 detached-workspace ownership changes. Current local regression: backend **572** at the preceding source (no backend changes in this slice), frontend **322**, TypeScript/Vite passed (705.75 KB JS / 205.21 KB gzip; existing chunk-size advisory); desktop checks remain **28 Rust tests**, Cargo check, and **4 runtime/security tests passed** at the unchanged Rust source. Exact-source Windows CI for the new R050 changes is pending. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
+**Latest application source checkpoint:** `f3753cf6544556b374f5998178d2d264e04c0a7e` on `origin/main`. Current local regression: backend **572** (GitHub exact-source CI passed), frontend **322** locally / CI passed, TypeScript/Vite passed (705.75 KB JS / 205.21 KB gzip locally; CI build passed); desktop CI runtime, Rust and installer checks passed. Exact-source Windows CI Run **50873649109** succeeded and uploaded the unsigned artifact (118,968,929 bytes; digest `sha256:c188c3c5277b7ae82bd0b7a6d8c021a9e9eccaad1bab804c8afc00fc04d8fc7f`). CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
 
 ## Current phase counts
 
