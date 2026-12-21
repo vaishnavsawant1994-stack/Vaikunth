@@ -27,7 +27,7 @@ This is the package-level execution ledger. Detailed phase requirements remain i
 
 ## VUAE - 12 packages
 
-**Item rows currently registered:** 85; `{'Accepted': 83, 'Partial': 2}`. The row register has no VUAE-09 requirement rows, so that package is explicitly NOT STARTED in this ledger. Item acceptance is separate from package status; VUAE-06 is now accepted based on its mapped item evidence, while other packages retain their own statuses.
+**Item rows currently registered:** 85; `{'Accepted': 84, 'Partial': 1}`. The row register has no VUAE-09 requirement rows, so that package is explicitly NOT STARTED in this ledger. Item acceptance is separate from package status; VUAE-06 is now accepted based on its mapped item evidence, while other packages retain their own statuses.
 
 | ID | Feature | Status | Dependencies / remaining task | Acceptance evidence | Test environment / command | Source / limits |
 |---|---|---|---|---|---|---|
