@@ -38,6 +38,27 @@ export function restorableWorkspaceTabGroups(
   return result;
 }
 
+/** Resolve saved groups per workspace, falling back to eligible session groups when a workspace registry write was missed. */
+export function workspaceTabGroupsForRestore(
+  workspaces: readonly {id:string;tabGroups:unknown}[],
+  workspaceId: string,
+  savedGroups: readonly WorkspaceTabGroup[],
+  savedTabs: readonly {workspaceId?:string;groupId?:string}[],
+): WorkspaceTabGroup[] {
+  const workspace = workspaces.find(item => item.id === workspaceId);
+  const stored = readWorkspaceTabGroups(workspace?.tabGroups);
+  const storedById = new Map(stored.map(group => [group.id, group]));
+  const referenced = new Set(savedTabs
+    .filter(tab => (tab.workspaceId || workspaceId) === workspaceId && !!tab.groupId)
+    .map(tab => tab.groupId!));
+  const result: WorkspaceTabGroup[] = [];
+  for (const groupId of referenced) {
+    const group = storedById.get(groupId) || savedGroups.find(item => item.id === groupId);
+    if (group) result.push(group);
+  }
+  return result;
+}
+
 export function toggleWorkspaceTabPin<T extends PinnedWorkspaceTab>(tabs: readonly T[], id: string): T[] {
   const target = tabs.find(tab => tab.id === id);
   if (!target || target.temporary) return [...tabs];

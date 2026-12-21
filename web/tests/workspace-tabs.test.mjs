@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,restorableWorkspaceTabGroups,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from '../src/workspace-tabs.ts';
+import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,restorableWorkspaceTabGroups,toggleWorkspaceTabPin,workspaceTabGroupsForRestore,workspaceTabsHavePendingRequests} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
@@ -19,6 +19,27 @@ test('restart persistence retains eligible tab groups from inactive workspaces',
   assert.deepEqual(persisted.map(group=>[group.id,group.name,group.collapsed]),[['alpha-group','Alpha',false],['beta-group','Beta',true]]);
   const protectedOnly=restorableWorkspaceTabGroups(workspaces,'workspace-beta',activeGroups,tabs,new Set(['alpha-group']));
   assert.deepEqual(protectedOnly.map(group=>group.id),['beta-group']);
+});
+
+test('restart restores a tab group from the eligible session snapshot when its workspace registry is empty',()=>{
+  const workspaces=[
+    {id:'workspace-alpha',tabGroups:[{id:'alpha-group',name:'Alpha',color:'cyan',collapsed:false,tabIds:['alpha-tab']}]},
+    {id:'workspace-beta',tabGroups:[]},
+  ];
+  const savedGroups=[
+    {id:'alpha-group',name:'Alpha session',color:'blue',collapsed:false},
+    {id:'beta-group',name:'Beta',color:'violet',collapsed:true},
+  ];
+  const savedTabs=[
+    {id:'alpha-tab',workspaceId:'workspace-alpha',groupId:'alpha-group'},
+    {id:'beta-tab',workspaceId:'workspace-beta',groupId:'beta-group'},
+  ];
+  assert.deepEqual(workspaceTabGroupsForRestore(workspaces,'workspace-beta',savedGroups,savedTabs),[
+    {id:'beta-group',name:'Beta',color:'violet',collapsed:true},
+  ]);
+  assert.deepEqual(workspaceTabGroupsForRestore(workspaces,'workspace-alpha',savedGroups,savedTabs),[
+    {id:'alpha-group',name:'Alpha',color:'cyan',collapsed:false},
+  ]);
 });
 
 test('pinning moves a saved tab into the pinned group and unpinning returns it to the regular group',()=>{
