@@ -2,7 +2,7 @@
 
 Updated 2026-12-21. Statuses here refer only to the concrete requirements listed below. Package and release status remain separate.
 
-Current item totals: **76 Accepted, 2 Partial, 0 Pending** (78 tracked rows). Acceptance of an item does not imply package or v0.8 qualification.
+Current item totals: **77 Accepted, 2 Partial, 0 Pending** (79 tracked rows). Acceptance of an item does not imply package or v0.8 qualification.
 
 | ID | Requirement | Status | Evidence / remaining work |
 |---|---|---|---|
@@ -146,3 +146,5 @@ The isolated installed Windows package opened native Mini Vaikunth. Its Action D
 ### VUAE-08-01 current-source installed Calculator acceptance — 2026-12-21
 
 The isolated installed package previewed and explicitly approved the fixed Calculator action, launched the Windows Calculator app, and recorded a durable native launch receipt. The new app process was closed afterward; no Calculator process existed before the test. The receipt records the `calc.exe` launcher PID, which is distinct from the UWP app process PID. Page/console errors `0`; isolated database integrity `ok`, FK violations `0`. Evidence: `.local/qa-vuae-toast-20261221/calculator-action-receipt.png`; source commit `3467c7239eefedc5802050b40526785399e2a081`; exact-source CI Run `50795307867`.
+
+| VUAE-05-07 | Show linked project tasks and milestones in a local-date schedule grouped by overdue, today, upcoming, unscheduled and completed | Accepted | Added a project schedule view derived from the canonical linked task/milestone records and their due dates; no second persistence model. Deterministic helper tests cover local-day grouping, invalid dates, completed items and chronological ordering. In an isolated current-source Web profile, created a synthetic project and linked task due tomorrow; the project card showed `Upcoming (1)` and the task title. API verification confirmed the canonical `project_id` link. Both synthetic records were deleted through the isolated API and follow-up queries returned 0. Browser page errors: 0. Frontend suite: 310 passed; TypeScript/Vite build passed. This accepts the Web schedule view only; packaged Windows project lifecycle and broader planning remain open. |
