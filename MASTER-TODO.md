@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `f3753cf6544556b374f5998178d2d264e04c0a7e`. **Latest main commit:** `1771eff57f019d6a2b998e3864055b130ffd1e10` (acceptance documentation). Exact-source Windows CI Run **50876852957** passed on the latest main commit, including backend and frontend tests/build, Rust format/tests/build, desktop runtime/security checks, NSIS installer, SHA-256 manifest, and artifact upload. The unsigned artifact is 118,968,896 bytes with digest `sha256:3ac7202acee5056175b78d62fa1fb3cfde13f7033cfbc4b620e6bffcdbb1e82f`. Application regression counts remain from the source checkpoint above: backend **572**, frontend **322**, Rust **28**, runtime/security **4**; the current docs-only CI independently passed its configured checks. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
+**Latest application source checkpoint:** `4f25f532e21c679bbbb29499435e77736baaa9b4`. Local regression after this source change: backend **574**, frontend **322**, TypeScript/Vite passed (706.39 KB JS / 205.40 KB gzip; existing chunk-size advisory). Exact-source Windows CI Run **50881344421** passed for parent documentation commit `0f18a2b2c44688a9cf6506a05deab6e988d311c7`; its workflow does not include application commit `4f25f53`, so exact-source Windows/installer CI for the new Memory expiry change remains pending. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
 
 ## Current phase counts
 

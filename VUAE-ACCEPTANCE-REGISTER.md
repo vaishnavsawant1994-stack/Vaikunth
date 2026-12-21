@@ -147,6 +147,10 @@ The isolated installed Windows package opened a synthetic saved Chat in a detach
 
 The isolated installed Windows package opened native Mini Vaikunth. Its Action Desk preview had no write side effect; explicit approval created one canonical Knowledge note and receipt, which was visible from the primary window; approved Undo removed it. The synthetic note was absent afterward; SQLite integrity was `ok` with zero FK violations. Page/console errors were `0`. This accepts Mini Action Desk create/undo only; VUAE-12-03 remains Partial. Local evidence: `.local/qa-vuae-toast-20261221/mini-action-undo.png`.
 
+### VUAE-12-02 current-source microphone recheck — 2026-12-22
+
+In an isolated loopback-only Web profile, Whisper Tiny was installed in the QA profile and the actual Action Desk Dictate control became enabled before capture. The owner reported speaking the synthetic phrase while the control showed recording. The app detected no speech-level audio, returned `No speech recognized`, and produced no transcript or preview. Action history remained at zero; no action was executed and no reminder was created. Browser page errors were `0`. Local screenshots and the transcript-free result log are under ignored `.local/qa-vuae-12-02-recheck/`. No cloud request occurred. This is another failed human microphone acceptance attempt and does not change VUAE-12-02 from Partial.
+
 
 ### VUAE-08-01 current-source installed Calculator acceptance — 2026-12-21
 
