@@ -693,3 +693,10 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 
 - In an isolated actual Web profile on main source `b9524a2548093ed6c20c65fc4c92313c8f56a913`, opened Tasks & Reminders and used the global Actions control. A synthetic `task.create` preview appeared without writing a record; Cancel cleared it. The Tasks page remained empty and a read-only API query returned zero Workspace tasks. Browser console: **0 errors / 0 warnings**; no cloud call or model inference was used.
 - This accepts only the cross-module preview/cancel path. It does not close VUAE-12-03's remaining native/package, voice and cross-surface request-ownership acceptance.
+
+
+## 2026-12-21 Agent Actions cross-window invalidation
+
+- Agent Chat now publishes the generic content-free workspace record invalidation after an approved step completes and after receipt-based Undo. Peer same-origin Vaikunth windows can refresh canonical Tasks, Knowledge, Automation, Calendar, or Projects views without receiving the record contents. Failed/unapproved steps do not publish a record-change event.
+- `web/src/chat-workspace.tsx` uses the shared `publishWorkspaceRecordChanges` bridge instead of dispatching the event name directly. Frontend regressions: **301/301 passed**; TypeScript/Vite build passed (**696.39 KB JS / 202.29 KB gzip**, existing large-chunk advisory).
+- This closes an implementation gap for cross-window Agent mutations. A fresh actual two-window Agent approval/Undo acceptance run has not yet been performed, so VUAE-12-03 remains Partial; native/installed, voice, and request-ownership gates are still open.
