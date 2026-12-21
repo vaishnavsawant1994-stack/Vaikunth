@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest source commit:** `5b3d4e6fc6e3c24fb7ff1c84e278a75ca9c9edc1` on `main`. At its parent `998b87f`, the documented full local regression scripts passed **571 backend / 304 frontend / 28 Rust / 4 desktop runtime-security**; after the frontend-only microphone-gain change, the full frontend suite passed **305/305**, TypeScript and Vite passed, and the isolated current-source Tauri window built and ran. Exact-HEAD Windows CI Run [`50782674371`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50782674371) passed backend/frontend, Rust/runtime-security, unsigned Windows/NSIS build, checksums and artifact upload. CI reported a cache-save warning and upcoming GitHub Actions Node 20 deprecation; the job succeeded. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
+**Latest source commit:** `3467c7239eefedc5802050b40526785399e2a081` on `main`. Current-source local regressions passed **571 backend / 305 frontend / TypeScript and Vite / 28 Rust / 4 desktop runtime-security**. Exact-HEAD Windows CI Run [`50795307867`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50795307867) passed backend/frontend, Rust/runtime-security, unsigned Windows/NSIS build, checksums and artifact upload. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
 
 ## Current phase counts
 
