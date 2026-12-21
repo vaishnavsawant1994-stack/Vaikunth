@@ -1,3 +1,7 @@
+## Update 2026-12-21 - Later exact-source cross-build update check
+
+A later isolated Windows test used 0.7.0 baseline artifact 17397751794 and exact-source 0.7.0 artifact 17407932734. The current installer exited successfully over the baseline install path and changed the installed executable hash; the same synthetic Chat and two messages reopened in the updated package. After uninstall, reinstall of artifact 17407932734 also preserved the same Chat and passed SQLite integrity / foreign-key checks. This supersedes the earlier observation below for the exercised same-version cross-build path only. It does not prove a semantic-version/schema upgrade or qualify v0.8.
+
 # Native Windows desktop QA
 
 **Current status note (2026-12-15):** this file retains historical native QA evidence. Current project/phase status is in [PROJECT-STATUS.md](PROJECT-STATUS.md) and [CHAT-DEVELOPMENT-TRACKER.md](CHAT-DEVELOPMENT-TRACKER.md). Windows CI run [49532022261](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/49532022261) passed for source `ad5073598db507cdfb4ce1f859067533d97ea125`; successful build/artifact generation does not close installed-package feature acceptance, signing, or v0.8 qualification.
