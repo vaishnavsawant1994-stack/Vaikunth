@@ -4,8 +4,8 @@ import type {WorkspaceLayout,WorkspaceLayoutNode,WorkspacePanelRef} from './work
 export type ReconciledWorkspaceChatLayout={layout:WorkspaceLayout|null;splitConversationIds:string[];modulePanels:WorkspacePanelRef[]};
 
 /** Rebinds saved Chat panel references to a workspace's current tab IDs and drops panels
- * whose conversations are unavailable. Workspace-scoped modules are safe to retain;
- * project-scoped modules are dropped because restoring them needs fresh authorization. */
+ * whose conversations are unavailable. Unscoped module panels are layout references only;
+ * panels carrying project/task context are dropped until that scope is freshly authorized. */
 export function reconcileWorkspaceChatLayout(
   source:WorkspaceLayout|null,
   primaryTabId:string,
@@ -28,7 +28,7 @@ export function reconcileWorkspaceChatLayout(
     const panels:WorkspacePanelRef[]=[];
     for(const panel of node.panels){
       if(panel.kind!=='chat'){
-        if(['memory','activity','control-centre'].includes(panel.kind)&&!panel.projectId&&!panel.taskId&&!modulePanels.some(item=>item.id===panel.id)){
+        if(!panel.temporary&&!panel.projectId&&!panel.taskId&&!modulePanels.some(item=>item.id===panel.id)){
           panels.push(panel);modulePanels.push(panel);
         }
         continue;

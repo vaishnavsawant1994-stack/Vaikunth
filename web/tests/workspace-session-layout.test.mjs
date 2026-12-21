@@ -35,12 +35,23 @@ test('workspace restoration retains workspace-scoped modules and drops project-s
     {id:'memory-panel',kind:'memory'},
     {id:'activity-panel',kind:'activity'},
     {id:'control-panel',kind:'control-centre'},
+    {id:'unscoped-tasks-panel',kind:'tasks'},
+    {id:'unscoped-files-panel',kind:'files'},
     {id:'files-panel',kind:'files',projectId:'project-private'},
     {id:'notes-panel',kind:'notes',projectId:'project-private'},
   ]}};
   const result=reconcileWorkspaceChatLayout(scoped,'tab-current','',new Set());
-  assert.deepEqual(result.modulePanels.map(panel=>panel.id),['memory-panel','activity-panel','control-panel']);
-  assert.deepEqual(result.layout.root.panels.map(panel=>panel.id),['primary-tab-current','memory-panel','activity-panel','control-panel']);
+  assert.deepEqual(result.modulePanels.map(panel=>panel.id),['memory-panel','activity-panel','control-panel','unscoped-tasks-panel','unscoped-files-panel']);
+  assert.deepEqual(result.layout.root.panels.map(panel=>panel.id),['primary-tab-current','memory-panel','activity-panel','control-panel','unscoped-tasks-panel','unscoped-files-panel']);
+});
+
+test('single-chat workspace layouts with authorized unscoped module panels are restorable',()=>{
+  const source={version:1,workspaceId:'workspace-beta',root:{type:'split',id:'split-beta',axis:'horizontal',ratio:.5,first:{type:'group',id:'tasks-group',activePanelId:'tasks-panel',panels:[{id:'tasks-panel',kind:'tasks'}]},second:{type:'group',id:'chat-group',activePanelId:'primary-old',panels:[{id:'primary-old',kind:'chat',conversationId:'conversation-one'}]}}};
+  const restored=reconcileWorkspaceChatLayout(source,'restored-tab','conversation-one',new Set(['conversation-one']));
+  assert.ok(restored.layout);
+  assert.deepEqual(restored.splitConversationIds,[]);
+  assert.deepEqual(restored.modulePanels.map(panel=>panel.id),['tasks-panel']);
+  assert.equal(restored.layout.root.type,'split');
 });
 
 test('workspace restart reconciliation preserves the 3x3 grid for nine eligible chats',()=>{
