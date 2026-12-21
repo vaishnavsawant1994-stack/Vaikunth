@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applyIfCurrentVoiceRequest,canStartVoiceCapture,discardFailedVoiceRecording,discardVoiceRecording,isCurrentVoiceRequest,localEmptyTranscriptionNotice} from '../src/voice-request.ts';
+import {applyIfCurrentVoiceRequest,canStartVoiceCapture,discardFailedVoiceRecording,discardVoiceRecording,isCurrentVoiceRequest,localEmptyTranscriptionNotice,voiceCaptureConstraints} from '../src/voice-request.ts';
 
 test('local-only dictation is blocked before microphone capture unless its local model is ready',()=>{
  assert.equal(canStartVoiceCapture('transcribe',true,false),false);
  assert.equal(canStartVoiceCapture('transcribe',true,true),true);
  assert.equal(canStartVoiceCapture('transcribe',false,false),true);
  assert.equal(canStartVoiceCapture('test',true,false),true);
+});
+
+test('microphone capture requests automatic gain control while preserving selected device and user processing preferences',()=>{
+ assert.deepEqual(voiceCaptureConstraints('realtek-mic',false,true),{audio:{deviceId:{exact:'realtek-mic'},autoGainControl:true,noiseSuppression:false,echoCancellation:true}});
+ assert.deepEqual(voiceCaptureConstraints('',true,false),{audio:{autoGainControl:true,noiseSuppression:true,echoCancellation:false}});
 });
 
 test('a cancelled voice request cannot apply its delayed result or unlock a newer request',()=>{

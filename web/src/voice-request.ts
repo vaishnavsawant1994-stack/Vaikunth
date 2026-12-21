@@ -8,6 +8,12 @@ export function canStartVoiceCapture(mode:'transcribe'|'test',localOnly:boolean,
   return mode!=='transcribe'||!localOnly||localModelReady;
 }
 
+/** Prefer the device's automatic gain control so quiet built-in microphones
+ * can reach the local speech detector without changing saved user settings. */
+export function voiceCaptureConstraints(mic:string,noise:boolean,echo:boolean):MediaStreamConstraints{
+ return {audio:{...(mic?{deviceId:{exact:mic}}:{}),autoGainControl:true,noiseSuppression:noise,echoCancellation:echo}};
+}
+
 /** Distinguish quiet microphone input from audio that reached local transcription. */
 export function localEmptyTranscriptionNotice(speechEnergyDetected:boolean|null):string{
  if(speechEnergyDetected===true)return "Audio crossed Vaikunth's speech meter, but local Whisper returned no words. Try speaking closer or check the selected listening model.";
