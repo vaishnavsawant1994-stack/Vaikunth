@@ -1,12 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from '../src/workspace-tabs.ts';
+import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab,restorableWorkspaceTabGroups,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from '../src/workspace-tabs.ts';
 
 const tabs=[
   {id:'a',pinned:false},
   {id:'b',pinned:false},
   {id:'c',pinned:false},
 ];
+
+test('restart persistence retains eligible tab groups from inactive workspaces',()=>{
+  const workspaces=[
+    {id:'workspace-alpha',tabGroups:[{id:'alpha-group',name:'Alpha',color:'cyan',collapsed:false,tabIds:['alpha-tab']}]},
+    {id:'workspace-beta',tabGroups:[{id:'beta-group',name:'stale beta name',color:'blue',collapsed:false,tabIds:['beta-tab']}]},
+  ];
+  const tabs=[{id:'alpha-tab',workspaceId:'workspace-alpha',groupId:'alpha-group'},{id:'beta-tab',workspaceId:'workspace-beta',groupId:'beta-group'}];
+  const activeGroups=readWorkspaceTabGroups([{id:'beta-group',name:'Beta',color:'violet',collapsed:true}]);
+  const persisted=restorableWorkspaceTabGroups(workspaces,'workspace-beta',activeGroups,tabs,new Set());
+  assert.deepEqual(persisted.map(group=>[group.id,group.name,group.collapsed]),[['alpha-group','Alpha',false],['beta-group','Beta',true]]);
+  const protectedOnly=restorableWorkspaceTabGroups(workspaces,'workspace-beta',activeGroups,tabs,new Set(['alpha-group']));
+  assert.deepEqual(protectedOnly.map(group=>group.id),['beta-group']);
+});
 
 test('pinning moves a saved tab into the pinned group and unpinning returns it to the regular group',()=>{
   const pinned=toggleWorkspaceTabPin(tabs,'b');

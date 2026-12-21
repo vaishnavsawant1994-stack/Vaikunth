@@ -18,6 +18,26 @@ export function readWorkspaceTabGroups(value: unknown): WorkspaceTabGroup[] {
   return groups;
 }
 
+export function restorableWorkspaceTabGroups(
+  workspaces: readonly {id:string;tabGroups:unknown}[],
+  activeWorkspaceId: string,
+  activeGroups: readonly WorkspaceTabGroup[],
+  tabs: readonly {workspaceId?:string;groupId?:string}[],
+  blockedGroupIds: ReadonlySet<string> = new Set(),
+): WorkspaceTabGroup[] {
+  const result:WorkspaceTabGroup[]=[];
+  const seen=new Set<string>();
+  for(const workspace of workspaces){
+    const groups=workspace.id===activeWorkspaceId?activeGroups:readWorkspaceTabGroups(workspace.tabGroups);
+    for(const group of groups){
+      if(seen.has(group.id)||blockedGroupIds.has(group.id))continue;
+      if(!tabs.some(tab=>(tab.workspaceId||activeWorkspaceId)===workspace.id&&tab.groupId===group.id))continue;
+      result.push(group);seen.add(group.id);
+    }
+  }
+  return result;
+}
+
 export function toggleWorkspaceTabPin<T extends PinnedWorkspaceTab>(tabs: readonly T[], id: string): T[] {
   const target = tabs.find(tab => tab.id === id);
   if (!target || target.temporary) return [...tabs];

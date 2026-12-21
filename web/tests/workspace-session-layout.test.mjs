@@ -54,6 +54,18 @@ test('single-chat workspace layouts with authorized unscoped module panels are r
   assert.equal(restored.layout.root.type,'split');
 });
 
+test('workspace restart without eligible saved conversations restores unscoped module panels into a fresh chat tab',()=>{
+  const source={version:1,workspaceId:'workspace-beta',root:{type:'split',id:'split-beta',axis:'horizontal',ratio:.5,first:{type:'group',id:'tasks-group',activePanelId:'tasks-panel',panels:[{id:'tasks-panel',kind:'tasks'}]},second:{type:'group',id:'chat-group',activePanelId:'primary-old',panels:[{id:'primary-old',kind:'chat',conversationId:'conversation-no-longer-eligible'}]}}};
+  const restored=reconcileWorkspaceChatLayout(source,'fresh-tab','',new Set());
+  assert.ok(restored.layout);
+  assert.deepEqual(restored.splitConversationIds,[]);
+  assert.deepEqual(restored.modulePanels.map(panel=>panel.id),['tasks-panel']);
+  assert.equal(restored.layout.root.type,'split');
+  const panels=(node)=>node.type==='group'?node.panels:[...panels(node.first),...panels(node.second)];
+  assert.deepEqual(panels(restored.layout.root).map(panel=>panel.id).sort(),['primary-fresh-tab','tasks-panel']);
+  assert.equal(JSON.stringify(restored.layout).includes('conversation-no-longer-eligible'),false);
+});
+
 test('workspace restart reconciliation preserves the 3x3 grid for nine eligible chats',()=>{
   const panels=Array.from({length:9},(_,index)=>({id:index?'split-chat-'+index:'primary-previous-tab',kind:'chat',conversationId:'conversation-'+index}));
   const source=createChatWorkspaceLayout(panels,'grid','workspace-personal');

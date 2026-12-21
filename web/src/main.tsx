@@ -31,7 +31,7 @@ import {SerializedTaskQueue} from './draft-recovery-queue';
 import {canDetachSavedChat,detachedChatDockEligible,dockedDraftsConflict,restoreDetachedChats} from './detached-chat-restore';
 import {canRecoverChatDraft,canRestoreChatTab,restorableChatMeta} from './chat-persistence';
 import {existingConversationTabIndex,workspaceTabAfterClose,workspaceTabFocusIndex,workspaceTabIndex,workspaceTabTabIndex} from './tab-navigation';
-import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab as reorderTabsByPin,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from './workspace-tabs';
+import {adjacentWorkspaceTabId,assignWorkspaceTabGroup,closeOtherWorkspaceTabs,closeUnpinnedWorkspaceTabs,closeWorkspaceTabGroup,duplicateWorkspaceTabView,moveWorkspaceTabGroup,orderWorkspaceTabs,readWorkspaceTabGroups,reconcileWorkspaceTabGroup,reorderWorkspaceTab as reorderTabsByPin,restorableWorkspaceTabGroups,toggleWorkspaceTabPin,workspaceTabsHavePendingRequests} from './workspace-tabs';
 import type {WorkspaceTabGroup} from './workspace-tabs';
 import {createChatWorkspaceLayout,updateWorkspaceSplitRatios,workspaceGridForLayout,workspaceSplitNodes} from './workspace-grid';
 import type {ChatArrangement} from './workspace-grid';
@@ -739,7 +739,17 @@ function App() {
     let saved:RestorableTab[]=[];let active='';let savedGroups:WorkspaceTabGroup[]=[];const savedSplit=readSplitLayout(localStorage);const savedWorkspaceLayout=activeVirtualWorkspace.layout;
     try{const raw=localStorage.getItem('vaikunth.chat.tabs.v1');if(raw){const value=JSON.parse(raw) as {active?:unknown;tabs?:unknown;groups?:unknown};savedGroups=readWorkspaceTabGroups(value.groups);if(Array.isArray(value.tabs))saved=value.tabs.filter((t):t is RestorableTab=>!!t&&typeof t==='object'&&typeof (t as RestorableTab).id==='string'&&(!(t as RestorableTab).workspaceId||typeof (t as RestorableTab).workspaceId==='string')&&typeof (t as RestorableTab).recoveryId==='string'&&((t as RestorableTab).chatId===''||typeof (t as RestorableTab).chatId==='string')&&(!(t as RestorableTab).meta||typeof (t as RestorableTab).meta==='object')&&typeof (t as RestorableTab).useContext==='boolean'&&detailTabs.includes((t as RestorableTab).detailTab)&&typeof (t as RestorableTab).scrollTop==='number'&&typeof (t as RestorableTab).hasDraft==='boolean').slice(0,12);if(typeof value.active==='string')active=value.active;}}catch{}
     setTabGroups(readWorkspaceTabGroups(virtualWorkspaceRegistry.workspaces.find(workspace=>workspace.id===activeVirtualWorkspace.id)?.tabGroups||savedGroups));
-    if(!saved.length){clearSplitLayout(localStorage);setSplitRestoreReady(true);return;}
+    if(!saved.length){
+      const emptyTab=tabsRef.current.find(tab=>tab.workspaceId===activeVirtualWorkspace.id)||tabsRef.current[0];
+      const restoredWorkspaceLayout=reconcileWorkspaceChatLayout(savedWorkspaceLayout,emptyTab?.id||activeTabId,'',new Set());
+      if(restoredWorkspaceLayout.layout){
+        setSupportWorkspacePanels(supportPanelsFromLayout(restoredWorkspaceLayout.modulePanels));
+        setWorkspaceLayoutOverride(restoredWorkspaceLayout.layout);
+        setWorkspaceSplitRatios({});
+        setSplitFocus(false);setFocusedSplitChatId('');setSplitChatId('');setExtraSplitChatIds([]);
+      }else{setWorkspaceLayoutOverride(null);setWorkspaceSplitRatios({});}
+      clearSplitLayout(localStorage);setSplitRestoreReady(true);return;
+    }
     let cancelled=false;
     void (async()=>{
       const restored:WorkspaceTab[]=[];
@@ -788,9 +798,9 @@ function App() {
     if(!restorePreferencesLoaded||!restoreTabs)return;
     const eligible=Array.from(workspaceTabsRef.current.values()).flat().filter(t=>canRestoreChatTab(restoreTabs,t.temporary,!!t.chat,draftRecovery,t.draft)).slice(0,12);
     const generation=++tabRestoreWriteGeneration.current;
-    void Promise.all(eligible.map(async t=>({tab:t,privateFolder:await isProtectedFolderForRestore(t.meta.folder)}))).then(items=>{if(generation!==tabRestoreWriteGeneration.current)return;const protectedGroupIds=new Set(items.filter(item=>item.privateFolder&&item.tab.groupId).map(item=>item.tab.groupId));const persistableGroups=tabGroups.filter(group=>items.some(item=>item.tab.groupId===group.id)&&!protectedGroupIds.has(group.id));const groupIds=new Set(persistableGroups.map(group=>group.id));const value=items.map(({tab,privateFolder})=>({id:tab.id,workspaceId:tab.workspaceId||activeVirtualWorkspace.id,chatId:tab.chat?.id||'',recoveryId:tab.recoveryId,pinned:tab.pinned,groupId:groupIds.has(tab.groupId)?tab.groupId:'',meta:restorableChatMeta({...tab.meta},privateFolder),useContext:tab.useContext,detailTab:tab.detailTab,scrollTop:tab.scrollTop,hasDraft:draftRecovery&&!!tab.draft.trim()}));if(generation!==tabRestoreWriteGeneration.current)return;try{localStorage.setItem('vaikunth.chat.tabs.v1',JSON.stringify({active:activeTabId,tabs:value,groups:persistableGroups}));}catch{}});
+    void Promise.all(eligible.map(async t=>({tab:t,privateFolder:await isProtectedFolderForRestore(t.meta.folder)}))).then(items=>{if(generation!==tabRestoreWriteGeneration.current)return;const protectedGroupIds=new Set(items.filter(item=>item.privateFolder&&item.tab.groupId).map(item=>item.tab.groupId));const persistableGroups=restorableWorkspaceTabGroups(virtualWorkspaceRegistry.workspaces,activeVirtualWorkspace.id,tabGroups,items.map(item=>item.tab),protectedGroupIds);const groupIds=new Set(persistableGroups.map(group=>group.id));const value=items.map(({tab,privateFolder})=>({id:tab.id,workspaceId:tab.workspaceId||activeVirtualWorkspace.id,chatId:tab.chat?.id||'',recoveryId:tab.recoveryId,pinned:tab.pinned,groupId:groupIds.has(tab.groupId)?tab.groupId:'',meta:restorableChatMeta({...tab.meta},privateFolder),useContext:tab.useContext,detailTab:tab.detailTab,scrollTop:tab.scrollTop,hasDraft:draftRecovery&&!!tab.draft.trim()}));if(generation!==tabRestoreWriteGeneration.current)return;try{localStorage.setItem('vaikunth.chat.tabs.v1',JSON.stringify({active:activeTabId,tabs:value,groups:persistableGroups}));}catch{}});
     return()=>{if(generation===tabRestoreWriteGeneration.current)tabRestoreWriteGeneration.current++;};
-  },[tabs,tabGroups,activeTabId,restorePreferencesLoaded,restoreTabs,draftRecovery]);
+  },[tabs,tabGroups,activeTabId,restorePreferencesLoaded,restoreTabs,draftRecovery,virtualWorkspaceRegistry,activeVirtualWorkspace.id]);
 
   useEffect(()=>{
     if(!automaticWorkspaceSnapshots||!restorePreferencesLoaded||navBlocked||saveInFlight.current||busy.current||queuedRequestsRef.current.length)return;
