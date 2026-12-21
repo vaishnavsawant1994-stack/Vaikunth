@@ -1,5 +1,11 @@
 ## 2026-12-21 VUAE-01-07 exact-source packaged Agent action lifecycle
 
+## 2026-12-21 VUAE-04-07 packaged Calendar notification acceptance
+
+- Built package source: `3467c7239eefedc5802050b40526785399e2a081`; exact-source Windows CI Run `50795307867` passed. In the isolated QA install, actual Calendar UI created a one-time synthetic event and a daily recurring synthetic event. The scheduler acknowledged the due occurrences at `2026-12-21T12:25:46.632393Z` and `2026-12-21T12:26:46.635547Z`, with separate opaque event IDs.
+- A read-only Windows notification database query scoped to Vaikunth app ID `com.vaikunth.desktop` found both native toast records at `12:25:46.654282Z` and `12:26:46.636546Z`. Both payloads contained only the generic `Vaikunth calendar event` / `A calendar event is due. Open Vaikunth to view it.` message; neither event title nor agenda was exposed.
+- Both events were deleted through the Calendar UI. The app notification history returned empty, claims and synthetic records were `0`, SQLite integrity was `ok`, and foreign-key violations were `0`. Local QA screenshots and scripts are ignored under `.local/qa-vuae-toast-20261221/`. This closes VUAE-04-07 for local installed-package delivery; banner display remains governed by Windows notification settings.
+
 - Exact-source Windows CI run 50728088482 passed for commit 940247719f76ea7677f3fe63a942b4131b1c9b38 and uploaded an unsigned 0.7.0 installer. In an isolated current-user install, the packaged Agent Chat created a synthetic Workspace task only after explicit per-step approval and showed the shared Action Engine receipt. UI Undo removed the canonical task and kept the receipt in `undone` state.
 - A second approved-pending task plan survived a clean application restart and redisplayed in the same saved Chat; packaged UI cancellation left no task record. Read-only SQLite validation: integrity `ok`, zero FK violations. No cloud provider was used for Agent planning.
 - The disposable package was uninstalled with exit code 0. The isolated application data remained under `.local/qa-chatn-current-installer-20261221`; no owner chat/database path was used. Screenshot evidence: `.local/qa-chatn-current-installer-20261221/agent-package-undo.png`.
