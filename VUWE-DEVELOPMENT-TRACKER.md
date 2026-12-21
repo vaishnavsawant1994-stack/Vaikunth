@@ -888,3 +888,10 @@ Each package must be updated with exact code and acceptance evidence as it close
 
 - Added a regression covering two workspaces linked to distinct canonical project IDs. Switching to and unlinking the first workspace leaves the second association unchanged; serialized workspace state contains only the surviving project ID and no project body content; reload preserves the registry exactly.
 - `node --test web/tests/virtual-workspaces.test.mjs`: **6/6 passed**; `git diff --check` passed. This is focused regression evidence only. It adds no browser/native acceptance and does not close VUWE-R048, which remains Partial for installed/native and broader project-scope lifecycle verification.
+
+
+## 2026-12-21 VUWE-R086 current-source Web keyboard and reduced-motion acceptance
+
+- In isolated current-source Chromium (.local/qa-vuwe-accessibility-20261221, API 8180, Web 5180), keyboard Tab focused the accessible-name Commands button and showed a visible 1.6px solid rgb(126, 211, 255) focus outline. Enter opened Commands; Escape closed it and restored focus to the same opener.
+- Playwright reduced-motion emulation set prefers-reduced-motion: reduce; the focused button transition duration computed to 1e-05s. Screenshot: output/playwright/vuwe-r086-keyboard-focus-reduced-motion-2026-12-21.png. No user records or saved conversations were used.
+- This accepts the Web slice for keyboard navigation, focus restoration, accessible control naming, and reduced motion. Native Windows acceptance remains outstanding, so VUWE-R086 is **Partial**. The reconstructed register now totals **27 Accepted, 9 Partial, 57 Not accepted**.
