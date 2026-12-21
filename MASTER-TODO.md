@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `333b2ff8e2c66bb301d477ff06bdceb1dbb64644` (`fix(voice): handle muted mic and spoken meridiem`). Local integrated regression: **575 backend / 323 frontend**, TypeScript/Vite passed (706.46 KB JS / 205.46 KB gzip; existing chunk-size advisory). Exact-source Windows CI Run [50891267488](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50891267488) passed on documentation tip `e5cd3dddca2130fe85b04edaf4ae322afffe5fbe`, including tests, Rust/runtime checks, NSIS installer, checksum generation and artifact upload. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
+**Latest application source checkpoint:** `09e4c29ea07318c8a9f5556208eaf960b8494383` on `main`; worktree clean. Latest full backend/frontend regression: **577 / 323 passed**, TypeScript and Vite passed at `d6603f0648f3a200f79226d43411fda271e96681`; Tauri-only changes followed. At `09e4c29`, desktop checks passed **28 Rust tests**, Cargo check, and **4 runtime/security tests**. Exact-source Windows CI Run [50908300947](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50908300947) passed, including installer build and artifact upload. VUAE-01 installed-package acceptance remains open; v0.8 is unqualified.
 
 ## Current phase counts
 
