@@ -6,7 +6,7 @@
 
 - CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P). CHAT-A through CHAT-N are accepted for their defined phase scopes.
 - VUAE: **73/77 registered requirements accepted**, 4 partial. Package-level VUAE-09 requirement coverage remains incomplete.
-- VUWE: **27/93 reconstructed requirements accepted**, 8 partial, 58 not accepted.
+- VUWE: **31/93 reconstructed requirements accepted**, 10 partial, 52 not accepted.
 - These are different registers; do not add them into an unverified major-package aggregate.
 
 ## CHAT-J - accepted
