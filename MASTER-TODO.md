@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `333b2ff8e2c66bb301d477ff06bdceb1dbb64644` (`fix(voice): handle muted mic and spoken meridiem`). Local integrated regression: **575 backend / 323 frontend**, TypeScript/Vite passed (706.46 KB JS / 205.46 KB gzip; existing chunk-size advisory). The prior exact-source Windows CI Run **50886300225** passed for parent `b62add3189fed7a0ae00523c8f99216fe61fc8a6`; it does not include this newer voice source. Exact-source Windows/installer CI for `333b2ff` is pending. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
+**Latest application source checkpoint:** `333b2ff8e2c66bb301d477ff06bdceb1dbb64644` (`fix(voice): handle muted mic and spoken meridiem`). Local integrated regression: **575 backend / 323 frontend**, TypeScript/Vite passed (706.46 KB JS / 205.46 KB gzip; existing chunk-size advisory). Exact-source Windows CI Run [50891267488](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50891267488) passed on documentation tip `e5cd3dddca2130fe85b04edaf4ae322afffe5fbe`, including tests, Rust/runtime checks, NSIS installer, checksum generation and artifact upload. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
 
 ## Current phase counts
 
