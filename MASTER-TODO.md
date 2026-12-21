@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `87ec68d136e478a108ff4db3166588f0d2fe9be5` on `main`. Frontend suite: **303/303 passed** locally; TypeScript/Vite passed. Exact-source Windows CI Run [`50737746370`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50737746370) passed its configured backend, frontend, Rust/runtime-security, Windows installer, checksum, and artifact steps. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P); CHAT-N is accepted for its defined functional scope. VUAE: **73/77 accepted**, 4 partial. VUWE: **31/93 accepted**, 9 partial, 53 not accepted. v0.8 remains unqualified.
+**Latest application source checkpoint:** `87ec68d136e478a108ff4db3166588f0d2fe9be5` on `main`. Frontend suite: **303/303 passed** locally; TypeScript/Vite passed. Exact-source Windows CI Run [`50737746370`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50737746370) passed its configured backend, frontend, Rust/runtime-security, Windows installer, checksum, and artifact steps. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P); CHAT-N is accepted for its defined functional scope. VUAE: **73/77 accepted**, 4 partial. VUWE: **31/93 accepted**, 10 partial, 52 not accepted. v0.8 remains unqualified.
 
 ## Current phase counts
 
