@@ -1,6 +1,6 @@
 # Master Completion Checklist
 
-**Current application checkpoint:** source `cefb8742df774c0e9527ab8df64368f248c232b6`. Local full regression: **572 backend / 313 frontend passed**, TypeScript/Vite passed, Rust **28/28**, desktop runtime/security **4/4**. Exact-source Windows CI Run [`50836963414`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50836963414) passed, including NSIS installer, checksum manifest, and artifact upload. This checkpoint closes VUAE-06; it does not qualify v0.8 or the full project.
+**Current application checkpoint:** source `e511b5b58f8c8fb1cac0e20073a31c4d2eb37195`. Local full regression: **572 backend / 315 frontend passed**, TypeScript/Vite passed. Exact-source Windows CI for this checkpoint is pending. Web acceptance now covers VUWE-R049 restart and workspace switching; native current-source R049 acceptance remains open. This does not qualify v0.8 or the full project.
 
 This is the package-level execution ledger. Detailed phase requirements remain in the linked CHAT, VUAE and VUWE registers. `ACCEPTED` means the phase/package acceptance recorded by its authoritative tracker; implementation alone is not acceptance.
 
