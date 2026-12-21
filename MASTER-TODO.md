@@ -5,7 +5,7 @@
 ## Current phase counts
 
 - CHAT: **15/16 accepted**, 1 pending (CHAT-P). CHAT-A through CHAT-O are accepted for their defined phase scopes; CHAT-O is accepted for the v0.7.0 native/installer scope.
-- VUAE: **75/77 registered requirements accepted**, 2 partial. VUAE-03-05 is accepted on current-source installed Windows notification-center evidence; VUAE-09 package-level coverage remains incomplete.
+- VUAE: **76/78 registered requirements accepted**, 2 partial. VUAE-03-05 is accepted on current-source installed Windows notification-center evidence; VUAE-09 package-level coverage remains incomplete.
 - VUWE: **35/93 reconstructed requirements accepted**, 8 partial, 50 not accepted. VUWE-R051 is newly accepted on isolated current-source Web and Native windows.
 - These are different registers; do not add them into an unverified major-package aggregate.
 
