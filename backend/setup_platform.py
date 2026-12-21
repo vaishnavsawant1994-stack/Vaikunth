@@ -229,6 +229,7 @@ class Record(BaseModel):
     tags: str = Field(default='',max_length=200)
     status: Literal['active','review','done','archived'] = 'active'
     due: str = Field(default='',max_length=40)
+    expires_at: str = Field(default='',max_length=40)
     repeat_days: int = Field(default=0,ge=0,le=365)
     parent_id: str = Field(default='',max_length=36)
     project_id: str = Field(default='',max_length=36)
@@ -243,6 +244,13 @@ class Record(BaseModel):
         if not v: return v
         d=datetime.fromisoformat(v.replace('Z','+00:00'))
         if d.tzinfo is None: raise ValueError('Due date requires timezone')
+        return d.astimezone(timezone.utc).isoformat()
+    @field_validator('expires_at')
+    @classmethod
+    def valid_expiration(cls,v):
+        if not v:return v
+        d=datetime.fromisoformat(v.replace('Z','+00:00'))
+        if d.tzinfo is None:raise ValueError('Memory expiration requires timezone')
         return d.astimezone(timezone.utc).isoformat()
 
 class Preferences(BaseModel):
@@ -513,6 +521,8 @@ def recover_orphaned_managed_attachments(c):
 
 def validate_record(r):
     if r.kind not in KINDS.get(r.module,()): raise HTTPException(422,'Unknown record type.')
+    if r.expires_at and (r.module!='memory' or r.kind=='conversation'):
+        raise HTTPException(422,'Expiration dates are supported only for ordinary Memory records.')
     if r.module=='browser':
         try: u=urlsplit(r.content)
         except ValueError: raise HTTPException(422,'Invalid URL.')
@@ -674,7 +684,9 @@ def search_records(c,modules,query='',limit=100,active_only=False,kind=''):
             if exc.status_code!=423:raise
     rows=[r for r in rows if not (r['kind']=='conversation' and r['status']=='archived')]
     if kind: rows=[r for r in rows if r['kind']==kind]
-    if active_only: rows=[r for r in rows if r['status']=='active' and r['kind']!='conversation']
+    if active_only:
+        current=datetime.now(timezone.utc).isoformat()
+        rows=[r for r in rows if r['status']=='active' and r['kind']!='conversation' and (not r.get('expires_at') or r['expires_at']>current)]
     if query.strip():
         terms=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold(),re.UNICODE)))[:40]
         if not terms:return []

@@ -1082,6 +1082,35 @@ def test_chat_context_opt_in(c,monkeypatch):
     monkeypatch.setattr(main,'OLLAMA_URL','http://192.0.2.1:11434')
     assert c.post('/api/chat',json={**data,'use_local_context':True}).status_code==403
 
+def test_memory_expiration_is_local_and_excludes_expired_records_from_context(c,monkeypatch):
+    now=datetime.now(timezone.utc)
+    active=create(c,title='Expiring memory remains active',content='Synthetic current memory phrase',expires_at=(now+timedelta(days=1)).isoformat())
+    expired=create(c,title='Expired memory stays reviewable',content='Synthetic expired memory phrase',expires_at=(now-timedelta(days=1)).isoformat())
+    listed=c.get('/api/setup/records',params={'module':'memory'}).json()['records']
+    listed_by_id={row['id']:row for row in listed}
+    assert listed_by_id[active['id']]['expires_at']==active['expires_at']
+    assert listed_by_id[expired['id']]['expires_at']==expired['expires_at']
+    with s.db() as db:
+        eligible=s.search_records(db,['memory'],'Synthetic',10,True)
+    assert [row['id'] for row in eligible]==[active['id']]
+    prefs(c,context_enabled=True)
+    seen=[]
+    async def fake(*args,**kw):seen.append(kw['json']['messages'][0]['content']);return {'message':{'content':'done'}}
+    monkeypatch.setattr(main,'ollama_request',fake)
+    result=c.post('/api/chat',json={'messages':[{'role':'user','content':'Synthetic memory phrase'}],'use_local_context':True})
+    assert result.status_code==200 and result.json()['context_sources']==[active['id']]
+    assert 'Synthetic expired memory phrase' not in seen[-1]
+    backup=c.post('/api/setup/backup/export',json={'password':'memory-expiry-backup-pass'}).json()
+    restored={row['id']:row for row in s.decrypt(backup['envelope'],'memory-expiry-backup-pass')['records']}
+    assert restored[active['id']]['expires_at']==active['expires_at']
+    assert restored[expired['id']]['expires_at']==expired['expires_at']
+
+def test_memory_expiration_is_rejected_for_other_records_and_naive_times(c):
+    expiry='2030-01-02T03:04:00+05:30'
+    assert c.post('/api/setup/records',json={'module':'memory','kind':'fact','title':'Bad time','content':'Synthetic','expires_at':'2030-01-02T03:04:00'}).status_code==422
+    assert c.post('/api/setup/records',json={'module':'knowledge','kind':'note','title':'Wrong module','content':'Synthetic','expires_at':expiry}).status_code==422
+    assert c.post('/api/setup/records',json={'module':'memory','kind':'conversation','title':'Chat is not a memory','content':'[]','expires_at':expiry}).status_code==422
+
 def test_cloud_context_rejected(c,monkeypatch):
     prefs(c,context_enabled=True)
     monkeypatch.setattr(ai_setup,'selection',lambda:ai_setup.Selection(provider='openai',model='test',cloud_allowed=True))
