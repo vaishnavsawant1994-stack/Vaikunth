@@ -1,3 +1,10 @@
+## 2026-12-21 VUAE-01-07 exact-source packaged Agent action lifecycle
+
+- Exact-source Windows CI run 50728088482 passed for commit 940247719f76ea7677f3fe63a942b4131b1c9b38 and uploaded an unsigned 0.7.0 installer. In an isolated current-user install, the packaged Agent Chat created a synthetic Workspace task only after explicit per-step approval and showed the shared Action Engine receipt. UI Undo removed the canonical task and kept the receipt in `undone` state.
+- A second approved-pending task plan survived a clean application restart and redisplayed in the same saved Chat; packaged UI cancellation left no task record. Read-only SQLite validation: integrity `ok`, zero FK violations. No cloud provider was used for Agent planning.
+- The disposable package was uninstalled with exit code 0. The isolated application data remained under `.local/qa-chatn-current-installer-20261221`; no owner chat/database path was used. Screenshot evidence: `.local/qa-chatn-current-installer-20261221/agent-package-undo.png`.
+- This adds installed-package evidence to VUAE-01-07 and the existing accepted VUAE-01-04 receipt/Undo requirement. It does not accept the full installer lifecycle or qualify v0.8.
+
 ## 2026-12-19 stale scheduler-claim acknowledgement guard
 
 - A native notification can finish after its canonical reminder or calendar event has been snoozed, rescheduled, or completed. The acknowledgement endpoint now re-reads the canonical record under the SQLite write transaction, verifies that the claimed due occurrence is still the current active occurrence (including recurring reminder/calendar calculations), and rejects obsolete acknowledgements. Stale claims release their lease and commit before the conflict is returned so a new current occurrence can be claimed.
