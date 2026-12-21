@@ -1,5 +1,10 @@
 ## 2026-12-21 VUAE-01-07 exact-source packaged Agent action lifecycle
 
+## 2026-12-21 VUAE-12-03 installed detached Chat Action Desk acceptance
+
+- The isolated installed Windows package opened a synthetic saved Chat in a detached native window. Action Desk preview had no write side effect; explicit approval created a canonical Knowledge record and receipt; approved Undo removed the record, and a query from the primary window confirmed removal. The synthetic Chat was purged with the canonical organize/confirm-delete sequence.
+- Page/console errors: `0`. Read-only isolated SQLite checks: integrity `ok`, FK violations `0`. Screenshot: `.local/qa-vuae-toast-20261221/detached-action-undo.png`. This accepts one installed detached-Chat Action Desk lifecycle; VUAE-12-03 remains Partial for the other workspace surfaces and request-ownership cases.
+
 ## 2026-12-21 VUAE-04-07 packaged Calendar notification acceptance
 
 - Built package source: `3467c7239eefedc5802050b40526785399e2a081`; exact-source Windows CI Run `50795307867` passed. In the isolated QA install, actual Calendar UI created a one-time synthetic event and a daily recurring synthetic event. The scheduler acknowledged the due occurrences at `2026-12-21T12:25:46.632393Z` and `2026-12-21T12:26:46.635547Z`, with separate opaque event IDs.
