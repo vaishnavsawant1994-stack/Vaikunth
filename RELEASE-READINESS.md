@@ -14,7 +14,7 @@ Latest application source commit: `87ec68d136e478a108ff4db3166588f0d2fe9be5`. Ex
 - [ ] CHAT-O fresh install, upgrade, reinstall, uninstall/data preservation, backend/token lifecycle and Windows feature matrix accepted.
 - [ ] CHAT-P integrated Chat release journey passes.
 - [ ] VUAE 12 approved packages and all registered plus missing approved item requirements accepted; VUAE-09 requirement coverage defined.
-- [ ] VUWE 20 packages and all 93 reconstructed rows accepted, or original register reconciled if recovered. Current reconstructed count: 31 accepted, 10 partial, 52 not accepted.
+- [ ] VUWE 20 packages and all 93 reconstructed rows accepted, or original register reconciled if recovered. Current reconstructed count: 32 accepted, 9 partial, 52 not accepted.
 - [ ] Approved Setup/everyday module requirements traced and accepted; inert future integration references remain clearly distinguished.
 - [ ] Full backend/frontend/type/build, Rust, runtime/security, UI, recovery and performance suite passes on exact candidate.
 - [ ] Security, backup/restore, migration/rollback, privacy and performance evidence reviewed.
