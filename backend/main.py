@@ -1085,5 +1085,6 @@ app.add_middleware(
     allow_origins=_allowed_origins,
     allow_methods=['GET','POST','PUT','DELETE','OPTIONS'],
     allow_headers=['Content-Type','X-Vaikunth-Token'],
+    expose_headers=['Content-Disposition'],
     allow_credentials=False,
 )

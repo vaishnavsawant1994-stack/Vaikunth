@@ -251,11 +251,13 @@ def test_pdf_chat_export_preserves_unicode_and_escapes_markup(api):
     text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
     assert '??????' in text and '<script>literal</script>' in text
 
-def test_knowledge_record_pdf_export_is_bounded_and_rejects_non_knowledge_records(api):
+def test_knowledge_record_pdf_export_is_bounded_and_rejects_non_knowledge_records(api,monkeypatch):
+    monkeypatch.setattr(main.voice,'guard',lambda _request:None)
     record=api.post('/api/setup/records',json={'module':'knowledge','kind':'document','title':'Synthetic Notes / QA','content':'Knowledge export marker 6194 & <script>literal</script>'})
     assert record.status_code==201,record.text
-    response=api.get(P+f"/knowledge/{record.json()['id']}/export/pdf")
+    response=api.get(P+f"/knowledge/{record.json()['id']}/export/pdf",headers={'Origin':'http://tauri.localhost'})
     assert response.status_code==200 and response.headers['content-type'].startswith('application/pdf')
+    assert response.headers.get('access-control-expose-headers')=='Content-Disposition'
     assert 'vaikunth-knowledge-Synthetic-Notes-QA.pdf' in response.headers['content-disposition']
     from pypdf import PdfReader
     text='\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(response.content)).pages)
