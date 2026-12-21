@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `418c977de43b1a4e8a82ae5443e60c3f8d3dad8d` on `main`. Local and exact-source frontend suites: **301/301 passed**; TypeScript/Vite passed. Exact-source Windows CI Run [`50702707880`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50702707880) passed **564 backend tests (7 skipped)**, **301 frontend tests**, **28 Rust tests**, **4 runtime/security tests**, NSIS build, checksum generation, and artifact upload. Unsigned artifact: **118,939,930 bytes**; ZIP SHA-256: `080821f88d70cb655b8baad550daca5d685e7deadfa8535c091bc8bef57106fd`. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P); CHAT-N is accepted for its defined functional scope. VUAE: **73/77 accepted**, 4 partial. VUWE: **27/93 accepted**, 8 partial, 58 not accepted. v0.8 remains unqualified.
+**Latest application source checkpoint:** `87ec68d136e478a108ff4db3166588f0d2fe9be5` on `main`. Frontend suite: **303/303 passed** locally; TypeScript/Vite passed. Exact-source Windows CI Run [`50737746370`](https://github.com/vaishnavsawant1994-stack/Vaikunth/actions/runs/50737746370) passed its configured backend, frontend, Rust/runtime-security, Windows installer, checksum, and artifact steps. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P); CHAT-N is accepted for its defined functional scope. VUAE: **73/77 accepted**, 4 partial. VUWE: **31/93 accepted**, 9 partial, 53 not accepted. v0.8 remains unqualified.
 
 ## Current phase counts
 
