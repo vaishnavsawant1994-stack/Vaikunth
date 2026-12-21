@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** `f3753cf6544556b374f5998178d2d264e04c0a7e` on `origin/main`. Current local regression: backend **572** (GitHub exact-source CI passed), frontend **322** locally / CI passed, TypeScript/Vite passed (705.75 KB JS / 205.21 KB gzip locally; CI build passed); desktop CI runtime, Rust and installer checks passed. Exact-source Windows CI Run **50873649109** succeeded and uploaded the unsigned artifact (118,968,929 bytes; digest `sha256:c188c3c5277b7ae82bd0b7a6d8c021a9e9eccaad1bab804c8afc00fc04d8fc7f`). CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
+**Latest application source checkpoint:** `f3753cf6544556b374f5998178d2d264e04c0a7e`. **Latest main commit:** `1771eff57f019d6a2b998e3864055b130ffd1e10` (acceptance documentation). Exact-source Windows CI Run **50876852957** passed on the latest main commit, including backend and frontend tests/build, Rust format/tests/build, desktop runtime/security checks, NSIS installer, SHA-256 manifest, and artifact upload. The unsigned artifact is 118,968,896 bytes with digest `sha256:3ac7202acee5056175b78d62fa1fb3cfde13f7033cfbc4b620e6bffcdbb1e82f`. Application regression counts remain from the source checkpoint above: backend **572**, frontend **322**, Rust **28**, runtime/security **4**; the current docs-only CI independently passed its configured checks. CHAT: **15/16 accepted** (CHAT-A through CHAT-O), CHAT-P pending. v0.8 remains unqualified.
 
 ## Current phase counts
 
