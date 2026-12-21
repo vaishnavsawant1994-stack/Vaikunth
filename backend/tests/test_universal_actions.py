@@ -641,6 +641,15 @@ def test_action_desk_parses_tomorrow_reminder_in_browser_timezone(monkeypatch,tm
     assert (local_due.date(),local_due.hour,local_due.minute)==(expected,9,15)
     assert c.post('/api/actions/preview',json={'instruction':'Remind me to walk tomorrow at 9 PM','timezone':'Not/A_Real_Zone'}).status_code==422
 
+def test_action_desk_parses_spoken_dotted_meridiem_from_local_dictation(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    response=c.post('/api/actions/preview',json={'instruction':'Remind me to review Vaikunthar tomorrow at 9 a.m.','timezone':'Asia/Kolkata'})
+    assert response.status_code==200,response.text
+    plan=response.json();local_due=datetime.fromisoformat(plan['due']).astimezone(ZoneInfo('Asia/Kolkata'))
+    expected=(datetime.now(ZoneInfo('Asia/Kolkata'))+timedelta(days=1)).date()
+    assert plan['action']=='reminder.create' and plan['title']=='review Vaikunthar'
+    assert (local_due.date(),local_due.hour,local_due.minute)==(expected,9,0)
+
 def test_action_desk_parses_relative_day_reminders_and_bounds_the_interval(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     before=datetime.now(timezone.utc)

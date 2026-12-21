@@ -14,6 +14,16 @@ export function voiceCaptureConstraints(mic:string,noise:boolean,echo:boolean):M
  return {audio:{...(mic?{deviceId:{exact:mic}}:{}),autoGainControl:true,noiseSuppression:noise,echoCancellation:echo}};
 }
 
+/** Keep auto-stop usable with quiet built-in laptop microphones. This threshold
+ * only controls the local silence detector; it does not send or store audio. */
+export const VOICE_ACTIVITY_RMS_THRESHOLD=0.006;
+export function hasVoiceActivity(samples:ArrayLike<number>):boolean{
+ if(samples.length===0)return false;
+ let energy=0;
+ for(let i=0;i<samples.length;i++)energy+=samples[i]*samples[i];
+ return Math.sqrt(energy/samples.length)>=VOICE_ACTIVITY_RMS_THRESHOLD;
+}
+
 /** Distinguish quiet microphone input from audio that reached local transcription. */
 export function localEmptyTranscriptionNotice(speechEnergyDetected:boolean|null):string{
  if(speechEnergyDetected===true)return "Audio crossed Vaikunth's speech meter, but local Whisper returned no words. Try speaking closer or check the selected listening model.";

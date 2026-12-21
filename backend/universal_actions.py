@@ -287,9 +287,10 @@ def interpret_instruction(instruction:str,timezone_name:str='UTC')->ActionPrevie
         due=(datetime.now(timezone.utc)+delta).isoformat()
         title=match.group(1).strip()
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
-    match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500}?)\s+tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[.!]?',text,re.I)
+    match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500}?)\s+tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?\s*((?:a|p)\.?m\.?)?[.!]?',text,re.I)
     if match:
-        title=match.group(1).strip();due=local_tomorrow_due(int(match.group(2)),int(match.group(3) or 0),match.group(4) or '',timezone_name,'reminder')
+        title=match.group(1).strip();meridiem=re.sub(r'\.', '', match.group(4) or '')
+        due=local_tomorrow_due(int(match.group(2)),int(match.group(3) or 0),meridiem,timezone_name,'reminder')
         return ActionPreview(action='reminder.create',title=title,content=title,due=due)
     match=re.fullmatch(r'remind\s+me\s+to\s+(.{3,500})\s+every\s+(\d{1,3})\s+days?\s+starting\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2}))',text,re.I)
     if match:
