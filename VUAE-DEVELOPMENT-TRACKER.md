@@ -688,3 +688,8 @@ Updated 2026-12-16. This tracker covers the approved VUAE scope; a package is no
 
 - Added a regression for an actually unavailable global `BroadcastChannel` API while preserving the existing bridge tests for payload minimization, no-echo routing, local refresh and injected transport failure.
 - `web/tests/workspace-events.test.mjs`: **5 passed**. Full frontend suite: **301 passed**; TypeScript/Vite build passed (**696.41 KB JS / 202.32 KB gzip**, existing >500 KB advisory). This improves regression coverage for VUAE-12-03; it is not new native UI acceptance. The item remains Partial for remaining installed-package, voice and cross-surface acceptance gates.
+
+## 2026-12-21 VUAE-12 Action Desk preview from Tasks & Reminders
+
+- In an isolated actual Web profile on main source `b9524a2548093ed6c20c65fc4c92313c8f56a913`, opened Tasks & Reminders and used the global Actions control. A synthetic `task.create` preview appeared without writing a record; Cancel cleared it. The Tasks page remained empty and a read-only API query returned zero Workspace tasks. Browser console: **0 errors / 0 warnings**; no cloud call or model inference was used.
+- This accepts only the cross-module preview/cancel path. It does not close VUAE-12-03's remaining native/package, voice and cross-surface request-ownership acceptance.

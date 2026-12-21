@@ -110,3 +110,7 @@ In an isolated per-user installed NSIS app built from `b50726321fd6c581e7845b7cb
 ### VUAE-12-04 live refresh addendum — 2026-12-21
 
 In an isolated actual Web profile, Notification Centre stayed open while repeated successful GET /api/scheduler/reminders/history?limit=100 requests appeared on the visible 15-second refresh interval. Source also refreshes on visibility return and generic record invalidation. Frontend suite: 299/299; TypeScript/Vite passed (691.41 KB JS / 201.07 KB gzip). Browser console errors/warnings: 0. No synthetic notification or persistent record was created. This extends Web freshness evidence for the already Accepted in-app history view; it does not claim installed-package or visible Windows OS toast acceptance.
+
+### VUAE-12-03 Action Desk from Tasks & Reminders — 2026-12-21
+
+On current main source `b9524a2548093ed6c20c65fc4c92313c8f56a913`, an isolated Web profile opened Tasks & Reminders, then opened the global Action Desk from that module. A synthetic `task.create` instruction produced a review preview with no write before approval; Cancel removed the preview. The Tasks page showed no records and a read-only `GET /api/setup/records?module=workspace&kind=task&limit=300` returned an empty list. Browser console had 0 errors and 0 warnings; no cloud provider was used. This accepts the no-write cross-module preview path only. VUAE-12-03 remains Partial for the remaining installed/native, voice and cross-surface request-ownership scenarios.
