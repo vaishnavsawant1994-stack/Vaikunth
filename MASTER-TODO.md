@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Latest application source checkpoint:** app source `7efe3dbf114029bca642d50bba01aab5668c1ca2`; current `main` HEAD `d8bd70559d0ae974171be7924384d8861dfca16c`. Windows CI `50696133827` passed for exact source/docs checkpoint `b0d04e8`; CI `50697597614` for current main is in progress. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P). CHAT-N is accepted for defined functional scope. VUAE/VUWE statuses remain in their authoritative registers; v0.8 remains unqualified.
+**Latest application source checkpoint:** `88ff5245f8dffae44131c90b3a199562fa4e071d` on `main`. Local frontend suite: **301/301**; TypeScript/Vite passed. Windows CI Run `50700941831` has passed backend/frontend regression, TypeScript/Vite, Rust format/tests/build, and desktop runtime/security; NSIS installer generation, checksums, and artifact upload are still running. CHAT: **14/16 accepted**, 1 partial (CHAT-O), 1 pending (CHAT-P); CHAT-N is accepted for its defined functional scope. VUAE: **73/77 accepted**, 4 partial. VUWE: **27/93 accepted**, 8 partial, 58 not accepted. v0.8 remains unqualified.
 
 ## Current phase counts
 
