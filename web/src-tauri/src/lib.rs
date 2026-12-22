@@ -94,6 +94,16 @@ struct MonitorBounds {
     height: u32,
 }
 
+fn monitor_work_area_bounds(monitor: &tauri::Monitor) -> MonitorBounds {
+    let area = monitor.work_area();
+    MonitorBounds {
+        x: area.position.x,
+        y: area.position.y,
+        width: area.size.width,
+        height: area.size.height,
+    }
+}
+
 fn select_saved_monitor_index(
     saved: &SavedWindow,
     monitors: &[MonitorBounds],
@@ -1044,19 +1054,7 @@ fn restore_window(app: &tauri::AppHandle) {
     };
     let monitors = window.available_monitors().unwrap_or_default();
     let primary = window.primary_monitor().ok().flatten();
-    let monitor_bounds: Vec<_> = monitors
-        .iter()
-        .map(|monitor| {
-            let position = monitor.position();
-            let size = monitor.size();
-            MonitorBounds {
-                x: position.x,
-                y: position.y,
-                width: size.width,
-                height: size.height,
-            }
-        })
-        .collect();
+    let monitor_bounds: Vec<_> = monitors.iter().map(monitor_work_area_bounds).collect();
     let primary_index = primary.as_ref().and_then(|primary| {
         let position = primary.position();
         let size = primary.size();
@@ -1070,8 +1068,9 @@ fn restore_window(app: &tauri::AppHandle) {
         .or(primary);
 
     if let Some(monitor) = monitor {
-        let position = monitor.position();
-        let size = monitor.size();
+        let area = monitor.work_area();
+        let position = &area.position;
+        let size = &area.size;
         if let Some(bounds) =
             fit_saved_window(&saved, position.x, position.y, size.width, size.height)
         {
@@ -1111,19 +1110,7 @@ fn restore_detached_window(app: &tauri::AppHandle, window: &WebviewWindow) {
     };
     let monitors = window.available_monitors().unwrap_or_default();
     let primary = window.primary_monitor().ok().flatten();
-    let monitor_bounds: Vec<_> = monitors
-        .iter()
-        .map(|monitor| {
-            let position = monitor.position();
-            let size = monitor.size();
-            MonitorBounds {
-                x: position.x,
-                y: position.y,
-                width: size.width,
-                height: size.height,
-            }
-        })
-        .collect();
+    let monitor_bounds: Vec<_> = monitors.iter().map(monitor_work_area_bounds).collect();
     let primary_index = primary.as_ref().and_then(|primary| {
         monitors.iter().position(|monitor| {
             monitor.position() == primary.position() && monitor.size() == primary.size()
@@ -1134,8 +1121,9 @@ fn restore_detached_window(app: &tauri::AppHandle, window: &WebviewWindow) {
         .or(primary);
 
     if let Some(monitor) = monitor {
-        let position = monitor.position();
-        let size = monitor.size();
+        let area = monitor.work_area();
+        let position = &area.position;
+        let size = &area.size;
         if let Some(bounds) = fit_saved_window_with_minimum(
             &saved,
             position.x,
@@ -1170,19 +1158,7 @@ fn restore_mini_window(window: &WebviewWindow, saved: Option<MiniWindowState>) {
     };
     let monitors = window.available_monitors().unwrap_or_default();
     let primary = window.primary_monitor().ok().flatten();
-    let monitor_bounds: Vec<_> = monitors
-        .iter()
-        .map(|monitor| {
-            let position = monitor.position();
-            let size = monitor.size();
-            MonitorBounds {
-                x: position.x,
-                y: position.y,
-                width: size.width,
-                height: size.height,
-            }
-        })
-        .collect();
+    let monitor_bounds: Vec<_> = monitors.iter().map(monitor_work_area_bounds).collect();
     let primary_index = primary.as_ref().and_then(|primary| {
         monitors.iter().position(|monitor| {
             monitor.position() == primary.position() && monitor.size() == primary.size()
@@ -1192,8 +1168,9 @@ fn restore_mini_window(window: &WebviewWindow, saved: Option<MiniWindowState>) {
         .and_then(|index| monitors.get(index).cloned())
         .or(primary);
     if let Some(monitor) = monitor {
-        let position = monitor.position();
-        let size = monitor.size();
+        let area = monitor.work_area();
+        let position = &area.position;
+        let size = &area.size;
         if let Some(bounds) = fit_saved_window_with_minimum(
             &saved.geometry,
             position.x,
@@ -2096,6 +2073,25 @@ mod tests {
         assert_eq!(restored.y, 0);
         assert_eq!(restored.width, 1655);
         assert_eq!(restored.height, 1080);
+    }
+
+    #[test]
+    fn saved_window_is_clamped_to_monitor_work_area_without_covering_taskbar() {
+        let saved = SavedWindow {
+            x: 5000,
+            y: 5000,
+            width: 2400,
+            height: 1400,
+        };
+
+        // The monitor's full bounds are 1920x1080; its 60-pixel taskbar
+        // leaves a 1920x1020 work area for normal windows.
+        let restored = fit_saved_window(&saved, 0, 0, 1920, 1020).unwrap();
+
+        assert_eq!(restored.x, 0);
+        assert_eq!(restored.y, 0);
+        assert_eq!(restored.width, 1920);
+        assert_eq!(restored.height, 1020);
     }
 
     #[test]
