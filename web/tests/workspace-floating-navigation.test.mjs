@@ -11,6 +11,8 @@ test('dashboard navigation keeps eligible floating split views in the existing k
   assert.ok(main.includes('splitChatIds.map((paneId,index)=><div key={paneId} className="workspace-split-item" data-dock-preview={workspaceDropPreview?.panelId===`split-${paneId}`?workspaceDropPreview.direction:undefined}'));
   assert.ok(main.includes('function workspacePanelDragOver(event:ReactDragEvent<HTMLElement>,targetPanelId:string)'));
   assert.ok(main.includes('function workspacePanelDrop(event:ReactDragEvent<HTMLElement>,targetPanelId:string)'));
+  assert.ok(main.includes("if(event.key==='Escape'&&workspaceDraggedPanelId){event.preventDefault();workspacePanelDragEnd();setSavedNotice('Dock cancelled. The panel stayed in its original place.');}"));
+  assert.ok(main.includes("function workspacePanelDragEnd(){setWorkspaceDraggedPanelId('');setWorkspaceDropPreview(null);}"));
   assert.ok(main.includes('draggable aria-label={"Drag "+panel.kind+" panel to dock beside another panel"}'));
   assert.ok(css.includes('.workspace-module-panel[data-dock-preview="left"]::after'));
   assert.ok(css.includes('.workspace-module-panel[data-dock-preview="bottom"]::after'));
