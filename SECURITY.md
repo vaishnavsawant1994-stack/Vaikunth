@@ -10,3 +10,11 @@
 - Native Tauri permissions are restricted to core defaults, global shortcut registration/unregistration, and notification permission/send. Review capability changes before adding native APIs.
 - No cloud provider is called by builds or automated tests. Cloud calls require existing user configuration and explicit feature consent.
 - Release builds are currently unsigned and have not completed installation qualification.
+
+## Security scope and explicit limitations
+
+Vaikunth is a local, single-owner application. It does not provide enterprise role-based access control (RBAC), multi-user tenancy or administration, or an enterprise audit/compliance system. Action receipts and local audit history support product workflows; they are not a compliance certification or tamper-proof enterprise audit service.
+
+SQLite databases and the complete application profile are not encrypted at rest. Protected Chat folders encrypt the explicitly supported content surfaces described in `CHAT-WORKSPACE-QA.md`, but routing/status metadata and separately governed canonical records can remain outside that folder encryption. Managed attachment encryption is distinct from database encryption; legacy managed files remain plaintext until the explicit migration is completed.
+
+Cross-protection migration is supported only for the specifically implemented and tested data types. Unsupported linked Knowledge, Master Chat, active-inference, or applied-action references are rejected/fail closed where coordinated migration is unavailable. A refusal is a safety boundary, not a claim that those records have been migrated or encrypted. These limitations remain release-visible and must not be represented as full-profile encryption or enterprise security.

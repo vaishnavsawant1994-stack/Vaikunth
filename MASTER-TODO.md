@@ -119,3 +119,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 - Current worktree: `scripts/test-all.ps1` passed 582 backend and 344 frontend tests, TypeScript, and Vite build (718.16 kB JS / 208.91 kB gzip; existing chunk advisory). A stale ignored Python `~ip-26.3.dist-info` warning remains, with no broken requirements reported.
 - This does not close native/installed requirements, R033, VUWE packages, or v0.8.
+## 2026-12-22 — WM-18 documentation row
+
+- [x] VUWE-R083: document and cross-check security non-goals/limitations against the implementation. Accepted for this row only; WM-18 remains open.
+- [ ] Continue WM-18 runtime, privacy, cross-window and acceptance requirements R079-R082; preserve their existing evidence and statuses.
