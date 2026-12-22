@@ -93,4 +93,4 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 ## 2026-12-22 VUWE-R031 touch docking Web sub-scenario
 
-- Touch/pen panel docking now resolves valid active targets and rejects self-targets. Actual isolated Web touch-enabled acceptance docked Files to the left of Tasks, rejected a same-panel target without changing order, then cancelled another edge preview and confirmed the preview cleared and original order remained. Page errors 0; disposable DB integrity `ok`, FK violations 0; ports 8197/5197 closed. R031/R032 remain Partial pending native/installed acceptance and broader destinations.
+- Touch/pen panel docking now resolves valid active targets and rejects self-targets. Actual isolated Web touch-enabled acceptance docked Files to the left of Tasks, rejected a same-panel target, cancelled an edge preview with original order restored, and docked Tasks left of primary Chat (live geometry). Page errors 0; disposable DB integrity `ok`, FK violations 0; ports 8197/5197 closed. R031/R032 remain Partial pending split/detached and native/installed acceptance.
