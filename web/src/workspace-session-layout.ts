@@ -1,7 +1,12 @@
-import {validateWorkspaceLayout} from './workspace-layout.ts';
+import {createWorkspaceLayout,validateWorkspaceLayout} from './workspace-layout.ts';
 import type {WorkspaceLayout,WorkspaceLayoutNode,WorkspacePanelRef} from './workspace-layout.ts';
 
 export type ReconciledWorkspaceChatLayout={layout:WorkspaceLayout|null;splitConversationIds:string[];modulePanels:WorkspacePanelRef[]};
+
+/** A deterministic clean layout for restart recovery when no saved Chat tab remains eligible. */
+export function createWorkspaceRestoreFallback(workspaceId:string,primaryTabId:string):WorkspaceLayout{
+  return createWorkspaceLayout(workspaceId,{id:`primary-${primaryTabId}`,kind:'chat'},'restore-default');
+}
 
 /** Removes a conversation from split panes when navigation promotes it to the primary tab. */
 export function splitConversationsAfterPromotion(splitConversationIds:readonly string[],conversationId:string):string[]{

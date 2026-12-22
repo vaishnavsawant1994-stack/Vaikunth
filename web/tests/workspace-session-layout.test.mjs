@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reconcileWorkspaceChatLayout,splitConversationsAfterPromotion} from '../src/workspace-session-layout.ts';
+import {createWorkspaceRestoreFallback,reconcileWorkspaceChatLayout,splitConversationsAfterPromotion} from '../src/workspace-session-layout.ts';
 import {createChatWorkspaceLayout,workspaceGridForLayout} from '../src/workspace-grid.ts';
 
 const layout={version:1,workspaceId:'workspace-old',root:{type:'split',id:'split-root',axis:'horizontal',ratio:.58,first:{type:'group',id:'group-primary',activePanelId:'primary-old',panels:[{id:'primary-old',kind:'chat',conversationId:'conversation-primary'},{id:'files-panel',kind:'files',projectId:'project-old'}]},second:{type:'group',id:'group-secondary',activePanelId:'split-conversation-two',panels:[{id:'split-conversation-two',kind:'chat',conversationId:'conversation-two'},{id:'split-conversation-missing',kind:'chat',conversationId:'conversation-missing'}]}}};
@@ -32,6 +32,13 @@ test('workspace restoration safely drops unavailable splits and unsupported modu
 test('invalid and absent layouts restore to the generated default workspace',()=>{
   assert.deepEqual(reconcileWorkspaceChatLayout(null,'tab-current','',new Set()),{layout:null,splitConversationIds:[],modulePanels:[]});
   assert.deepEqual(reconcileWorkspaceChatLayout({...layout,root:{type:'unknown'}},'tab-current','',new Set()),{layout:null,splitConversationIds:[],modulePanels:[]});
+});
+
+test('failed tab restoration can reset to a valid single-Chat layout without stale references',()=>{
+  const fallback=createWorkspaceRestoreFallback('workspace-research','tab-fresh');
+  assert.equal(fallback.workspaceId,'workspace-research');
+  assert.deepEqual(fallback.root.panels,[{id:'primary-tab-fresh',kind:'chat'}]);
+  assert.equal(JSON.stringify(fallback).includes('conversation-'),false);
 });
 
 test('workspace restoration retains workspace-scoped modules and drops project-scoped modules without fresh scope',()=>{

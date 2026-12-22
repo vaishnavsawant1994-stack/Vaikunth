@@ -72,7 +72,7 @@ import {canRestoreSplitConversation,clearSplitLayout,readSplitLayout,shouldResto
 import {appendControlCentreHistory,controlCentreContextReceipt,controlCentreRequestRows} from './workspace-control-centre';
 import type {ControlCentreHistoryRow} from './workspace-control-centre';
 import type {WorkspaceLayout,WorkspacePanelRef} from './workspace-layout';
-import {reconcileWorkspaceChatLayout,splitConversationsAfterPromotion} from './workspace-session-layout';
+import {createWorkspaceRestoreFallback,reconcileWorkspaceChatLayout,splitConversationsAfterPromotion} from './workspace-session-layout';
 import {archiveVirtualWorkspace,createVirtualWorkspace,duplicateWorkspaceLayout,linkVirtualWorkspaceProject,readVirtualWorkspaceRegistry,removeVirtualWorkspace,renameVirtualWorkspace,setVirtualWorkspaceAppearance,switchVirtualWorkspace,writeVirtualWorkspaceRegistry,saveVirtualWorkspaceSession,setWorkspaceDetachedConversation,pruneWorkspaceDetachedConversations} from './virtual-workspaces';
 import type {VirtualWorkspaceRegistry} from './virtual-workspaces';
 import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from './workspace-snapshots';
@@ -811,7 +811,16 @@ function App() {
           else if(item.hasDraft&&draftRecovery){const folderId=item.meta?.folder||'';const content=await loadRecoveredDraft(item.recoveryId,null,'',folderId);if(content){const workspaceId=item.workspaceId||activeVirtualWorkspace.id;restored.push({...emptyWorkspaceTab(item.id,folderId),workspaceId,recoveryId:item.recoveryId,pinned:!!item.pinned,groupId:groupsForWorkspace(workspaceId).some(group=>group.id===item.groupId)?item.groupId||'':'',draft:content,meta:{...emptyMeta,...item.meta},scrollTop:item.scrollTop});}}
       }
       if(cancelled)return;
-      if(!restored.length){clearSplitLayout(localStorage);setSplitRestoreReady(true);return;}
+      if(!restored.length){
+        const fallback=tabsRef.current.find(tab=>tab.workspaceId===activeVirtualWorkspace.id)||tabsRef.current[0];
+        if(fallback){
+          const reconciled=reconcileWorkspaceChatLayout(savedWorkspaceLayout,fallback.id,'',new Set());
+          if(reconciled.layout){setSupportWorkspacePanels(supportPanelsFromLayout(reconciled.modulePanels));setWorkspaceLayoutOverride(reconciled.layout);}
+          else{setSupportWorkspacePanels([]);setWorkspaceLayoutOverride(createWorkspaceRestoreFallback(activeVirtualWorkspace.id,fallback.id));}
+          setWorkspaceSplitRatios({});
+        }else{setSupportWorkspacePanels([]);setWorkspaceLayoutOverride(null);setWorkspaceSplitRatios({});}
+        setSplitFocus(false);setFocusedSplitChatId('');setSplitChatId('');setExtraSplitChatIds([]);setFloatingSplitPanes({});clearSplitLayout(localStorage);setSavedNotice('No saved Chat tabs remained eligible to restore. Open tabs were reset to a safe workspace layout.');setSplitRestoreReady(true);return;
+      }
       const restoredByWorkspace=new Map<string,WorkspaceTab[]>();for(const tab of restored){const workspaceId=tab.workspaceId||activeVirtualWorkspace.id;const owned=restoredByWorkspace.get(workspaceId)||[];owned.push(tab);restoredByWorkspace.set(workspaceId,owned);}for(const [workspaceId,owned] of restoredByWorkspace){workspaceTabsRef.current.set(workspaceId,orderWorkspaceTabs(owned,groupsForWorkspace(workspaceId)));}
       const activeRestored=workspaceTabsRef.current.get(activeVirtualWorkspace.id)||[];const activeGroups=groupsForWorkspace(activeVirtualWorkspace.id);const groupedRestored=activeRestored.length?orderWorkspaceTabs(activeRestored,activeGroups):[{...emptyWorkspaceTab(crypto.randomUUID()),workspaceId:activeVirtualWorkspace.id}];const chosen=groupedRestored.find(t=>t.id===active)||groupedRestored[0];replaceTabs(groupedRestored);setSelectedTabGroupId(chosen.groupId||activeGroups[0]?.id||'');activeTabIdRef.current=chosen.id;setActiveTabId(chosen.id);setActiveChat(chosen.chat);setNewMeta(chosen.meta);setMessages(chosen.messages);historySnapshot.current=[...chosen.historySnapshot];setHistoryOffset(chosen.historyOffset);setHistoryTotal(chosen.historyTotal);setDraft(chosen.draft);setUseContext(chosen.useContext);setDetailTab(chosen.detailTab);setPage('chat');setChatPanel(true);restoreScrollTop.current=chosen.scrollTop;setSavedNotice(`Restored ${restored.length} eligible chat tab${restored.length===1?'s':''}.`);
       const restoredWorkspaceLayout=reconcileWorkspaceChatLayout(savedWorkspaceLayout,chosen.id,chosen.chat?.id||'',new Set(groupedRestored.map(tab=>tab.chat?.id).filter((id):id is string=>!!id)));
