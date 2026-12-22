@@ -1170,10 +1170,9 @@ function App() {
     if(state.recoveryId){
       try{
         // Promote the durable split draft to the canonical saved-chat key before
-        // removing the split-only record. A crash during the transfer must leave
-        // at least one recoverable copy of the composer text.
+        // preparing the destination. Keep the split-only record until the
+        // destination is ready and all conflict checks have passed.
         if(state.draft.trim())await chatApi('/drafts/'+encodeURIComponent(conversationId),'PUT',{content:state.draft,revision:state.chat.revision,chat_id:conversationId,folder_id:state.chat.meta.folder,independent:false});
-        await chatApi('/drafts/'+encodeURIComponent(state.recoveryId),'DELETE');
       }catch{setSavedNotice('The split draft recovery record could not be transferred safely. The floating pane is still open.');return;}
     }
     if(splitChatIdsRef.current[index]!==conversationId){setSavedNotice('The split layout changed while the pane was moving. The pane remains open.');return;}
@@ -1192,6 +1191,10 @@ function App() {
       const meta={...state.chat.meta,provider_preference:state.providerPreference,preferred_model:state.model===AUTO_LOCAL_MODEL_CHOICE?state.chat.meta.preferred_model:state.model,auto_model:state.model===AUTO_LOCAL_MODEL_CHOICE};
       const tab:WorkspaceTab={...emptyWorkspaceTab(id,state.chat.meta.folder),workspaceId:virtualWorkspaceRegistry.activeWorkspaceId,title:state.chat.title,chat:{...state.chat,messages:[...state.messages]},messages:incomingMessages,meta,temporary:false,pinned:false,groupId,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,page:'chat',chatPanel:true,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.messages],scrollTop:state.scrollTop};
       replaceTabs(orderWorkspaceTabs([...tabsRef.current,tab],tabGroups));targetId=id;
+    }
+    if(state.recoveryId){
+      try{await chatApi('/drafts/'+encodeURIComponent(state.recoveryId),'DELETE');}
+      catch{setSavedNotice('The destination is ready, but split draft cleanup failed. The floating pane remains open with its recovery copy. Retry the move after checking draft recovery.');return;}
     }
     clearSplitDraftRecoveryId(localStorage,conversationId);
     setFloatingSplitPanes(current=>{const next={...current};delete next[conversationId];return next;});

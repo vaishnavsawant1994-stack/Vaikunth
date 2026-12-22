@@ -33,6 +33,20 @@ test('dashboard floating dock returns to Chat without bypassing navigation guard
   assert.ok(main.includes('<WorkspacePanelDockControls panelId={panel.id}'));
 });
 
+test('floating pane transfer keeps its recovery copy until the destination is prepared',()=>{
+  const start=main.indexOf('async function moveFloatingPaneToTab(');
+  const end=main.indexOf('\n  function swapSplitPane(',start);
+  assert.ok(start>=0&&end>start,'transfer handler exists');
+  const transfer=main.slice(start,end);
+  const promote=transfer.indexOf("'/drafts/'+encodeURIComponent(conversationId),'PUT'");
+  const destination=transfer.indexOf('replaceTabs(orderWorkspaceTabs([...tabsRef.current,tab]');
+  const cleanup=transfer.indexOf("'/drafts/'+encodeURIComponent(state.recoveryId),'DELETE'");
+  const sourceClose=transfer.indexOf('closeSplitPane(index)');
+  assert.ok(promote>=0&&destination>promote&&cleanup>destination&&sourceClose>cleanup,
+    'promote recovery, prepare destination, remove split recovery, then close source');
+  assert.ok(transfer.includes('The destination is ready, but split draft cleanup failed. The floating pane remains open with its recovery copy.'));
+});
+
 
 test('module panels expose keyboard-accessible directional docking controls',()=>{
   const controls=readFileSync(new URL('../src/workspace-panel-dock-controls.tsx',import.meta.url),'utf8');
