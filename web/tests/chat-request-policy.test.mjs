@@ -57,3 +57,13 @@ test('Air AI refuses local context rather than silently switching providers',()=
   assert.equal(airContextConflict({local_only:true,auto_model:false,provider_preference:'air'},false,false,false,false),true);
   assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},true,false,false,false),true);
 });
+
+test('selected collaboration sources require local inference and reject Air AI',()=>{
+  const selectedChatIds=['synthetic-source-chat'];
+  assert.deepEqual(chatInferencePolicy({local_only:false,auto_model:false,provider_preference:'default'},false,selectedChatIds.length>0),{
+    local_only:true,
+    auto_select_local_model:false,
+    provider_preference:'local',
+  });
+  assert.equal(airContextConflict({local_only:false,auto_model:false,provider_preference:'air'},false,false,false,selectedChatIds.length>0),true);
+});
