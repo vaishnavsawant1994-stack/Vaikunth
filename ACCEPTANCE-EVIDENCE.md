@@ -210,3 +210,10 @@ Older dated entries above that say CHAT-M remains Partial are historical checkpo
 ## VUWE-R089 delayed Web response ownership
 
 - Current source `08096d0`; isolated Web profile `.local/qa-vuwe-r089-web`; actual local Ollama response. A controlled 10-second network delay held one synthetic request while switching to another Chat tab. The request and response remained in the sender tab; the other conversation stayed unchanged. HTTP 200 after 11.4 seconds. Screenshot: `output/playwright/vuwe-r089-web-delayed-request-origin-2026-12-22.png`. This accepts ordinary Web tab ownership only; installed/native transfer, detached lifecycle, and the full R089 matrix remain open.
+
+
+## VUWE-R089 delayed Web floating response transfer and dirty-state fix
+
+- Current-source isolated Chromium profile `.local/qa-vuwe-r089-fix-web`, actual local Ollama `qwen2.5:0.5b-instruct`. Started a synthetic response in a split Chat, floated the pane, queued `Move to tab` while the request was running, and observed completion in the originating existing tab. The resulting UI reported `4 loaded; 2 saved; unsaved changes` under Manual save. The second canonical Chat did not receive the prompt or response.
+- Screenshot: `output/playwright/vuwe-r089-web-floating-inflight-move-after-fix-2026-12-22.png`. Isolated SQLite read-only check: integrity `ok`, 0 FK violations, 2 canonical Chats and 2 saved messages each; the moved response remained unsaved. Focused transfer suite **10/10**, full frontend suite **346/346**, TypeScript/Vite build passed.
+- This evidence applies to current-source Web and this one successful in-flight transfer/manual-save path only. Native/installed transfer, cancelled or failed requests, autosave conflicts, detached lifecycle and the full R089 matrix remain open.

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {hasConversationChanges} from '../src/chat-state.ts';
 import {floatingPaneCanDetach,floatingPaneCanMoveToTab,floatingPaneTabMoveAction,mergeSplitPaneTransferMessages,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
+
+const mainSource=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
+const splitPaneSource=readFileSync(new URL('../src/split-chat-pane.tsx',import.meta.url),'utf8');
 
 test('a floating pane cannot move to a tab while inference, saving, or paging is active',()=>{
   for(const blocked of [
@@ -25,6 +30,18 @@ test('pane transfer merges unsaved rows by stable message ID without duplicate r
   assert.deepEqual(mergeSplitPaneTransferMessages(loaded,unsaved),[
     {id:'m1',content:'saved'},{id:'m2',content:'edited'},{id:'m3',content:'new'},
   ]);
+});
+
+test('moving a floating response keeps the canonical saved-page baseline and remains dirty',()=>{
+  const saved=[{id:'u1',role:'user',content:'saved question'},{id:'a1',role:'assistant',content:'saved answer'}];
+  const loaded=[...saved,{id:'u2',role:'user',content:'new question'},{id:'a2',role:'assistant',content:'unsaved response'}];
+  const meta={folder:'',summary:'',favorite:false};
+  const transferred=mergeSplitPaneTransferMessages(loaded,[loaded[2],loaded[3]]);
+  assert.equal(hasConversationChanges(transferred,saved,meta,{...meta}),true);
+  assert.equal((mainSource.match(/historySnapshot:\[\.\.\.state\.chat\.messages\]/g)||[]).length,2);
+  assert.equal(mainSource.includes('historySnapshot:[...state.messages]'),false);
+  assert.equal(splitPaneSource.includes('onMoveToTab({chat:{...chat,messages:[...chat.messages]}'),true);
+  assert.equal(splitPaneSource.includes('onMoveToTab({chat:{...chat,messages:[...messages]}'),false);
 });
 
 test('native detach additionally waits for unsaved message rows',()=>{

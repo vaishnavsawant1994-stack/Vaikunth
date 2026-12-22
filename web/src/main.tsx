@@ -1234,12 +1234,12 @@ function App() {
       targetId=existing.id;
       if(disposition==='use-floating-pane'){
         const meta={...state.chat.meta,provider_preference:state.providerPreference,preferred_model:state.model===AUTO_LOCAL_MODEL_CHOICE?state.chat.meta.preferred_model:state.model,auto_model:state.model===AUTO_LOCAL_MODEL_CHOICE};
-        updateWorkspaceTab(existing.id,{title:state.chat.title,chat:{...state.chat,messages:[...state.messages]},messages:incomingMessages,meta,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.messages],scrollTop:state.scrollTop});
+        updateWorkspaceTab(existing.id,{title:state.chat.title,chat:{...state.chat,messages:[...state.chat.messages]},messages:incomingMessages,meta,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.chat.messages],scrollTop:state.scrollTop});
       }
     }else{
       const id=crypto.randomUUID(),groupId=tabGroups.some(group=>group.id===selectedTabGroupId)?selectedTabGroupId:'';
       const meta={...state.chat.meta,provider_preference:state.providerPreference,preferred_model:state.model===AUTO_LOCAL_MODEL_CHOICE?state.chat.meta.preferred_model:state.model,auto_model:state.model===AUTO_LOCAL_MODEL_CHOICE};
-      const tab:WorkspaceTab={...emptyWorkspaceTab(id,state.chat.meta.folder),workspaceId:virtualWorkspaceRegistry.activeWorkspaceId,title:state.chat.title,chat:{...state.chat,messages:[...state.messages]},messages:incomingMessages,meta,temporary:false,pinned:false,groupId,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,page:'chat',chatPanel:true,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.messages],scrollTop:state.scrollTop};
+      const tab:WorkspaceTab={...emptyWorkspaceTab(id,state.chat.meta.folder),workspaceId:virtualWorkspaceRegistry.activeWorkspaceId,title:state.chat.title,chat:{...state.chat,messages:[...state.chat.messages]},messages:incomingMessages,meta,temporary:false,pinned:false,groupId,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,page:'chat',chatPanel:true,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.chat.messages],scrollTop:state.scrollTop};
       replaceTabs(orderWorkspaceTabs([...tabsRef.current,tab],tabGroups));targetId=id;
     }
     if(state.recoveryId){
