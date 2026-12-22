@@ -2415,6 +2415,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn qa_profile_root_is_applied_before_tauri_build() {
+        let root = std::env::temp_dir().join(format!(
+            "vaikunth-qa-profile-test-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let context = context_with_qa_profile(
+            tauri::generate_context!(),
+            Some(root.clone().into_os_string()),
+        )
+        .expect("clean absolute QA profile root must configure the Tauri context");
+
+        assert_eq!(
+            context.config().app.app_directories_override,
+            Some(tauri::utils::config::AppDirectoriesOverride::Root(
+                root.clone()
+            ))
+        );
+        assert!(root.is_dir());
+        std::fs::remove_dir_all(root).expect("temporary QA profile directory must be removable");
+    }
+
     #[cfg(windows)]
     #[test]
     fn native_vision_frame_encoder_returns_bounded_jpeg_and_rejects_invalid_frames() {
