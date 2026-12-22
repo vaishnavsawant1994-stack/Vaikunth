@@ -23,6 +23,20 @@ test('control centre keeps bounded session-only request metadata and replaces du
   assert.equal(JSON.stringify(bounded).includes('prompt'),false);
 });
 
+test('control centre reports completed, failed and cancelled request receipts by origin without prompt content',()=>{
+  const context=controlCentreContextReceipt({context_retrieval:'bounded',context_window_messages:12,context_profile_included:false,context_citations:[{id:'knowledge-1',title:'Approved note',kind:'knowledge'}]});
+  const states=['completed','failed','cancelled'];
+  const history=states.map((state,index)=>({requestId:`request-${index}`,tabId:`tab-${index}`,conversationId:`conversation-${index}`,state,model:'qwen2.5:0.5b-instruct',provider:'local',durationMs:700+index,updatedAt:1000+index,context,retryEligibility:state==='failed'?'eligible':'not eligible'}));
+  const rows=history.reduce((result,row)=>appendControlCentreHistory(result,row),[]);
+  assert.deepEqual(rows.map(row=>({state:row.state,conversationId:row.conversationId,model:row.model,provider:row.provider,durationMs:row.durationMs,retryEligibility:row.retryEligibility,windowMessages:row.context.windowMessages,citationId:row.context.citations[0].id})),[
+    {state:'completed',conversationId:'conversation-0',model:'qwen2.5:0.5b-instruct',provider:'local',durationMs:700,retryEligibility:'not eligible',windowMessages:12,citationId:'knowledge-1'},
+    {state:'failed',conversationId:'conversation-1',model:'qwen2.5:0.5b-instruct',provider:'local',durationMs:701,retryEligibility:'eligible',windowMessages:12,citationId:'knowledge-1'},
+    {state:'cancelled',conversationId:'conversation-2',model:'qwen2.5:0.5b-instruct',provider:'local',durationMs:702,retryEligibility:'not eligible',windowMessages:12,citationId:'knowledge-1'},
+  ]);
+  assert.equal(JSON.stringify(rows).includes('prompt'),false);
+  assert.equal(JSON.stringify(rows).includes('response'),false);
+});
+
 test('control centre attributes active and queued requests to their originating tabs without content',()=>{
   const rows=controlCentreRequestRows(
     {requestId:'request-a',tabId:'tab-a',model:'qwen-local',provider:'local',startedAt:8000},
