@@ -317,6 +317,21 @@ fn detached_chat_cleanup_id_on_destroy(
     detached_chat_id_from_label(label)
 }
 
+fn run_on_main_thread<T, F>(app: &tauri::AppHandle, task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let _ = sender.send(task());
+    })
+    .map_err(|error| format!("Could not schedule native window creation: {error}"))?;
+    receiver
+        .recv_timeout(Duration::from_secs(15))
+        .map_err(|_| "Timed out waiting for native window creation.".to_string())
+}
+
 fn detached_chat_draft_ack_allowed(window_label: &str, requested_id: &str) -> bool {
     let Some(window_id) = detached_chat_id_from_label(window_label) else {
         return false;
@@ -486,23 +501,38 @@ async fn desktop_open_chat_window(
         }
         return Err(error);
     }
-    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()));
-    #[cfg(target_os = "windows")]
-    let builder = builder.additional_browser_args(WINDOWS_SCREEN_CAPTURE_BROWSER_ARGS);
-    let window = builder
-        .title(format!("Vaikunth — {title}"))
-        .inner_size(900.0, 720.0)
-        .min_inner_size(640.0, 520.0)
-        .center()
-        .resizable(true)
-        .build()
-        .map_err(|_| {
+    let build_app = app.clone();
+    let build_label = label.clone();
+    let build_result = run_on_main_thread(&app, move || {
+        let builder = WebviewWindowBuilder::new(
+            &build_app,
+            &build_label,
+            WebviewUrl::App("index.html".into()),
+        );
+        #[cfg(target_os = "windows")]
+        let builder = builder.additional_browser_args(WINDOWS_SCREEN_CAPTURE_BROWSER_ARGS);
+        builder
+            .title(format!("Vaikunth — {title}"))
+            .inner_size(900.0, 720.0)
+            .min_inner_size(640.0, 520.0)
+            .center()
+            .resizable(true)
+            .build()
+            .map_err(|error| error.to_string())
+    });
+    let window = match build_result {
+        Ok(Ok(window)) => window,
+        Ok(Err(error)) | Err(error) => {
+            eprintln!("[Vaikunth] detached Chat window creation failed: {error}");
             if let Ok(mut entries) = drafts.0.lock() {
                 entries.remove(&id);
             }
             let _ = update_detached_chat_session(&app, &id, false);
-            "Windows could not create the detached Chat window.".to_string()
-        })?;
+            return Err(format!(
+                "Windows could not create the detached Chat window: {error}"
+            ));
+        }
+    };
     restore_detached_window(&app, &window);
     Ok(())
 }
