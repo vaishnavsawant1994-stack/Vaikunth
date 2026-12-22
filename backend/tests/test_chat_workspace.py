@@ -2010,6 +2010,39 @@ def test_explicit_collaboration_sources_are_bounded_and_scope_authorized(api,mon
     with pytest.raises(main.HTTPException) as too_many:
         scoped_context(current['id'],True,selected_chat_ids=[str(uuid.uuid4()) for _ in range(4)])
     assert too_many.value.status_code==422
+
+def test_hybrid_workspace_chat_sources_require_exact_folder_project_and_task_scope(api):
+    """The source picker used beside workspace panels exposes only exact-scope Chats."""
+    folder_a=folder(api,'Hybrid authorization Alpha')
+    folder_b=folder(api,'Hybrid authorization Beta')
+    project_a=link(api,'project','Hybrid authorization Project A')
+    project_b=link(api,'project','Hybrid authorization Project B')
+    task_a=link(api,'task','Hybrid authorization Task A')
+    task_b=link(api,'task','Hybrid authorization Task B')
+    scope={'folder':folder_a['id'],'project':project_a,'task':task_a}
+    current=create(api,'Hybrid authorization current',scope)
+    allowed=create(api,'Hybrid authorization allowed source',scope)
+    wrong_folder=create(api,'Hybrid authorization wrong folder',{'folder':folder_b['id'],'project':project_a,'task':task_a})
+    wrong_project=create(api,'Hybrid authorization wrong project',{'folder':folder_a['id'],'project':project_b,'task':task_a})
+    wrong_task=create(api,'Hybrid authorization wrong task',{'folder':folder_a['id'],'project':project_a,'task':task_b})
+
+    listed=api.get(P+'/collaboration/sources',params={'chat_id':current['id']})
+    assert listed.status_code==200,listed.text
+    visible={item['id'] for item in listed.json()['sources']}
+    assert allowed['id'] in visible
+    assert current['id'] not in visible
+    assert {wrong_folder['id'],wrong_project['id'],wrong_task['id']}.isdisjoint(visible)
+    assert all('content' not in item for item in listed.json()['sources'])
+
+    preferences=api.get('/api/setup/preferences').json()
+    preferences['context_enabled']=True
+    assert api.put('/api/setup/preferences',json=preferences).status_code==200
+    accepted=scoped_context(current['id'],True,selected_chat_ids=[allowed['id']])
+    assert any(item['id'].startswith(allowed['id']+':') for item in accepted['references'])
+    for forbidden in (wrong_folder,wrong_project,wrong_task):
+        with pytest.raises(main.HTTPException) as mismatch:
+            scoped_context(current['id'],True,selected_chat_ids=[forbidden['id']])
+        assert mismatch.value.status_code==403
 def test_local_context_rejects_non_loopback_before_semantic_embedding(api,monkeypatch):
     from backend.ai_setup import Selection
     scope=folder(api,'Non-loopback semantic retrieval')
