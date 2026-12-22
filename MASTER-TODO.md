@@ -138,3 +138,9 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 ## 2026-12-22 - Integrated regression after PDF preview change
 
 - [x] `scripts/test-all.ps1`: 586 backend / 345 frontend, TypeScript, Vite; current source passed. Native/installed UI acceptance remains open.
+
+## 2026-12-22 - VUWE ordinary Web PDF preview acceptance
+
+- [x] Actual isolated Web UI uploaded a synthetic PDF, opened its Poppler raster page, removed it while the preview was open, and verified the preview closed and the managed-file list returned to 0. This caught and fixed stale preview state on deletion.
+- [x] Isolated SQLite integrity `ok`; foreign-key violations 0; attachments, private attachments, records, and deletion-cleanup rows all 0 after removal.
+- [ ] R080/R082 remain Partial: protected-folder preview UI, native/installed behavior, full cross-surface threat matrix, native window-close cleanup, and malicious-content-to-Agent action isolation remain.
