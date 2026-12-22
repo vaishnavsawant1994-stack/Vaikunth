@@ -183,6 +183,38 @@ def validate_pdf_content(data):
     except ValueError:raise
     except Exception as exc:raise ValueError('Invalid or unsupported PDF structure.') from exc
 
+def render_pdf_page_preview(data,page):
+    """Render one validated PDF page to a bounded PNG instead of loading PDF bytes in a WebView."""
+    from pypdf import PdfReader
+    if not isinstance(data,(bytes,bytearray)) or len(data)>MAX_ATTACHMENT:
+        raise HTTPException(413,'PDF exceeds the attachment size limit.')
+    if not isinstance(page,int) or isinstance(page,bool) or page<1 or page>MAX_PDF_PAGES:
+        raise HTTPException(422,'Choose a PDF page from 1 to 200.')
+    try:
+        reader=PdfReader(io.BytesIO(data),strict=True,root_object_recovery_limit=1000,xref_stream_maximum_entries=100_000,xref_rebuild_maximum_entries=100_000)
+        if reader.is_encrypted:raise HTTPException(422,'Password-encrypted PDFs cannot be previewed.')
+        if len(reader.pages)>MAX_PDF_PAGES:raise HTTPException(413,'PDF exceeds the 200-page preview limit.')
+        if page>len(reader.pages):raise HTTPException(422,'The selected PDF page does not exist.')
+        stream=reader.pages[page-1].get_contents()
+        if stream and len(stream.get_data())>MAX_PDF_PAGE_STREAM:raise HTTPException(413,'PDF page content exceeds the preview limit.')
+    except HTTPException:raise
+    except Exception as exc:raise HTTPException(422,'Invalid or unsupported PDF structure.') from exc
+    executable=pdf_renderer_executable()
+    if not executable:raise HTTPException(503,'Local PDF preview requires the Poppler renderer.')
+    try:
+        with tempfile.TemporaryDirectory(prefix='vaikunth-pdf-preview-') as temporary:
+            prefix=Path(temporary)/'page'
+            rendered=subprocess.run([executable,'-f',str(page),'-l',str(page),'-singlefile','-png','-r','120','-scale-to','2000','-',str(prefix)],input=data,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10,check=False)
+            image_path=prefix.with_suffix('.png')
+            if rendered.returncode!=0 or not image_path.is_file():raise HTTPException(422,'The selected PDF page could not be rendered.')
+            if image_path.stat().st_size>15_000_000:raise HTTPException(413,'Rendered PDF page exceeds the preview size limit.')
+            image=image_path.read_bytes()
+            try:validate_image_content(image)
+            except ValueError as exc:raise HTTPException(422,'The PDF renderer returned an invalid preview image.') from exc
+            return image
+    except subprocess.TimeoutExpired as exc:raise HTTPException(422,'PDF page rendering exceeded its time limit.') from exc
+    except OSError as exc:raise HTTPException(503,'The local PDF renderer could not be started.') from exc
+
 def valid_attachment_content(ext,data):
     signatures={'.png':lambda b:b.startswith(b'\x89PNG\r\n\x1a\n'),'.jpg':lambda b:b.startswith(b'\xff\xd8\xff'),'.jpeg':lambda b:b.startswith(b'\xff\xd8\xff'),'.webp':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WEBP','.gif':lambda b:b.startswith((b'GIF87a',b'GIF89a')),'.pdf':lambda b:b.startswith(b'%PDF-'),'.wav':lambda b:len(b)>=12 and b[:4]==b'RIFF' and b[8:12]==b'WAVE','.mp3':lambda b:b.startswith(b'ID3') or len(b)>1 and b[0]==0xff and b[1]&0xe0==0xe0,'.mp4':lambda b:len(b)>=12 and b[4:8]==b'ftyp','.docx':lambda b:b.startswith(b'PK\x03\x04'),'.xlsx':lambda b:b.startswith(b'PK\x03\x04'),'.pptx':lambda b:b.startswith(b'PK\x03\x04')}
     check=signatures.get(ext)
@@ -955,6 +987,22 @@ def attachment_file(ident:str,request:Request,download:bool):
 @router.get('/files/{ident}/content')
 def preview_attachment(ident:str,request:Request):return attachment_file(ident,request,False)
 
+@router.get('/files/{ident}/preview')
+def preview_attachment_pdf_page(ident:str,request:Request,page:int=1):
+    voice.guard(request)
+    with db() as c:
+        row=c.execute('SELECT id,media_type,storage_name,size,sha256,encrypted FROM attachments WHERE id=?',(ident,)).fetchone()
+    if not row:raise HTTPException(404,'Attachment not found.')
+    if row['media_type']!='application/pdf':raise HTTPException(415,'Only PDF attachments use the safe page-preview route.')
+    try:path=attachment_path(row['storage_name'])
+    except ValueError as exc:raise HTTPException(409,'Attachment storage reference is invalid.') from exc
+    if not path.is_file():raise HTTPException(410,'Attachment data is missing.')
+    try:data=attachment_crypto.decrypt(row['id'],path.read_bytes()) if row['encrypted'] else path.read_bytes()
+    except (OSError,ValueError) as exc:raise HTTPException(409,'Attachment could not be decrypted or failed integrity validation.') from exc
+    if len(data)!=row['size'] or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),row['sha256']):raise HTTPException(409,'Attachment integrity validation failed.')
+    image=render_pdf_page_preview(data,page)
+    return Response(image,media_type='image/png',headers={'Content-Disposition':'inline; filename="pdf-page-preview.png"','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+
 @router.get('/files/{ident}/download')
 def download_attachment(ident:str,request:Request):return attachment_file(ident,request,True)
 
@@ -1087,6 +1135,31 @@ def list_private_chat_attachments(chat_id:str,request:Request,response:Response)
 
 @router.get('/chat-private/files/{ident}/content')
 def preview_private_chat_attachment(ident:str,request:Request):return private_attachment_file(ident,request,False)
+
+@router.get('/chat-private/files/{ident}/preview')
+def preview_private_chat_attachment_pdf_page(ident:str,request:Request,response:Response,page:int=1):
+    response.headers['Cache-Control']='no-store'
+    try:
+        voice.guard(request)
+        if len(ident)>64:raise HTTPException(404,'Protected attachment not found.')
+        with db() as c:
+            row=c.execute('SELECT id,chat_id,folder_id,storage_name,size,metadata FROM private_attachments WHERE id=?',(ident,)).fetchone()
+        if not row:raise HTTPException(404,'Protected attachment not found.')
+        key_folder_id,key=private_chat_attachment_context(row['chat_id'])
+        if key_folder_id!=row['folder_id']:raise HTTPException(409,'The protected chat moved to a different key scope; relink or restore the attachment from a verified backup.')
+        metadata=private_attachment_metadata(row,key)
+        if metadata['media_type']!='application/pdf':raise HTTPException(415,'Only PDF attachments use the safe page-preview route.')
+        try:path=attachment_path(row['storage_name'])
+        except ValueError as exc:raise HTTPException(409,'Protected attachment storage reference is invalid.') from exc
+        if not path.is_file():raise HTTPException(410,'Protected attachment data is missing.')
+        try:data=chat_private.unseal_attachment(row['folder_id'],row['id'],path.read_bytes(),key)
+        except (OSError,ValueError) as exc:raise HTTPException(409,'Protected attachment could not be decrypted or failed authentication.') from exc
+        if len(data)!=row['size'] or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),metadata['sha256']):raise HTTPException(409,'Protected attachment integrity validation failed.')
+        image=render_pdf_page_preview(data,page)
+        return Response(image,media_type='image/png',headers={'Content-Disposition':'inline; filename="protected-pdf-page-preview.png"','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+    except HTTPException as exc:
+        headers=dict(exc.headers or {});headers['Cache-Control']='no-store'
+        raise HTTPException(exc.status_code,exc.detail,headers=headers) from exc
 
 @router.get('/chat-private/files/{ident}/download')
 def download_private_chat_attachment(ident:str,request:Request):return private_attachment_file(ident,request,True)

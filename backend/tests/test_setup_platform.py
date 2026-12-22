@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from PIL import Image
 from datetime import datetime, timedelta, timezone
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from backend import main, setup_platform as s, ai_setup, voice
 
@@ -671,11 +672,61 @@ def make_text_pdf(text):
     data.extend(f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode())
     return bytes(data)
 
+def test_pdf_page_preview_with_installed_poppler_returns_valid_png():
+    if not s.pdf_renderer_executable():pytest.skip('Poppler is not installed in this environment.')
+    image=s.render_pdf_page_preview(make_text_pdf('Vaikunth local raster preview'),1)
+    assert image.startswith(b'\x89PNG\r\n\x1a\n') and len(image)<15_000_000
+    with Image.open(io.BytesIO(image)) as rendered:
+        assert rendered.format=='PNG' and rendered.width<=2000 and rendered.height<=2000
+
 def test_managed_pdf_extracts_embedded_text_for_local_search(c):
     uploaded=c.post('/api/setup/files',files={'file':('notes.pdf',make_text_pdf('Vaikunth searchable PDF phrase'),'application/pdf')})
     assert uploaded.status_code==201,uploaded.text
     record=c.get('/api/setup/records',params={'module':'knowledge','query':'searchable PDF'}).json()['records'][0]
     assert record['id']==uploaded.json()['record_id'] and 'Vaikunth searchable PDF phrase' in record['content']
+
+def test_pdf_page_preview_renders_bounded_png_with_poppler_input_isolated_to_temp_path(monkeypatch):
+    pdf=make_text_pdf('Synthetic safe PDF preview')
+    png=io.BytesIO();Image.new('RGB',(8,6),'white').save(png,format='PNG');expected=png.getvalue();calls=[]
+    monkeypatch.setattr(s,'pdf_renderer_executable',lambda:'pdftoppm.exe')
+    def run(args,**kwargs):
+        calls.append((args,kwargs));Path(args[-1]).with_suffix('.png').write_bytes(expected)
+        return SimpleNamespace(returncode=0,stdout=b'')
+    monkeypatch.setattr(s.subprocess,'run',run)
+    rendered=s.render_pdf_page_preview(pdf,1)
+    assert rendered==expected and len(calls)==1
+    args,kwargs=calls[0]
+    assert args[1:6]==['-f','1','-l','1','-singlefile'] and kwargs['input']==pdf and kwargs['timeout']==10
+    assert kwargs['stdout'] is s.subprocess.DEVNULL and kwargs['stderr'] is s.subprocess.DEVNULL
+    with pytest.raises(HTTPException):s.render_pdf_page_preview(pdf,0)
+    with pytest.raises(HTTPException):s.render_pdf_page_preview(pdf,2)
+    monkeypatch.setattr(s,'MAX_ATTACHMENT',len(pdf)-1)
+    with pytest.raises(HTTPException):s.render_pdf_page_preview(pdf,1)
+
+def test_managed_pdf_page_preview_returns_raster_png_instead_of_pdf(c,monkeypatch):
+    uploaded=c.post('/api/setup/files',files={'file':('notes.pdf',make_text_pdf('Safe preview route'),'application/pdf')})
+    assert uploaded.status_code==201,uploaded.text
+    image=b'validated synthetic PNG bytes'
+    seen=[]
+    monkeypatch.setattr(s,'render_pdf_page_preview',lambda data,page:(seen.append((data,page)) or image))
+    response=c.get(f"/api/setup/files/{uploaded.json()['id']}/preview",params={'page':1})
+    assert response.status_code==200 and response.content==image
+    assert response.headers['content-type']=='image/png' and response.headers['x-content-type-options']=='nosniff'
+    assert response.headers['cache-control']=='no-store' and 'inline;' in response.headers['content-disposition']
+    assert seen==[(make_text_pdf('Safe preview route'),1)]
+
+def test_protected_pdf_page_preview_rechecks_folder_unlock(c,monkeypatch):
+    folder,chat=make_protected_chat(c,'Synthetic protected raster preview')
+    uploaded=c.post(f"/api/setup/chat-private/chats/{chat['id']}/files",files={'file':('private.pdf',make_text_pdf('Protected preview route'),'application/pdf')})
+    assert uploaded.status_code==201,uploaded.text
+    image=b'validated protected PNG bytes'
+    monkeypatch.setattr(s,'render_pdf_page_preview',lambda data,page:image)
+    path=f"/api/setup/chat-private/files/{uploaded.json()['id']}/preview"
+    response=c.get(path,params={'page':1})
+    assert response.status_code==200 and response.content==image and response.headers['content-type']=='image/png'
+    assert c.post(f"/api/chat-workspace/folders/{folder['id']}/lock").status_code==200
+    locked=c.get(path,params={'page':1})
+    assert locked.status_code==423 and locked.headers['cache-control']=='no-store'
 
 def test_scanned_pdf_uses_bounded_local_ocr_for_search(c,monkeypatch):
     image=io.BytesIO();Image.new('RGB',(32,24),'white').save(image,format='PNG');png=image.getvalue();calls=[]

@@ -131,3 +131,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 - [x] Close private-folder event channels when their final local subscriber leaves; preserve cross-window invalidation and fallback.
 - [ ] R082 native window-close cleanup and malicious-file/Agent action-isolation matrix remains open.
+## 2026-12-22 - Safe PDF preview hardening
+
+- [x] Route ordinary and protected PDF previews through bounded local rasterization; validate scope and locked-folder access; return a PNG instead of loading PDF bytes into a WebView iframe.
+- [ ] R080/R082: actual Web and native installed preview interaction, the complete folder/context/backup/Agent threat matrix, native window-close cleanup, and file-content action-isolation remain open.
