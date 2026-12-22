@@ -206,3 +206,7 @@ Older dated entries above that say CHAT-M remains Partial are historical checkpo
 
 - `scripts/test-all.ps1` passed **586 backend tests** and **345 frontend tests**, full TypeScript checking, and Vite production build (**718.83 kB JS / 209.14 kB gzip**; existing large-chunk advisory). `pip check` reported no broken requirements; the stale ignored `~ip-26.3.dist-info` warning remains.
 - This verifies current local source regressions, not real Web/native preview interaction or final v0.8 qualification.
+
+## VUWE-R089 delayed Web response ownership
+
+- Current source `08096d0`; isolated Web profile `.local/qa-vuwe-r089-web`; actual local Ollama response. A controlled 10-second network delay held one synthetic request while switching to another Chat tab. The request and response remained in the sender tab; the other conversation stayed unchanged. HTTP 200 after 11.4 seconds. Screenshot: `output/playwright/vuwe-r089-web-delayed-request-origin-2026-12-22.png`. This accepts ordinary Web tab ownership only; installed/native transfer, detached lifecycle, and the full R089 matrix remain open.
