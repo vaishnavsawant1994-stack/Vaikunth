@@ -5,7 +5,7 @@
 ## Current phase counts
 
 - CHAT: **15/16 accepted**, 1 pending (CHAT-P). CHAT-A through CHAT-O are accepted for their defined phase scopes; CHAT-O is accepted for the v0.7.0 native/installer scope.
-- VUAE: **93/93 registered requirements accepted**, 0 partial, 0 pending item rows. Package scope: **8 accepted, 3 partial, 1 pending**. VUAE-01 through VUAE-07 and VUAE-10 are accepted; VUAE-08/11/12 remain partial; VUAE-09 is pending because its connected-service package requirements are not defined. VUAE-07 installed local-memory/privacy evidence is recorded in the tracker and register. Exact-source CI Run `50932675979` passed for source commit `61b604b`; no application source changed for this documentation closeout. Accepted item rows do not imply unrelated package completion.
+- VUAE: **95/95 registered requirements accepted**, 0 partial, 0 pending item rows. Package scope: **9 accepted, 2 partial, 1 pending**. VUAE-01 through VUAE-08 and VUAE-10 are accepted; VUAE-11/12 remain partial; VUAE-09 is pending because its connected-service package requirements are not defined. VUAE-07 local-memory/privacy and VUAE-08 bounded app-launch evidence are recorded in the tracker and register. Exact-source CI Run `50932675979` passed for source commit `61b604b`; no application source changed for these documentation closeouts. Accepted item rows do not imply unrelated package completion.
 - VUWE: **37/93 reconstructed requirements accepted**, 7 partial, 49 not accepted. VUWE-R049 and VUWE-R050 are accepted on isolated current-source Web and Native evidence; VUWE-R051 remains accepted. The 93 IDs are reconstructed tracking rows, not a recovered original register.
 - These are different registers; do not add them into an unverified major-package aggregate.
 
