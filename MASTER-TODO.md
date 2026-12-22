@@ -102,7 +102,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 - Synthetic records were purged through the Chat API. Disposable DB integrity `ok`, foreign-key violations 0; test ports closed. R033 remains Partial for request-lifecycle combinations, draft-recovery record transfer, restart restoration and native/installed acceptance.
 
 
-## 2026-12-22 VUWE-R033 durable draft transfer
+## 2026-12-22 VUWE-R033 durable draft and browser reload transfer
 
-- Actual isolated Web recovery-enabled transfer passed: split draft was durably saved under a unique split recovery ID, then promoted to the canonical Chat-ID recovery key on Float then Move to tab; exact draft and the 50-loaded/1,000-saved history window remained, and the split key was cleared. Page errors 0; synthetic data removed; disposable DB integrity `ok`, FK violations 0; recovery preference reset off.
-- R033 remains Partial for queued/running/cancel/retry combinations, restart/workspace restoration, and native/installed acceptance. No package closure inferred.
+- Actual isolated Web recovery-enabled acceptance passed: split draft was durably saved under a unique split recovery ID; after browser reload the split returned with the 50-loaded/1,000-saved history window and exact draft. Float then Move to tab promoted the draft to the canonical Chat-ID recovery key, cleared the split key, and preserved draft/history. Page errors 0; synthetic data removed; disposable DB integrity `ok`, FK violations 0; recovery/tab restoration preferences reset off.
+- R033 remains Partial for queued/running/cancel/retry combinations, native restart and installed acceptance. No package closure inferred.
