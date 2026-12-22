@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dockArrangement,dockPanelOrder,retainWorkspacePanelOrder} from '../src/workspace-docking.ts';
+import {dockArrangement,dockDirectionAt,dockPanelOrder,retainWorkspacePanelOrder} from '../src/workspace-docking.ts';
+
+test('pointer docking selects the nearest target edge and rejects invalid geometry',()=>{
+ const bounds={left:10,top:20,width:200,height:100};
+ assert.equal(dockDirectionAt(bounds,12,70),'left');
+ assert.equal(dockDirectionAt(bounds,208,70),'right');
+ assert.equal(dockDirectionAt(bounds,110,21),'top');
+ assert.equal(dockDirectionAt(bounds,110,119),'bottom');
+ assert.equal(dockDirectionAt(bounds,110,70),'left','center ties are deterministic');
+ assert.throws(()=>dockDirectionAt({...bounds,width:0},20,30));
+ assert.throws(()=>dockDirectionAt(bounds,Number.NaN,30));
+});
 
 test('floating pane docking places stable panel IDs on each side of its selected target',()=>{
  const original=['primary-a','split-b','split-c'];

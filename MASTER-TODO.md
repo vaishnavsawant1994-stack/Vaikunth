@@ -90,3 +90,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 ## 2026-12-22 R081 Web sub-scenario
 
 - Two actual same-origin Chromium pages on current source each subscribed to protected-folder invalidation. One announcement produced exactly one sender callback and one peer callback. This is Web transport evidence only; no native locked-content or preview-revocation workflow was exercised. R081 remains Not accepted.
+
+## 2026-12-22 VUWE-R031 touch docking Web sub-scenario
+
+- Touch/pen panel docking now resolves valid active targets and rejects self-targets. Actual isolated Web touch-enabled acceptance docked Files to the left of Tasks and rejected a same-panel target without changing order. Frontend 343/343, TypeScript/Vite passed; the disposable DB stayed integrity-ok with zero records. R031 remains Partial pending native/installed acceptance.

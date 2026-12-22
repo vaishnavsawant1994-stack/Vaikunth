@@ -3,6 +3,16 @@ import type {ChatArrangement} from './workspace-grid.ts';
 export type DockDirection='left'|'right'|'top'|'bottom';
 export type DockablePanelRef={id:string};
 
+/** Select the closest workspace edge for a pointer position. */
+export function dockDirectionAt(bounds:{left:number;top:number;width:number;height:number},clientX:number,clientY:number):DockDirection{
+ if(![bounds.left,bounds.top,bounds.width,bounds.height,clientX,clientY].every(Number.isFinite)||bounds.width<=0||bounds.height<=0)throw new Error('A visible destination pane is required.');
+ const x=Math.max(0,Math.min(1,(clientX-bounds.left)/bounds.width));
+ const y=Math.max(0,Math.min(1,(clientY-bounds.top)/bounds.height));
+ const distances:[DockDirection,number][]=[['left',x],['right',1-x],['top',y],['bottom',1-y]];
+ distances.sort((a,b)=>a[1]-b[1]);
+ return distances[0][0];
+}
+
 /** Order immutable workspace panel references around a selected destination. */
 export function dockPanelOrder(panelIds:readonly string[],movingId:string,targetId:string,direction:DockDirection):string[]{
  if(new Set(panelIds).size!==panelIds.length)throw new Error('Workspace panel identities must be unique.');
