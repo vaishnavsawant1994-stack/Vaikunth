@@ -2,9 +2,9 @@
 
 Updated 2026-12-22. Statuses here refer only to the concrete requirements listed below. Package and release status remain separate.
 
-Current item totals: **91 Accepted, 0 Partial, 0 Pending** (91 tracked rows). Acceptance of an item does not imply every VUAE package or v0.8 qualification.
+Current item totals: **98 Accepted, 0 Partial, 0 Pending** (98 tracked rows; reconciled from the IDs actually present below). Acceptance of an item does not imply every VUAE package or v0.8 qualification.
 
-Current package matrix: **7 Accepted, 4 Partial, 1 Pending**. VUAE-01 is Accepted for its bounded approved scope; exact-source Windows CI Run `50932675979` passed. See `VUAE-DEVELOPMENT-TRACKER.md` for the package matrix and dated evidence.
+Current package matrix: **11 Accepted, 0 Partial, 1 Pending**. The package table in `VUAE-DEVELOPMENT-TRACKER.md` has 12 rows: VUAE-01–08 and VUAE-10–12 Accepted; VUAE-09 remains Pending because no connector provider, permissions, or executable workflow has been approved. Its missing scope is an external product decision; existing inert connection references are not executable integrations. Exact-source Windows CI Run `50932675979` passed for the accepted source slice. See the tracker for package evidence.
 
 | ID | Requirement | Status | Evidence / remaining work |
 |---|---|---|---|
