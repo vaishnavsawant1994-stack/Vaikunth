@@ -33,6 +33,8 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
    R062 has a prior isolated Web real-local-Qwen result with a navigable citation to the explicitly selected source; native citation and included-context inspection remain open. It is Partial; current row count is 43 Accepted / 27 Partial / 23 Not accepted.
    R063 now strips cross-chat IDs from Temporary/protected requests at queue and dispatch boundaries and rejects protected-folder source/destination references. Focused backend 3/3, context tests 5/5, frontend 339/339 and TypeScript/Vite pass. It remains Partial pending current-source Web/native interaction; current row count is 43 Accepted / 28 Partial / 22 Not accepted.
    R064 keeps explicit collaboration local-only, blocks Air AI with selected sources, and bounds serialized context. Focused frontend policy 8/8 and backend collaboration 2/2 pass. It remains Partial pending Web/native consent and budget interactions; current row count is 43 Accepted / 29 Partial / 21 Not accepted.
+   R065 has reviewable bounded Master Chat plans and participant validation (3 focused backend tests pass); Web/native plan review is pending. It is Partial; current row count is 43 Accepted / 30 Partial / 20 Not accepted.
+   R066–R068 have sequential authorized backend execution, persisted results, cancellation, and idempotent retry coverage (6 focused tests pass, synthetic model endpoint). Actual Web/native workflow and source navigation remain open; these rows are Partial and the current count is 43 Accepted / 33 Partial / 17 Not accepted.
 5. Reconcile approved Setup/everyday/roadmap requirements and finish integrated CHAT-P qualification only after dependencies close.
 
 ## Release gate

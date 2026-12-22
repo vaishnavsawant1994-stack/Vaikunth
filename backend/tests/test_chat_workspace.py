@@ -92,6 +92,30 @@ def test_master_workflow_runs_bounded_local_delegations_and_persists_results(api
     recovered=api.get('/api/chat-workspace/master-workflows/'+created.json()['id'])
     assert recovered.json()==result.json()
 
+def test_master_workflow_retry_reuses_failed_step_identity_without_duplication(api,monkeypatch):
+    monkeypatch.setattr(main.ai_setup,'available_ram_bytes',lambda:8*1024**3)
+    participant=create(api,'Retryable local research',meta={'local_only':True})
+    workflow=api.post('/api/chat-workspace/master-workflows',json={
+        'objective':'Review the synthetic source.', 'participant_chat_ids':[participant['id']],
+        'model':'qwen2.5:0.5b-instruct','subtasks':['Summarize its main evidence.']}).json()
+    chat_calls=[]
+    async def ollama(method,path,**kwargs):
+        if path=='/api/tags':return {'models':[{'name':'qwen2.5:0.5b-instruct','size':400_000_000}]}
+        chat_calls.append(kwargs['json'])
+        if len(chat_calls)==1:raise RuntimeError('synthetic endpoint interruption')
+        return {'message':{'content':'Recovered delegated result.'}}
+    monkeypatch.setattr(main,'ollama_request',ollama)
+
+    failed=api.post(f"/api/chat-workspace/master-workflows/{workflow['id']}/run")
+    assert failed.status_code==200 and failed.json()['steps'][0]['status']=='failed'
+    request_id=failed.json()['steps'][0]['request_id']
+    assert api.post(f"/api/chat-workspace/master-workflows/{workflow['id']}/steps/0/retry").status_code==200
+    retried=api.get('/api/chat-workspace/master-workflows/'+workflow['id']).json()
+    assert retried['steps'][0]['status']=='completed'
+    assert retried['steps'][0]['request_id']==request_id
+    assert retried['steps'][0]['reply']=='Recovered delegated result.'
+    assert len(retried['steps'])==1 and len(chat_calls)==2
+
 def test_master_workflow_cancels_only_the_selected_running_step(api,monkeypatch):
     from backend import master_chat
     participant=create(api,'Cancellable research',meta={'local_only':True})
