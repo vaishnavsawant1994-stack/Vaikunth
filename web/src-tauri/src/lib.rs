@@ -43,12 +43,20 @@ struct DockedChatEvent {
 }
 const DETACHED_CHAT_DRAFT_TTL: Duration = Duration::from_secs(60);
 
-fn take_detached_chat_draft(
+fn pending_detached_chat_draft(
     entries: &mut HashMap<String, (String, Instant)>,
     id: &str,
 ) -> Option<String> {
     entries.retain(|_, (_, created)| created.elapsed() < DETACHED_CHAT_DRAFT_TTL);
-    entries.remove(id).map(|(draft, _)| draft)
+    entries.get(id).map(|(draft, _)| draft.clone())
+}
+
+fn acknowledge_detached_chat_draft(
+    entries: &mut HashMap<String, (String, Instant)>,
+    id: &str,
+) -> bool {
+    entries.retain(|_, (_, created)| created.elapsed() < DETACHED_CHAT_DRAFT_TTL);
+    entries.remove(id).is_some()
 }
 struct RuntimeProcess {
     child: Option<Child>,
@@ -207,7 +215,7 @@ fn desktop_runtime_config(
             .0
             .lock()
             .ok()
-            .and_then(|mut entries| take_detached_chat_draft(&mut entries, id))
+            .and_then(|mut entries| pending_detached_chat_draft(&mut entries, id))
     });
     Ok(RuntimeConfig {
         api_base_url: runtime.base_url.clone(),
@@ -216,6 +224,27 @@ fn desktop_runtime_config(
         detached_chat_draft,
         keep_reminders_in_tray: keep_reminders.0.load(Ordering::Acquire),
     })
+}
+
+#[tauri::command]
+fn desktop_ack_detached_chat_draft(
+    window: WebviewWindow,
+    drafts: State<'_, DetachedChatDrafts>,
+    chat_id: String,
+) -> Result<(), String> {
+    if !detached_chat_draft_ack_allowed(window.label(), &chat_id) {
+        return Err(
+            "A detached Chat can acknowledge only its own canonical conversation draft.".into(),
+        );
+    }
+    let window_id = detached_chat_id_from_label(window.label())
+        .ok_or_else(|| "Only a detached Chat can acknowledge its transferred draft.".to_string())?;
+    let mut entries = drafts
+        .0
+        .lock()
+        .map_err(|_| "Detached Chat draft transfer is unavailable.".to_string())?;
+    acknowledge_detached_chat_draft(&mut entries, &window_id);
+    Ok(())
 }
 
 fn keep_reminders_in_tray_file(
@@ -266,6 +295,16 @@ fn detached_chat_id_from_label(label: &str) -> Option<String> {
     uuid::Uuid::parse_str(id)
         .ok()
         .map(|parsed| parsed.to_string())
+}
+
+fn detached_chat_draft_ack_allowed(window_label: &str, requested_id: &str) -> bool {
+    let Some(window_id) = detached_chat_id_from_label(window_label) else {
+        return false;
+    };
+    let Ok(requested_id) = uuid::Uuid::parse_str(requested_id) else {
+        return false;
+    };
+    window_id == requested_id.to_string()
 }
 
 #[tauri::command]
@@ -1568,6 +1607,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             desktop_runtime_config,
+            desktop_ack_detached_chat_draft,
             desktop_status,
             desktop_notify,
             desktop_capture_screen_frame,
@@ -1852,6 +1892,17 @@ mod tests {
     }
 
     #[test]
+    fn detached_chat_draft_acknowledgement_is_scoped_to_its_own_window() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        let label = format!("detached-chat-{id}");
+        assert!(detached_chat_draft_ack_allowed(&label, &id));
+        assert!(!detached_chat_draft_ack_allowed(&label, &other));
+        assert!(!detached_chat_draft_ack_allowed("main", &id));
+        assert!(!detached_chat_draft_ack_allowed(&label, "invalid"));
+    }
+
+    #[test]
     fn detached_chat_inventory_excludes_non_chat_and_malformed_windows() {
         let first = "d176eb95-c992-4d03-8189-c51c150c91c1";
         let second = "6e8bb734-e56a-420b-a78c-2615a7bc0000";
@@ -1934,7 +1985,7 @@ mod tests {
     }
 
     #[test]
-    fn detached_draft_transfer_is_one_time_and_expires() {
+    fn detached_draft_remains_available_until_acknowledged_and_expires() {
         let active = uuid::Uuid::new_v4().to_string();
         let expired = uuid::Uuid::new_v4().to_string();
         let mut entries = HashMap::from([
@@ -1951,11 +2002,17 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            take_detached_chat_draft(&mut entries, &active),
+            pending_detached_chat_draft(&mut entries, &active),
             Some("keep this draft".into())
         );
-        assert_eq!(take_detached_chat_draft(&mut entries, &active), None);
-        assert_eq!(take_detached_chat_draft(&mut entries, &expired), None);
+        assert_eq!(
+            pending_detached_chat_draft(&mut entries, &active),
+            Some("keep this draft".into())
+        );
+        assert!(acknowledge_detached_chat_draft(&mut entries, &active));
+        assert!(!acknowledge_detached_chat_draft(&mut entries, &active));
+        assert_eq!(pending_detached_chat_draft(&mut entries, &active), None);
+        assert_eq!(pending_detached_chat_draft(&mut entries, &expired), None);
         assert!(entries.is_empty());
     }
 
