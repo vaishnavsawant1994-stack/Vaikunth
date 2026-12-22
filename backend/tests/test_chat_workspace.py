@@ -2011,6 +2011,27 @@ def test_explicit_collaboration_sources_are_bounded_and_scope_authorized(api,mon
         scoped_context(current['id'],True,selected_chat_ids=[str(uuid.uuid4()) for _ in range(4)])
     assert too_many.value.status_code==422
 
+def test_explicit_collaboration_sources_reject_protected_folder_context(api):
+    protected=folder(api,'Synthetic collaboration private folder')
+    phrase='synthetic collaboration private folder passphrase'
+    assert api.put(P+f"/folders/{protected['id']}/key-protection",json={'method':'passphrase','passphrase':phrase}).status_code==200
+    private_chat=create(api,'Synthetic protected collaboration source',{'folder':protected['id']})
+    public_chat=create(api,'Synthetic unprotected collaboration target')
+
+    # Protected source data cannot flow into an ordinary destination.
+    with pytest.raises(main.HTTPException) as source_rejected:
+        scoped_context(public_chat['id'],True,selected_chat_ids=[private_chat['id']])
+    assert source_rejected.value.status_code==403
+
+    # An unlocked protected destination still cannot import another Chat.
+    with pytest.raises(main.HTTPException) as destination_rejected:
+        scoped_context(private_chat['id'],True,selected_chat_ids=[public_chat['id']])
+    assert destination_rejected.value.status_code==403
+
+    listed=api.get(P+'/collaboration/sources',params={'chat_id':public_chat['id']})
+    assert listed.status_code==200
+    assert private_chat['id'] not in {item['id'] for item in listed.json()['sources']}
+
 def test_hybrid_workspace_chat_sources_require_exact_folder_project_and_task_scope(api):
     """The source picker used beside workspace panels exposes only exact-scope Chats."""
     folder_a=folder(api,'Hybrid authorization Alpha')

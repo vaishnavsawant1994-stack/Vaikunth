@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {contextCitations,relatedMessageTarget} from '../src/chat-context.ts';
+import {collaborationSourcesForRequest,contextCitations,relatedMessageTarget} from '../src/chat-context.ts';
 
 const chatId='21eaea82-3b67-4b88-a7ec-20d30d551213';
 const messageId='4fec07b2-9ff7-49b0-9288-0b630791faba';
+
+test('cross-chat source IDs are excluded from Temporary and protected request payloads',()=>{
+  const sources=[chatId];
+  assert.deepEqual(collaborationSourcesForRequest(sources,false,false),sources);
+  assert.deepEqual(collaborationSourcesForRequest(sources,true,false),[]);
+  assert.deepEqual(collaborationSourcesForRequest(sources,false,true),[]);
+});
 
 test('related conversation citation resolves to its stable message identity',()=>{
   assert.deepEqual(relatedMessageTarget({kind:'related_conversation',id:`${chatId}:${messageId}`,title:'Backend decisions · Message 24'}),{

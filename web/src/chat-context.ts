@@ -1,6 +1,11 @@
 export type ContextCitation={id?:string;title?:string;kind?:string};
 export type RelatedMessageTarget={chatId:string;messageId:string;title:string;messageNumber:number|null};
 
+/** Cross-chat sources are never forwarded from transient or protected tabs. */
+export function collaborationSourcesForRequest(sourceIds:readonly string[],temporary:boolean,protectedChat:boolean):string[]{
+  return temporary||protectedChat?[]:[...sourceIds];
+}
+
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Parse only stable message citations returned by authorized cross-chat retrieval. */
