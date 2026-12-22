@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reconcileWorkspaceChatLayout} from '../src/workspace-session-layout.ts';
+import {reconcileWorkspaceChatLayout,splitConversationsAfterPromotion} from '../src/workspace-session-layout.ts';
 import {createChatWorkspaceLayout,workspaceGridForLayout} from '../src/workspace-grid.ts';
 
 const layout={version:1,workspaceId:'workspace-old',root:{type:'split',id:'split-root',axis:'horizontal',ratio:.58,first:{type:'group',id:'group-primary',activePanelId:'primary-old',panels:[{id:'primary-old',kind:'chat',conversationId:'conversation-primary'},{id:'files-panel',kind:'files',projectId:'project-old'}]},second:{type:'group',id:'group-secondary',activePanelId:'split-conversation-two',panels:[{id:'split-conversation-two',kind:'chat',conversationId:'conversation-two'},{id:'split-conversation-missing',kind:'chat',conversationId:'conversation-missing'}]}}};
+
+test('promoting a split conversation to the primary tab removes only that pane',()=>{
+  assert.deepEqual(splitConversationsAfterPromotion(['conversation-two','conversation-three','conversation-four'],'conversation-three'),['conversation-two','conversation-four']);
+  assert.deepEqual(splitConversationsAfterPromotion(['conversation-two'],'conversation-missing'),['conversation-two']);
+});
 
 test('workspace restoration rebinds the primary tab and retains only available chat panes',()=>{
   const result=reconcileWorkspaceChatLayout(layout,'tab-current','conversation-primary',new Set(['conversation-primary','conversation-two']));

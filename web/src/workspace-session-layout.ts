@@ -3,6 +3,11 @@ import type {WorkspaceLayout,WorkspaceLayoutNode,WorkspacePanelRef} from './work
 
 export type ReconciledWorkspaceChatLayout={layout:WorkspaceLayout|null;splitConversationIds:string[];modulePanels:WorkspacePanelRef[]};
 
+/** Removes a conversation from split panes when navigation promotes it to the primary tab. */
+export function splitConversationsAfterPromotion(splitConversationIds:readonly string[],conversationId:string):string[]{
+  return splitConversationIds.filter(id=>id!==conversationId).slice(0,8);
+}
+
 /** Rebinds saved Chat panel references to a workspace's current tab IDs and drops panels
  * whose conversations are unavailable. Unscoped module panels are layout references only;
  * panels carrying project/task context are dropped until that scope is freshly authorized. */
