@@ -320,6 +320,20 @@ def split_compound_instruction(instruction:str)->list[str]:
     if any(not part.strip() for part in parts):raise HTTPException(422,'Each part of a compound request must contain one complete action.')
     return [part.strip() for part in parts]
 
+
+def compound_dependency_matches(prior:dict,dependent:dict)->bool:
+    """Allow only typed parent/child links whose exact titles were previewed."""
+    if prior['action']=='project.create' and dependent['action'] in ('task.create','milestone.create'):
+        return (not dependent.get('project_id') and dependent.get('project_title','').casefold()==prior['title'].casefold()
+                and not dependent.get('parent_id') and not dependent.get('parent_title'))
+    if prior['action']=='list.create' and dependent['action']=='task.create':
+        return (not dependent.get('parent_id') and dependent.get('parent_title','').casefold()==f"list:{prior['title']}".casefold()
+                and not dependent.get('project_id') and not dependent.get('project_title'))
+    if prior['action']=='task.create' and dependent['action']=='task.create':
+        return (not dependent.get('parent_id') and dependent.get('parent_title','').casefold()==f"task:{prior['title']}".casefold()
+                and not dependent.get('project_id') and not dependent.get('project_title'))
+    return False
+
 @router.post('/preview')
 def preview(request:ActionPreviewRequest,http_request:Request):
     voice.guard(http_request)
@@ -375,8 +389,8 @@ def compound_preview(request:CompoundPreviewRequest,http_request:Request):
             item=preview(ActionPreviewRequest(instruction=instruction,timezone=request.timezone),http_request)
         except HTTPException as exc:
             parsed=interpret_instruction(instruction,request.timezone)
-            dependency=next((prior_index for prior_index,prior in enumerate(actions) if prior['action']=='project.create' and parsed.action=='milestone.create' and prior['title'].casefold()==parsed.project_title.casefold()),None)
-            if exc.status_code!=422 or dependency is None or 'No active project has that exact title' not in str(exc.detail):
+            dependency=next((prior_index for prior_index,prior in enumerate(actions) if compound_dependency_matches(prior,parsed.model_dump())),None)
+            if exc.status_code!=422 or dependency is None or not str(exc.detail).startswith('No active '):
                 raise
             item=parsed.model_dump()
             item['depends_on_index']=dependency
@@ -384,8 +398,8 @@ def compound_preview(request:CompoundPreviewRequest,http_request:Request):
             raise HTTPException(422,'Opening an application must be approved as a separate action.')
         if item.get('depends_on_index') is not None:
             dependency=item['depends_on_index']
-            if dependency>=index or actions[dependency]['action']!='project.create' or item['action']!='milestone.create' or item['project_title'].casefold()!=actions[dependency]['title'].casefold():
-                raise HTTPException(422,'This compound plan contains an invalid project dependency.')
+            if dependency>=index or not compound_dependency_matches(actions[dependency],item):
+                raise HTTPException(422,'This compound plan contains an invalid or mismatched parent dependency.')
         target_id=item.get('target_id')
         if target_id and target_id in update_targets:
             raise HTTPException(422,'A compound plan cannot update the same existing record more than once; preview each change separately.')
@@ -404,8 +418,8 @@ def compound_execute(request:CompoundExecuteRequest,http_request:Request):
         if action.target_id:update_targets.add(action.target_id)
         if action.depends_on_index is not None:
             dependency=action.depends_on_index
-            if dependency>=index or request.actions[dependency].action!='project.create' or action.action!='milestone.create' or action.project_id or action.project_title.casefold()!=request.actions[dependency].title.casefold():
-                raise HTTPException(422,'This compound plan contains an invalid project dependency.')
+            if dependency>=index or not compound_dependency_matches(request.actions[dependency].model_dump(),action.model_dump()):
+                raise HTTPException(422,'This compound plan contains an invalid or mismatched parent dependency.')
     root=uuid.UUID(request.idempotency_key)
     results=[]
     for index,action in enumerate(request.actions):
@@ -414,10 +428,15 @@ def compound_execute(request:CompoundExecuteRequest,http_request:Request):
             action_data=action.model_dump()
             if action.depends_on_index is not None:
                 dependency_result=results[action.depends_on_index]
-                project_id=dependency_result.get('record',{}).get('id')
-                if not project_id:
-                    raise HTTPException(409,'The prerequisite project did not return a canonical record ID; this step was not executed.')
-                action_data['project_id']=project_id
+                parent_id=dependency_result.get('record',{}).get('id')
+                if not parent_id:
+                    raise HTTPException(409,'The prerequisite action did not return a canonical record ID; this step was not executed.')
+                if action_data['action'] in ('milestone.create',) or action_data.get('project_title'):
+                    action_data['project_id']=parent_id
+                    action_data['project_title']=dependency_result.get('record',{}).get('title',action_data['project_title'])
+                else:
+                    action_data['parent_id']=parent_id
+                    action_data['parent_title']=dependency_result.get('record',{}).get('title',action_data.get('parent_title','').split(':',1)[-1])
             action_data['depends_on_index']=None
             result=execute(ExecuteActionRequest(**action_data,idempotency_key=action_key,approved=True),http_request)
         except HTTPException as exc:

@@ -161,6 +161,60 @@ def test_compound_project_dependency_resumes_after_milestone_failure(monkeypatch
     assert sum(item['kind']=='project' and item['title']=='Retry bridge' for item in workspace)==1
     assert sum(item['kind']=='milestone' and item['title']=='Retry review' and item['project_id']==project_id for item in workspace)==1
 
+def test_compound_action_links_tasks_to_preceding_project_list_or_task(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    cases=(
+        ('create project: Dependent project then create task: Project task in project: Dependent project','project.create','task.create','project_id'),
+        ('create list: Dependent list then create task: List task in list: Dependent list','list.create','task.create','parent_id'),
+        ('create task: Parent task then create subtask: Child task under task: Parent task','task.create','task.create','parent_id'),
+    )
+    for instruction,parent_action,child_action,relationship_field in cases:
+        preview=c.post('/api/actions/compound/preview',json={'instruction':instruction})
+        assert preview.status_code==200,preview.text
+        actions=preview.json()['actions']
+        assert [item['action'] for item in actions]==[parent_action,child_action]
+        assert actions[1]['depends_on_index']==0
+        key=str(uuid.uuid4())
+        request={'actions':actions,'idempotency_key':key,'approved':True}
+        if parent_action=='list.create':
+            original=universal_actions.execute
+            calls={'count':0}
+            def fail_list_child_once(action,http_request):
+                calls['count']+=1
+                if calls['count']==2:raise universal_actions.HTTPException(503,'Synthetic dependent task interruption.')
+                return original(action,http_request)
+            monkeypatch.setattr(universal_actions,'execute',fail_list_child_once)
+            interrupted=c.post('/api/actions/compound/execute',json=request)
+            assert interrupted.status_code==200 and interrupted.json()['status']=='partial'
+            assert interrupted.json()['completed'][0]['record']['kind']=='list'
+            monkeypatch.setattr(universal_actions,'execute',original)
+        execute=c.post('/api/actions/compound/execute',json=request)
+        assert execute.status_code==200,execute.text
+        completed=execute.json()['completed']
+        assert execute.json()['status']=='completed' and len(completed)==2, (instruction,execute.json())
+        parent_id=completed[0]['record']['id']
+        assert completed[1]['record'][relationship_field]==parent_id
+        retry=c.post('/api/actions/compound/execute',json={'actions':actions,'idempotency_key':key,'approved':True})
+        assert retry.status_code==200 and [item['replayed'] for item in retry.json()['completed']]==[True,True]
+    workspace=c.get('/api/setup/records',params={'module':'workspace'}).json()['records']
+    assert sum(item['kind']=='project' and item['title']=='Dependent project' for item in workspace)==1
+    assert sum(item['kind']=='list' and item['title']=='Dependent list' for item in workspace)==1
+    assert sum(item['title']=='Project task' and bool(item['project_id']) for item in workspace)==1
+    assert sum(item['title']=='List task' and bool(item['parent_id']) for item in workspace)==1
+    assert sum(item['title']=='Parent task' for item in workspace)==1
+    assert sum(item['title']=='Child task' and bool(item['parent_id']) for item in workspace)==1
+
+def test_compound_dependency_rejects_parent_title_mismatch_before_any_write(monkeypatch,tmp_path):
+    c=client(monkeypatch,tmp_path)
+    preview=c.post('/api/actions/compound/preview',json={'instruction':'create list: Approved list then create task: Child task in list: Approved list'})
+    assert preview.status_code==200,preview.text
+    actions=preview.json()['actions']
+    actions[1]['parent_title']='list: Different list'
+    before=c.get('/api/setup/status').json()['counts']
+    result=c.post('/api/actions/compound/execute',json={'actions':actions,'idempotency_key':str(uuid.uuid4()),'approved':True})
+    assert result.status_code==422
+    assert c.get('/api/setup/status').json()['counts']==before
+
 def test_compound_execution_rejects_tampered_repeated_target_before_any_write(monkeypatch,tmp_path):
     c=client(monkeypatch,tmp_path)
     task=c.post('/api/setup/records',json={'module':'workspace','kind':'task','title':'Execution target','content':'Original description'}).json()
