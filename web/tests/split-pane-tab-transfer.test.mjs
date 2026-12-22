@@ -16,6 +16,7 @@ test('an in-flight floating request can queue or cancel a move, then transfer af
   assert.equal(floatingPaneTabMoveAction({requestActive:true,saving:false,paging:false,queued:true}),'cancel-queued');
   assert.equal(floatingPaneTabMoveAction({requestActive:false,saving:true,paging:false,queued:false}),'blocked');
   assert.equal(floatingPaneTabMoveAction({requestActive:false,saving:false,paging:false,queued:true}),'move');
+  assert.equal(floatingPaneTabMoveAction({requestActive:false,saving:false,paging:false,queued:true,failed:true}),'cancel-queued');
 });
 
 test('pane transfer merges unsaved rows by stable message ID without duplicate rendered keys',()=>{

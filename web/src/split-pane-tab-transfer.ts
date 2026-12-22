@@ -9,9 +9,10 @@ export function floatingPaneCanMoveToTab(state:Pick<FloatingPaneTransferState,'r
 
 export type FloatingPaneTabMoveAction='move'|'queue'|'cancel-queued'|'blocked';
 /** Keep inference in its owning pane, then transfer only after request/persistence state settles. */
-export function floatingPaneTabMoveAction(state:{requestActive:boolean;saving:boolean;paging:boolean;queued:boolean}):FloatingPaneTabMoveAction{
+export function floatingPaneTabMoveAction(state:{requestActive:boolean;saving:boolean;paging:boolean;queued:boolean;failed?:boolean}):FloatingPaneTabMoveAction{
  if(state.saving||state.paging)return 'blocked';
  if(state.requestActive)return state.queued?'cancel-queued':'queue';
+ if(state.queued&&state.failed)return 'cancel-queued';
  return 'move';
 }
 
