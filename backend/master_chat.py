@@ -132,7 +132,12 @@ def workflow_data(c, ident):
                       'request_id': step['request_id'], 'subtask': step['subtask'], 'reply': step['reply'], 'error': step['error']})
     return {'id': row['id'], 'objective': row['objective'], 'model': row['model'],
             'status': row['status'], 'created': row['created'], 'updated': row['updated'],
-            'steps': steps, 'consolidated': row['consolidated']}
+            'steps': steps, 'consolidated': row['consolidated'],
+            'resource_limits': {'max_participants': MAX_PARTICIPANTS, 'participant_count': len(steps),
+                                'delegation_depth': 0, 'max_context_chars_per_participant': MAX_CONTEXT_CHARS,
+                                'max_reply_chars_per_participant': MAX_REPLY_CHARS,
+                                'max_consolidation_input_chars': 12000,
+                                'sequential_execution': True}}
 
 
 @router.post('', status_code=201)

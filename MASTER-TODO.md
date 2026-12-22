@@ -65,3 +65,5 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 ## 2026-12-22 VUWE-R057 Control Centre lifecycle checkpoint
 - Added completed/failed/cancelled request receipt coverage alongside existing running/queued tests. Assertions verify origin IDs, model/provider, duration, retry eligibility, bounded context citations, and no prompt/response content in the Control Centre view model.
 - Frontend tests **337/337** and TypeScript/Vite production build passed. R057 remains **Partial** pending real Web/native request lifecycle and UI comparison.
+
+   R069 now exposes the enforced Master Chat bounds in workflow UI/API; Master Chat backend 7/7, frontend 340/340, TypeScript/Vite passed. Runtime RAM/VRAM consumption reporting and native UI acceptance remain open; row count is 43 Accepted / 34 Partial / 16 Not accepted.

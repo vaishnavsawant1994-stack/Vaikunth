@@ -78,6 +78,8 @@ def test_master_workflow_runs_bounded_local_delegations_and_persists_results(api
         'model':'qwen2.5:0.5b-instruct','subtasks':['Summarize the research findings.','Review the risks and gaps.']})
     assert created.status_code==201,created.text
     assert created.json()['status']=='ready'
+    limits=created.json()['resource_limits']
+    assert limits=={'max_participants':3,'participant_count':2,'delegation_depth':0,'max_context_chars_per_participant':6000,'max_reply_chars_per_participant':8000,'max_consolidation_input_chars':12000,'sequential_execution':True}
     result=api.post(f"/api/chat-workspace/master-workflows/{created.json()['id']}/run")
     assert result.status_code==200,result.text
     assert result.json()['status']=='completed'
