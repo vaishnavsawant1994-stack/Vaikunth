@@ -10,7 +10,7 @@ export const workspaceExamples:readonly WorkspaceExample[]=[
  {id:'development',name:'Development',icon:'code',color:'blue',panels:['chat','tasks','files','knowledge','control-centre']},
  {id:'research',name:'Research',icon:'search',color:'violet',panels:['chat','knowledge','files','notes']},
  {id:'business',name:'Business',icon:'briefcase',color:'amber',panels:['chat','tasks','knowledge','activity']},
- {id:'project',name:'Project',icon:'folder',color:'green',panels:['chat','tasks','files','knowledge']},
+ {id:'project',name:'Project',icon:'folder',color:'green',panels:['chat','notes','tasks','files','knowledge']},
 ];
 
 export function createWorkspaceExample(registry:VirtualWorkspaceRegistry,newId:string,exampleId:WorkspaceExample['id']):VirtualWorkspaceRegistry{

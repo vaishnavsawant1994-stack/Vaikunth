@@ -33,3 +33,19 @@ test('reusing a workspace example chooses a distinct name and leaves existing wo
 test('unknown workspace example IDs are rejected',()=>{
   assert.throws(()=>createWorkspaceExample(createDefaultVirtualWorkspaceRegistry(),'workspace-invalid','unknown'),/supported workspace example/);
 });
+
+test('workspace examples cover each required WM-10 hybrid composition',()=>{
+  const required=[
+    ['chat','files'],
+    ['chat','tasks'],
+    ['chat','knowledge'],
+    ['chat','notes','tasks'],
+    ['chat','control-centre'],
+  ];
+  for(const composition of required){
+    assert.ok(
+      workspaceExamples.some(example=>composition.every(kind=>example.panels.includes(kind))),
+      `an example includes ${composition.join(', ')}`,
+    );
+  }
+});
