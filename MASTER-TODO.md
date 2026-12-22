@@ -105,4 +105,5 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 ## 2026-12-22 VUWE-R033 durable draft and browser reload transfer
 
 - Actual isolated Web recovery-enabled acceptance passed: split draft was durably saved under a unique split recovery ID; after browser reload the split returned with the 50-loaded/1,000-saved history window and exact draft. Float then Move to tab promoted the draft to the canonical Chat-ID recovery key, cleared the split key, and preserved draft/history. Page errors 0; synthetic data removed; disposable DB integrity `ok`, FK violations 0; recovery/tab restoration preferences reset off.
-- R033 remains Partial for queued/running/cancel/retry combinations, native restart and installed acceptance. No package closure inferred.
+- Synthetic delayed-response Web check verified stable request identity and split-chat ownership, queued move cancel, response return to source, and later tab transfer without changing the canonical one-message history. This was intercepted routing, not model inference.
+- R033 remains Partial for actual request cancellation/retry and full failure/lifecycle combinations, native restart and installed acceptance. No package closure inferred.
