@@ -15,6 +15,18 @@ export function floatingPaneTabMoveAction(state:{requestActive:boolean;saving:bo
  return 'move';
 }
 
+/** Merge the bounded visible history with unsaved rows, preferring the unsaved version by stable ID. */
+export function mergeSplitPaneTransferMessages<Message extends {id?:string}>(loaded:readonly Message[],unsaved:readonly Message[]):Message[]{
+ const result=[...loaded],indexes=new Map<string,number>();
+ result.forEach((message,index)=>{if(message.id)indexes.set(message.id,index);});
+ for(const message of unsaved){
+  if(!message.id){result.push(message);continue;}
+  const index=indexes.get(message.id);
+  if(index===undefined){indexes.set(message.id,result.length);result.push(message);}else result[index]=message;
+ }
+ return result;
+}
+
 /** Native detach additionally requires canonical messages to be saved first. */
 export function floatingPaneCanDetach(state:FloatingPaneTransferState):boolean{
  return floatingPaneCanMoveToTab(state)&&!state.hasUnsentMessages;

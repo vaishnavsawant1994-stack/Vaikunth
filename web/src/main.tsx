@@ -17,7 +17,7 @@ import {ChatSidebar,MainNavigation,ConversationDetails,detailTabs,chatApi,emptyM
 import type {ChatDocument,ChatInfo,Meta,DetailTab} from './chat-workspace';
 import {SplitChatPane} from './split-chat-pane';
 import type {SplitPaneTabTransfer} from './split-chat-pane';
-import {splitPaneTabTransferDisposition} from './split-pane-tab-transfer';
+import {mergeSplitPaneTransferMessages,splitPaneTabTransferDisposition} from './split-pane-tab-transfer';
 import {useDialogFocusTrap} from './dialog-focus';
 import {MiniVaikunth} from './mini-vaikunth';
 import {initialFloatingPanePosition,moveFloatingPane,resizeFloatingPane,toggleFloatingPaneMaximized,toggleFloatingPaneMinimized} from './floating-pane-state';
@@ -1133,7 +1133,7 @@ function App() {
     if(navigationBlocked||saveInFlight.current||state.pending||state.saving||state.paging){setSavedNotice('Wait for the current Chat operation to finish before moving this pane.');return;}
     if(!showChatForFloatingAction())return;
     let existing=tabsRef.current.find(tab=>tab.chat?.id===conversationId);
-    const incomingMessages=[...state.messages,...state.unsaved];
+    const incomingMessages=mergeSplitPaneTransferMessages(state.messages,state.unsaved);
     let disposition=splitPaneTabTransferDisposition(existing?{hasUnsaved:!!existing.draft.trim()||JSON.stringify(existing.messages)!==JSON.stringify(existing.chat?.messages||[]),draft:existing.draft,messages:existing.messages}:null,{hasUnsaved:state.unsaved.length>0||!!state.draft.trim(),draft:state.draft,messages:incomingMessages});
     if(disposition==='conflict'){setSavedNotice('This conversation already has different unsaved work in another tab. Save or resolve that tab before moving the floating pane.');return;}
     if(state.recoveryId){
@@ -1154,12 +1154,12 @@ function App() {
       targetId=existing.id;
       if(disposition==='use-floating-pane'){
         const meta={...state.chat.meta,provider_preference:state.providerPreference,preferred_model:state.model===AUTO_LOCAL_MODEL_CHOICE?state.chat.meta.preferred_model:state.model,auto_model:state.model===AUTO_LOCAL_MODEL_CHOICE};
-        updateWorkspaceTab(existing.id,{title:state.chat.title,chat:{...state.chat,messages:[...state.messages]},messages:[...state.messages,...state.unsaved],meta,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.messages],scrollTop:state.scrollTop});
+        updateWorkspaceTab(existing.id,{title:state.chat.title,chat:{...state.chat,messages:[...state.messages]},messages:incomingMessages,meta,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.messages],scrollTop:state.scrollTop});
       }
     }else{
       const id=crypto.randomUUID(),groupId=tabGroups.some(group=>group.id===selectedTabGroupId)?selectedTabGroupId:'';
       const meta={...state.chat.meta,provider_preference:state.providerPreference,preferred_model:state.model===AUTO_LOCAL_MODEL_CHOICE?state.chat.meta.preferred_model:state.model,auto_model:state.model===AUTO_LOCAL_MODEL_CHOICE};
-      const tab:WorkspaceTab={...emptyWorkspaceTab(id,state.chat.meta.folder),workspaceId:virtualWorkspaceRegistry.activeWorkspaceId,title:state.chat.title,chat:{...state.chat,messages:[...state.messages]},messages:[...state.messages,...state.unsaved],meta,temporary:false,pinned:false,groupId,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,page:'chat',chatPanel:true,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.messages],scrollTop:state.scrollTop};
+      const tab:WorkspaceTab={...emptyWorkspaceTab(id,state.chat.meta.folder),workspaceId:virtualWorkspaceRegistry.activeWorkspaceId,title:state.chat.title,chat:{...state.chat,messages:[...state.messages]},messages:incomingMessages,meta,temporary:false,pinned:false,groupId,draft:state.draft,useContext:state.useContext,collaborationSourceIds:[...state.collaborationSourceIds],detailTab:state.detailTab,page:'chat',chatPanel:true,historyOffset:state.offset,historyTotal:state.total,historySnapshot:[...state.messages],scrollTop:state.scrollTop};
       replaceTabs(orderWorkspaceTabs([...tabsRef.current,tab],tabGroups));targetId=id;
     }
     clearSplitDraftRecoveryId(localStorage,conversationId);

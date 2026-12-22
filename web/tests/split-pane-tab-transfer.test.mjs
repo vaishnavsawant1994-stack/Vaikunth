@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {floatingPaneCanDetach,floatingPaneCanMoveToTab,floatingPaneTabMoveAction,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
+import {floatingPaneCanDetach,floatingPaneCanMoveToTab,floatingPaneTabMoveAction,mergeSplitPaneTransferMessages,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
 
 test('a floating pane cannot move to a tab while inference, saving, or paging is active',()=>{
   for(const blocked of [
@@ -16,6 +16,14 @@ test('an in-flight floating request can queue or cancel a move, then transfer af
   assert.equal(floatingPaneTabMoveAction({requestActive:true,saving:false,paging:false,queued:true}),'cancel-queued');
   assert.equal(floatingPaneTabMoveAction({requestActive:false,saving:true,paging:false,queued:false}),'blocked');
   assert.equal(floatingPaneTabMoveAction({requestActive:false,saving:false,paging:false,queued:true}),'move');
+});
+
+test('pane transfer merges unsaved rows by stable message ID without duplicate rendered keys',()=>{
+  const loaded=[{id:'m1',content:'saved'},{id:'m2',content:'old'}];
+  const unsaved=[{id:'m2',content:'edited'},{id:'m3',content:'new'}];
+  assert.deepEqual(mergeSplitPaneTransferMessages(loaded,unsaved),[
+    {id:'m1',content:'saved'},{id:'m2',content:'edited'},{id:'m3',content:'new'},
+  ]);
 });
 
 test('native detach additionally waits for unsaved message rows',()=>{
