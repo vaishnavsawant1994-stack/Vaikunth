@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ChangeEvent} from 'react';
 import type {ChatDocument} from './chat-workspace';
-import {isActivePrivateFileRequest,privateOcrSupported,privatePdfPageValid,privatePreviewKind,privateTranscriptionSupported} from './private-file-preview';
+import {isActivePrivateChat,isActivePrivateFileRequest,privateOcrSupported,privatePdfPageValid,privatePreviewKind,privateTranscriptionSupported} from './private-file-preview';
 import {subscribePrivateFolderStateChange} from './private-folder-events';
 import {useDialogFocusTrap} from './dialog-focus';
 
@@ -25,6 +25,7 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
  async function refresh(chatId:string){
   const value=await request<PrivateFilesResult>('/chats/'+encodeURIComponent(chatId)+'/files');
+  if(!isActivePrivateChat(chatId,activeChatId.current))return;
   setFiles(value.files);setAvailable(true);
  }
  useEffect(()=>{
@@ -75,18 +76,19 @@ export function PrivateChatFiles({active,disabled,onProtectedChange}:{active:Cha
   return()=>{alive=false;unsubscribe();window.removeEventListener('focus',onVisible);document.removeEventListener('visibilitychange',onVisible);window.clearInterval(timer);};
  },[active?.id,active?.meta.folder,onProtectedChange]);
  async function upload(event:ChangeEvent<HTMLInputElement>){
-  const file=event.target.files?.[0];event.target.value='';if(!file||!active||working)return;
+  const file=event.target.files?.[0];event.target.value='';if(!file||!active||working)return;const chatId=active.id;
   if(file.size>25_000_000){setError('Private attachment exceeds the 25 MB limit.');return;}
   const form=new FormData();form.set('file',file);setWorking(true);setError('');setNotice('');
-  try{await request('/chats/'+encodeURIComponent(active.id)+'/files',{method:'POST',body:form});await refresh(active.id);setNotice('Encrypted private attachment added to this chat.');}
-  catch(e){setError(e instanceof Error?e.message:'Could not encrypt this attachment.');}
+  try{await request('/chats/'+encodeURIComponent(chatId)+'/files',{method:'POST',body:form});await refresh(chatId);if(isActivePrivateChat(chatId,activeChatId.current))setNotice('Encrypted private attachment added to this chat.');}
+  catch(e){if(isActivePrivateChat(chatId,activeChatId.current))setError(e instanceof Error?e.message:'Could not encrypt this attachment.');}
   finally{setWorking(false);}
  }
  async function remove(file:PrivateFile){
   if(!active||working||!window.confirm('Permanently remove this private attachment?'))return;
+  const chatId=active.id;
   setWorking(true);setError('');setNotice('');
-  try{await request('/files/'+encodeURIComponent(file.id),{method:'DELETE'});await refresh(active.id);setNotice('Private attachment removed.');}
-  catch(e){setError(e instanceof Error?e.message:'Could not remove this attachment.');}
+  try{await request('/files/'+encodeURIComponent(file.id),{method:'DELETE'});await refresh(chatId);if(isActivePrivateChat(chatId,activeChatId.current))setNotice('Private attachment removed.');}
+  catch(e){if(isActivePrivateChat(chatId,activeChatId.current))setError(e instanceof Error?e.message:'Could not remove this attachment.');}
   finally{setWorking(false);}
  }
  async function download(file:PrivateFile){

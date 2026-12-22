@@ -1,8 +1,13 @@
 export type PrivatePreviewKind='image'|'audio'|'video'|'document'|null;
 
+/** Ignore protected attachment results once their owning chat is no longer active. */
+export function isActivePrivateChat(chatId:string,activeChatId:string|undefined):boolean{
+ return activeChatId===chatId;
+}
+
 /** Never display a protected file result after its chat changes or request is cancelled. */
 export function isActivePrivateFileRequest(chatId:string,activeChatId:string|undefined,signal:AbortSignal):boolean{
- return !signal.aborted&&activeChatId===chatId;
+ return !signal.aborted&&isActivePrivateChat(chatId,activeChatId);
 }
 
 /** Only render protected content with native browser viewers that are useful here. */

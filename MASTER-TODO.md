@@ -123,3 +123,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 - [x] VUWE-R083: document and cross-check security non-goals/limitations against the implementation. Accepted for this row only; WM-18 remains open.
 - [ ] Continue WM-18 runtime, privacy, cross-window and acceptance requirements R079-R082; preserve their existing evidence and statuses.
+## 2026-12-22 - VUWE-R080 attachment isolation
+
+- [x] Discard stale protected attachment refresh/upload/delete results after switching Chats; focused and full frontend regressions pass.
+- [ ] R080 threat matrix remains: locked/unlocked folder access, file/Agent/backup/context paths, Web and Native/installed acceptance.

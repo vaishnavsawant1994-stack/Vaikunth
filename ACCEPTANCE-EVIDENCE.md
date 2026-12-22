@@ -188,3 +188,7 @@ Older dated entries above that say CHAT-M remains Partial are historical checkpo
 
 - Reviewed `SECURITY.md` against the protected-data surface inventory and fail-closed migration boundaries in `CHAT-WORKSPACE-QA.md`. Added explicit statements for plaintext SQLite/application-profile storage, the scoped coverage of protected Chat folders and managed attachments, unsupported cross-protection migration paths, and the absence of enterprise RBAC, multi-user administration, and enterprise audit/compliance services.
 - VUWE-R083 is accepted for its documentation-only requirement. This does not accept WM-18 as a package, establish full-database/profile encryption, or qualify v0.8. R079-R082 and other WM-18 requirements retain their individual statuses.
+## 2026-12-22 VUWE-R080 protected attachment stale-response isolation
+
+- Fixed an asynchronous protected-file UI race: refresh, upload, or delete completion from a prior Chat can no longer populate the currently active Chat's attachment list or surface stale success/error feedback after navigation. The backend operation remains associated with its originating canonical Chat; stale UI results are discarded.
+- Focused protected-file tests passed **7/7**; full frontend suite **345/345**; TypeScript and Vite production build passed (**718.30 kB JS / 208.95 kB gzip**, existing chunk advisory). This is source-level Web regression evidence only. R080 remains **Partial**; its locked/unlocked Web + Native threat matrix and installed/native gates remain open.

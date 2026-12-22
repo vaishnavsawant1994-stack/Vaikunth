@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isActivePrivateFileRequest,privateOcrSupported,privatePdfPageValid,privatePreviewKind,privateTranscriptionSupported} from '../src/private-file-preview.ts';
+import {isActivePrivateChat,isActivePrivateFileRequest,privateOcrSupported,privatePdfPageValid,privatePreviewKind,privateTranscriptionSupported} from '../src/private-file-preview.ts';
+
+test('protected attachment refresh cannot update a different active chat',()=>{
+  assert.equal(isActivePrivateChat('chat-a','chat-a'),true);
+  assert.equal(isActivePrivateChat('chat-a','chat-b'),false);
+  assert.equal(isActivePrivateChat('chat-a',undefined),false);
+});
 
 test('protected preview supports safe browser image, audio, video, PDF and text viewers',()=>{
   for(const [mime,kind] of [
