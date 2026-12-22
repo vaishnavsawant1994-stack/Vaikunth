@@ -30,6 +30,7 @@ The only deferred CHAT-J-specific acceptance gate in the consolidated matrix (in
    R060 adds direct Control Centre layout arrangement changes; Web accepted the balanced-to-grid action with 338 frontend tests and a passing TypeScript/Vite build. It remains Partial pending native layout and real-request receipt comparison; current row count is 43 Accepted / 24 Partial / 26 Not accepted.
    R059 request controls are present and origin-aware in source; existing request-row tests passed in the 338-test frontend suite. It is Partial pending actual Web/native cancellation, recovery/retry, and idempotency interaction; current row count is 43 Accepted / 25 Partial / 25 Not accepted.
    R061 has bounded explicit Chat source selection and exact scope enforcement (2 focused backend tests passed; previous isolated Web R046 picker evidence). It is Partial pending native selection and individual-message selection; current row count is 43 Accepted / 26 Partial / 24 Not accepted.
+   R062 has a prior isolated Web real-local-Qwen result with a navigable citation to the explicitly selected source; native citation and included-context inspection remain open. It is Partial; current row count is 43 Accepted / 27 Partial / 23 Not accepted.
 5. Reconcile approved Setup/everyday/roadmap requirements and finish integrated CHAT-P qualification only after dependencies close.
 
 ## Release gate
