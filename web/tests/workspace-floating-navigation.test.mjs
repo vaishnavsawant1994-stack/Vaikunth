@@ -20,5 +20,17 @@ test('dashboard floating dock returns to Chat without bypassing navigation guard
   assert.ok(main.includes("if(navigationBlocked){setSavedNotice('Finish the active capture or save before returning to Chat.');return false;}"));
   assert.ok(main.includes("navigate('chat');return true;"));
   assert.ok(main.includes('function dockSplitPane(id:string){if(!showChatForFloatingAction())return false;'));
-  assert.ok(main.includes('if(!dockSplitPane(id))return;setWorkspacePanelOrder(order);'));
+  assert.ok(main.includes('if(!dockSplitPane(id))return;setWorkspaceLayoutOverride(null);setWorkspacePanelOrder(order);'));
+  assert.ok(main.includes('function dockWorkspacePanelBeside(id:string,targetPanelId:string,direction:DockDirection)'));
+  assert.ok(main.includes('setWorkspaceLayoutOverride(null);setWorkspacePanelOrder(order);setWorkspaceArrangement(dockArrangement(direction));'));
+  assert.ok(main.includes('<WorkspacePanelDockControls panelId={panel.id}'));
+});
+
+
+test('module panels expose keyboard-accessible directional docking controls',()=>{
+  const controls=readFileSync(new URL('../src/workspace-panel-dock-controls.tsx',import.meta.url),'utf8');
+  for(const direction of ['left','right','top','bottom'])assert.ok(controls.includes(`<option value=\"${direction}\">`));
+  assert.ok(controls.includes('aria-label={`Dock ${label} beside`}'));
+  assert.ok(controls.includes('aria-label={`Dock ${label} position`}'));
+  assert.ok(controls.includes('onClick={()=>onDock(panelId,targetId,direction)}'));
 });
