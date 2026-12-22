@@ -100,3 +100,9 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 - On exact source `974bbea3cf7983a863d330a6e8d2ca31f13e1b11`, isolated Web acceptance opened a synthetic 1,000-message Chat in a split pane at **50 loaded / 1,000 saved**, floated it, and moved it to a tab. The split closed, the exact unsent draft remained, and the destination showed **50 loaded / 1,000 saved; unsaved changes**. One 1-message Chat and one 1,000-message Chat remained under distinct canonical IDs; page errors 0.
 - Synthetic records were purged through the Chat API. Disposable DB integrity `ok`, foreign-key violations 0; test ports closed. R033 remains Partial for request-lifecycle combinations, draft-recovery record transfer, restart restoration and native/installed acceptance.
+
+
+## 2026-12-22 VUWE-R033 durable draft transfer
+
+- Actual isolated Web recovery-enabled transfer passed: split draft was durably saved under a unique split recovery ID, then promoted to the canonical Chat-ID recovery key on Float then Move to tab; exact draft and the 50-loaded/1,000-saved history window remained, and the split key was cleared. Page errors 0; synthetic data removed; disposable DB integrity `ok`, FK violations 0; recovery preference reset off.
+- R033 remains Partial for queued/running/cancel/retry combinations, restart/workspace restoration, and native/installed acceptance. No package closure inferred.
