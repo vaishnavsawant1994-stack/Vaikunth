@@ -1,4 +1,4 @@
-﻿# VUWE acceptance register (reconstructed)
+# VUWE acceptance register (reconstructed)
 
 ## Provenance and limits
 
