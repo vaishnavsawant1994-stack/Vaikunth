@@ -843,6 +843,7 @@ fn desktop_allowed_origin() -> String {
 fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
     #[cfg(debug_assertions)]
     let _ = app;
+    let qa_profile_root = resolve_qa_profile_root(std::env::var_os("VAIKUNTH_QA_PROFILE_ROOT"))?;
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| format!("Cannot reserve local runtime port: {e}"))?;
     let address: SocketAddr = listener.local_addr().map_err(|e| e.to_string())?;
@@ -904,9 +905,15 @@ fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
         command = Command::new(backend);
         command.args(["--port", &address.port().to_string()]);
     }
-    let log_dir = std::env::var("VAIKUNTH_RUNTIME_LOG_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
+    let log_dir = qa_profile_root
+        .as_ref()
+        .map(|root| root.join("logs"))
+        .or_else(|| {
+            std::env::var("VAIKUNTH_RUNTIME_LOG_DIR")
+                .ok()
+                .map(std::path::PathBuf::from)
+        })
+        .unwrap_or_else(|| {
             std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default())
                 .join("Vaikunth")
                 .join("logs")
@@ -921,14 +928,25 @@ fn start_backend(app: &tauri::AppHandle) -> Result<RuntimeProcess, String> {
     let error_log = log
         .try_clone()
         .map_err(|e| format!("Cannot open backend error log: {e}"))?;
-    let child = command
+    let mut child_command = command
         .env("VAIKUNTH_RUNTIME_TOKEN", &token)
         .env("VAIKUNTH_ALLOWED_ORIGIN", desktop_allowed_origin())
         .env("VAIKUNTH_RUNTIME_MODE", "desktop")
         .env(
             "VAIKUNTH_MODEL",
             std::env::var("VAIKUNTH_MODEL").unwrap_or_else(|_| "llama3.2:latest".into()),
-        )
+        );
+    if let Some(root) = qa_profile_root {
+        child_command = child_command
+            .env("APPDATA", &root)
+            .env("LOCALAPPDATA", &root)
+            .env("VAIKUNTH_SETUP_DIR", root.join("setup"))
+            .env("VAIKUNTH_AI_DIR", root.join("ai"))
+            .env("VAIKUNTH_VOICE_DIR", root.join("voice"))
+            .env("VAIKUNTH_VISION_DIR", root.join("vision"))
+            .env("VAIKUNTH_RUNTIME_LOG_DIR", root.join("logs"));
+    }
+    let child = child_command
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(error_log))
@@ -1628,9 +1646,17 @@ fn emit_action(app: &tauri::AppHandle, action: &str) {
 }
 
 pub fn run() {
+    let qa_profile_root =
+        match resolve_qa_profile_root(std::env::var_os("VAIKUNTH_QA_PROFILE_ROOT")) {
+            Ok(root) => root,
+            Err(error) => {
+                eprintln!("[Vaikunth] {error}");
+                return;
+            }
+        };
     let context = match context_with_qa_profile(
         tauri::generate_context!(),
-        std::env::var_os("VAIKUNTH_QA_PROFILE_ROOT"),
+        qa_profile_root.clone().map(|root| root.into_os_string()),
     ) {
         Ok(context) => context,
         Err(error) => {
@@ -1638,6 +1664,9 @@ pub fn run() {
             return;
         }
     };
+    if let Some(root) = qa_profile_root {
+        std::env::set_var("VAIKUNTH_WINDOW_STATE_DIR", root.join("window-state"));
+    }
     let shortcut = Shortcut::new(
         Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
         Code::KeyV,
