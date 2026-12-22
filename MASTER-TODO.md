@@ -135,3 +135,6 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 - [x] Route ordinary and protected PDF previews through bounded local rasterization; validate scope and locked-folder access; return a PNG instead of loading PDF bytes into a WebView iframe.
 - [ ] R080/R082: actual Web and native installed preview interaction, the complete folder/context/backup/Agent threat matrix, native window-close cleanup, and file-content action-isolation remain open.
+## 2026-12-22 - Integrated regression after PDF preview change
+
+- [x] `scripts/test-all.ps1`: 586 backend / 345 frontend, TypeScript, Vite; current source passed. Native/installed UI acceptance remains open.

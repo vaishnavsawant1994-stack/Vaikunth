@@ -200,3 +200,7 @@ Older dated entries above that say CHAT-M remains Partial are historical checkpo
 
 - Ordinary managed PDF and protected Chat PDF previews no longer load the uploaded PDF bytes into an iframe. New authenticated backend routes validate the PDF, enforce page/stream/output/time bounds, decrypt and integrity-check the relevant attachment scope, render one page with local Poppler to PNG, and return `image/png` with `nosniff` and `no-store`. Protected previews fail closed while the folder is locked. The UI displays the generated raster page; other supported document previews remain sandboxed.
 - Verification: PDF preview selections **4/4**, including a real local Poppler render; full `backend/tests/test_setup_platform.py` **93/93**; full frontend **345/345**; TypeScript/Vite build passed (**718.83 kB JS / 209.14 kB gzip**, existing chunk advisory). This is backend/local build evidence, not a real WebView interaction. R080 and R082 remain Partial for the broader threat matrix, Agent file-content isolation, and native/installed acceptance.
+## 2026-12-22 full regression after PDF raster preview
+
+- `scripts/test-all.ps1` passed **586 backend tests** and **345 frontend tests**, full TypeScript checking, and Vite production build (**718.83 kB JS / 209.14 kB gzip**; existing large-chunk advisory). `pip check` reported no broken requirements; the stale ignored `~ip-26.3.dist-info` warning remains.
+- This verifies current local source regressions, not real Web/native preview interaction or final v0.8 qualification.
