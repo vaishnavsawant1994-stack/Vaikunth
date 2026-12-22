@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,findWorkspaceSnapshot,parseWorkspaceSnapshotStore,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,validateWorkspaceSnapshotStore,workspaceSnapshotBackupStorageKey,workspaceSnapshotStorageKey,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from '../src/workspace-snapshots.ts';
+import {addWorkspaceSnapshot,canRestoreSnapshotConversation,createWorkspaceSnapshot,deleteWorkspaceSnapshot,findWorkspaceSnapshot,parseWorkspaceSnapshotStore,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,validateWorkspaceSnapshotStore,workspaceSnapshotBackupStorageKey,workspaceSnapshotStorageKey,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from '../src/workspace-snapshots.ts';
 
 const tabs=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
 const sample=(overrides={})=>({id:'snapshot-one',name:'Research setup',createdAt:'2026-12-14T00:00:00.000Z',workspaceId:'workspace-research',activeTabId:tabs[0],layout:{version:1,workspaceId:'workspace-research',root:{type:'group',id:'root',activePanelId:'primary-tab',panels:[{id:'primary-tab',kind:'chat',conversationId:'conversation-one'}]}},tabIds:[...tabs],tabs:[{id:tabs[0],conversationId:'conversation-one',recoveryId:'recovery-one',folderId:'',preferredModel:'qwen2.5:0.5b-instruct',providerPreference:'local',useContext:true,detailTab:'Chat',scrollTop:18,pinned:false,groupId:'group-one'},{id:tabs[1],conversationId:null,recoveryId:'recovery-two',folderId:'',preferredModel:'',providerPreference:'default',useContext:false,detailTab:'Chat',scrollTop:0,pinned:false,groupId:''}],tabGroups:[{id:'group-one',name:'Research',color:'cyan',collapsed:false,tabIds:[tabs[0]]}],...overrides});
@@ -46,6 +46,13 @@ test('snapshot v3 preserves eligible floating pane geometry and migrates v2 with
   assert.deepEqual(legacy.floatingPanes,{});
   assert.throws(()=>validateWorkspaceSnapshotStore({version:3,snapshots:[sample({floatingPanes:{'conversation-missing':{x:0,y:0,width:500,height:400}}})]}),/geometry is invalid/);
   assert.throws(()=>validateWorkspaceSnapshotStore({version:3,snapshots:[sample({floatingPanes:{'conversation-one':{x:-1,y:0,width:500,height:400}}})]}),/geometry is invalid/);
+});
+
+test('snapshot restore requires fresh non-archived, non-deleted and unprotected conversation state',()=>{
+  assert.equal(canRestoreSnapshotConversation({archived:false,deleted:false,protectedFolder:false}),true);
+  assert.equal(canRestoreSnapshotConversation({archived:true,deleted:false,protectedFolder:false}),false);
+  assert.equal(canRestoreSnapshotConversation({archived:false,deleted:true,protectedFolder:false}),false);
+  assert.equal(canRestoreSnapshotConversation({archived:false,deleted:false,protectedFolder:true}),false);
 });
 
 test('snapshot storage round-trips and deletion does not affect the workspace registry',()=>{

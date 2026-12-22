@@ -75,7 +75,7 @@ import type {WorkspaceLayout,WorkspacePanelRef} from './workspace-layout';
 import {createWorkspaceRestoreFallback,reconcileWorkspaceChatLayout,splitConversationsAfterPromotion} from './workspace-session-layout';
 import {archiveVirtualWorkspace,createVirtualWorkspace,duplicateWorkspaceLayout,linkVirtualWorkspaceProject,readVirtualWorkspaceRegistry,removeVirtualWorkspace,renameVirtualWorkspace,setVirtualWorkspaceAppearance,switchVirtualWorkspace,writeVirtualWorkspaceRegistry,saveVirtualWorkspaceSession,setWorkspaceDetachedConversation,pruneWorkspaceDetachedConversations} from './virtual-workspaces';
 import type {VirtualWorkspaceRegistry} from './virtual-workspaces';
-import {addWorkspaceSnapshot,createWorkspaceSnapshot,deleteWorkspaceSnapshot,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from './workspace-snapshots';
+import {addWorkspaceSnapshot,canRestoreSnapshotConversation,createWorkspaceSnapshot,deleteWorkspaceSnapshot,readAutomaticWorkspaceSnapshots,readWorkspaceSnapshots,upsertWorkspaceSnapshot,writeAutomaticWorkspaceSnapshots,writeWorkspaceSnapshots} from './workspace-snapshots';
 import type {WorkspaceSnapshot,WorkspaceSnapshotTabRef} from './workspace-snapshots';
 type DesktopRuntimeConfig = {apiBaseUrl:string;token:string;detachedChatId:string|null;detachedChatDraft:string|null;keepRemindersInTray:boolean};
 function MeasuredVirtualRow({id,onMeasure,children}:{id:string;onMeasure:(id:string,height:number)=>void;children:ReactNode}){
@@ -568,17 +568,22 @@ function App() {
       for(const ref of snapshot.tabs){
         let tab=byId.get(ref.id);
         if(tab?.chat&&tab.chat.id!==ref.conversationId)throw new Error('A snapshot tab now points to a different canonical conversation. Restore was cancelled.');
-        if(!tab||ref.conversationId&&!tab.chat){
-          const pendingDraft=tab?.draft||'';
-          tab={...emptyWorkspaceTab(ref.id,ref.folderId,false,ref.preferredModel),workspaceId:snapshot.workspaceId,recoveryId:ref.recoveryId,pinned:ref.pinned,groupId:ref.groupId,useContext:ref.useContext,detailTab:ref.detailTab,scrollTop:ref.scrollTop,meta:{...emptyMeta,folder:ref.folderId,preferred_model:ref.preferredModel,provider_preference:ref.providerPreference}};
-          if(ref.conversationId){
-            const chat=await chatApi<ChatDocument>('/chats/'+encodeURIComponent(ref.conversationId)+'?include_messages=false');
-            if(chat.meta.archived||chat.meta.deleted)throw new Error('A saved conversation in this snapshot is archived or deleted.');
-            const folderId=chat.meta.folder||ref.folderId;if(folderId&&await isProtectedFolderForRestore(folderId))throw new Error('A snapshot conversation is now protected and cannot be restored in a general workspace.');
+        if(ref.conversationId){
+          const chat=await chatApi<ChatDocument>('/chats/'+encodeURIComponent(ref.conversationId)+'?include_messages=false');
+          const folderId=chat.meta.folder||ref.folderId;
+          const protectedFolder=folderId?await isProtectedFolderForRestore(folderId,true):false;
+          if(!canRestoreSnapshotConversation({archived:!!chat.meta.archived,deleted:!!chat.meta.deleted,protectedFolder}))continue;
+          if(tab?.chat){
+            tab={...tab,title:chat.title,chat:{...tab.chat,...chat,messages:tab.messages},meta:{...tab.meta,...chat.meta,preferred_model:ref.preferredModel||chat.meta.preferred_model}};
+          }else{
+            const pendingDraft=tab?.draft||'';
             const count=chat.message_count||0,offset=Math.max(0,count-50),page=await chatApi<{messages:Message[];offset:number;total:number;revision:string}>('/chats/'+encodeURIComponent(chat.id)+'/messages?offset='+offset+'&limit=50');
-            tab={...tab,title:chat.title,chat:{...chat,revision:page.revision,messages:page.messages},meta:{...chat.meta,preferred_model:ref.preferredModel||chat.meta.preferred_model},messages:page.messages,historyOffset:page.offset,historyTotal:page.total,historySnapshot:page.messages,draft:pendingDraft};
-          }else if(draftRecovery){
-            if(ref.folderId&&await isProtectedFolderForRestore(ref.folderId))throw new Error('A snapshot draft is now inside a protected folder and was not restored.');
+            tab={...emptyWorkspaceTab(ref.id,folderId,false,ref.preferredModel),workspaceId:snapshot.workspaceId,recoveryId:ref.recoveryId,title:chat.title,chat:{...chat,revision:page.revision,messages:page.messages},meta:{...chat.meta,preferred_model:ref.preferredModel||chat.meta.preferred_model,provider_preference:ref.providerPreference},messages:page.messages,historyOffset:page.offset,historyTotal:page.total,historySnapshot:page.messages,draft:pendingDraft,pinned:ref.pinned,groupId:ref.groupId,useContext:ref.useContext,detailTab:ref.detailTab,scrollTop:ref.scrollTop};
+          }
+        }else if(!tab){
+          tab={...emptyWorkspaceTab(ref.id,ref.folderId,false,ref.preferredModel),workspaceId:snapshot.workspaceId,recoveryId:ref.recoveryId,pinned:ref.pinned,groupId:ref.groupId,useContext:ref.useContext,detailTab:ref.detailTab,scrollTop:ref.scrollTop,meta:{...emptyMeta,folder:ref.folderId,preferred_model:ref.preferredModel,provider_preference:ref.providerPreference}};
+          if(draftRecovery){
+            if(ref.folderId&&await isProtectedFolderForRestore(ref.folderId,true))throw new Error('A snapshot draft is now inside a protected folder and was not restored.');
             tab.draft=await loadRecoveredDraft(ref.recoveryId,null,'',ref.folderId);
           }
         }
@@ -778,7 +783,7 @@ function App() {
   function changeRestoreTabs(value:boolean){setRestoreTabs(value);if(!value){try{localStorage.removeItem('vaikunth.chat.tabs.v1');}catch{}clearSplitLayout(localStorage);}void chatApi('/preferences','PUT',{auto_save:autosave,draft_recovery:draftRecovery,restore_tabs:value}).catch(e=>{setRestoreTabs(!value);setSavedNotice('Tab restoration preference could not be saved: '+e.message);});}
   function recoveredDraft(id:string){if(!draftRecovery)return '';try{const raw=localStorage.getItem('vaikunth.chat.draft.'+id);if(!raw)return '';const value=JSON.parse(raw) as {text?:unknown};return typeof value.text==='string'?value.text.slice(0,12000):'';}catch{return '';}}
   async function loadRecoveredDraft(id:string,chatId:string|null=null,revision='',folderId=''){if(!draftRecovery)return '';let keyStatus:{key_protection_configured:boolean;unlocked:boolean}={key_protection_configured:false,unlocked:false};try{if(folderId)keyStatus=await chatApi<{key_protection_configured:boolean;unlocked:boolean}>('/folders/'+encodeURIComponent(folderId)+'/key-protection');}catch{if(folderId){try{localStorage.removeItem('vaikunth.chat.draft.'+id);}catch{}return '';}}if(keyStatus.key_protection_configured&&!keyStatus.unlocked){try{localStorage.removeItem('vaikunth.chat.draft.'+id);}catch{}return '';}return loadDraftContent(()=>chatApi<{content:string;conflict:boolean}>('/drafts/'+encodeURIComponent(id)),()=>recoveredDraft(id),keyStatus.key_protection_configured,keyStatus.unlocked,async content=>{await saveRecoveredDraft(id,{content,revision,chat_id:chatId,folder_id:folderId,independent:!chatId&&id!=='new'});});}
-  async function isProtectedFolderForRestore(folderId:string){if(!folderId)return false;const cached=protectedFoldersForRestore.current.get(folderId);if(cached?.value)return true;if(cached&&Date.now()-cached.checkedAt<2000)return false;try{const status=await chatApi<{key_protection_configured:boolean}>('/folders/'+encodeURIComponent(folderId)+'/key-protection');if(protectedFoldersForRestore.current.get(folderId)?.value)return true;protectedFoldersForRestore.current.set(folderId,{value:status.key_protection_configured,checkedAt:Date.now()});return status.key_protection_configured;}catch{return true;}}
+  async function isProtectedFolderForRestore(folderId:string,forceFresh=false){if(!folderId)return false;const cached=protectedFoldersForRestore.current.get(folderId);if(cached?.value)return true;if(!forceFresh&&cached&&Date.now()-cached.checkedAt<2000)return false;try{const status=await chatApi<{key_protection_configured:boolean}>('/folders/'+encodeURIComponent(folderId)+'/key-protection');if(protectedFoldersForRestore.current.get(folderId)?.value)return true;protectedFoldersForRestore.current.set(folderId,{value:status.key_protection_configured,checkedAt:Date.now()});return status.key_protection_configured;}catch{return true;}}
   useEffect(()=>{const changed=(event:Event)=>{const folderId=(event as CustomEvent<string>).detail;if(!folderId)return;protectedFoldersForRestore.current.set(folderId,{value:true,checkedAt:Date.now()});tabRestoreWriteGeneration.current++;try{const raw=localStorage.getItem('vaikunth.chat.tabs.v1');if(!raw)return;const value=JSON.parse(raw) as {active?:unknown;tabs?:unknown};if(!Array.isArray(value.tabs))return;for(const tab of value.tabs){if(tab&&typeof tab==='object'&&typeof tab.meta==='object'&&tab.meta?.folder===folderId)tab.meta=restorableChatMeta({folder:folderId},true);}localStorage.setItem('vaikunth.chat.tabs.v1',JSON.stringify(value));}catch{}};window.addEventListener('vaikunth-protected-folder-changed',changed);return()=>window.removeEventListener('vaikunth-protected-folder-changed',changed);},[]);
 
   useEffect(()=>{

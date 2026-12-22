@@ -18,6 +18,9 @@ export type WorkspaceSnapshot={id:string;name:string;createdAt:string;workspaceI
 export type WorkspaceSnapshotStore={version:typeof WORKSPACE_SNAPSHOT_VERSION;snapshots:WorkspaceSnapshot[]};
 
 export class WorkspaceSnapshotError extends Error{constructor(message:string){super(message);this.name='WorkspaceSnapshotError';}}
+export function canRestoreSnapshotConversation(status:{archived:boolean;deleted:boolean;protectedFolder:boolean}):boolean{
+ return status.archived===false&&status.deleted===false&&status.protectedFolder===false;
+}
 const validId=(value:unknown):value is string=>typeof value==='string'&&stableId.test(value);
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 function validateTab(value:unknown):WorkspaceSnapshotTabRef{
