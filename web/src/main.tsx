@@ -64,6 +64,7 @@ import {airContextConflict,chatInferencePolicy,requiresLocalInference} from './c
 import {chatCancellationDisposition} from './chat-request-cancellation';
 import {stopMediaSessions} from './media-session';
 import {createDesktopWebSocket} from './desktop-websocket';
+import {createAuthenticatedDesktopFetch} from './desktop-fetch';
 import {visionSessionScopeKey} from './vision-session-scope';
 import type {ContextCitation} from './chat-context';
 import {canRestoreSplitConversation,clearSplitLayout,readSplitLayout,shouldRestoreSplitLayout,splitLayoutIds,writeSplitLayout,type SplitRestoreProtectionState} from './split-layout-state';
@@ -101,15 +102,7 @@ async function installDesktopBridge(){
   detachedChatDraft=config.detachedChatId&&config.detachedChatDraft?{chatId:config.detachedChatId,content:config.detachedChatDraft}:null;
   desktopKeepRemindersInTray=config.keepRemindersInTray;
   window.__vaikunthOpenDesktopWebSocket=(path)=>createDesktopWebSocket(config.apiBaseUrl,config.token,path);
-  const original=window.fetch.bind(window);
-  window.fetch=((input:RequestInfo|URL,init?:RequestInit)=>{
-    const source=input instanceof Request?input.url:String(input);
-    if(!source.startsWith('/api/'))return original(input,init);
-    const headers=new Headers(input instanceof Request?input.headers:undefined);
-    new Headers(init?.headers).forEach((value,key)=>headers.set(key,value));
-    headers.set('X-Vaikunth-Token',config.token);
-    return original(config.apiBaseUrl+source,{...init,headers});
-  }) as typeof window.fetch;
+  window.fetch=createAuthenticatedDesktopFetch(config.apiBaseUrl,config.token,window.fetch.bind(window));
   const {listen}=await import('@tauri-apps/api/event');
   await listen<string>('desktop-action',event=>window.dispatchEvent(new CustomEvent('vaikunth-desktop-action',{detail:event.payload})));
   await listen<{chat_id:string;draft:string}>('desktop-dock-chat',event=>window.dispatchEvent(new CustomEvent('vaikunth-desktop-dock-chat',{detail:event.payload})));
