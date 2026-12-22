@@ -8,7 +8,12 @@ const css=readFileSync(new URL('../src/styles.css',import.meta.url),'utf8');
 test('dashboard navigation keeps eligible floating split views in the existing keyed component tree',()=>{
   assert.ok(main.includes("(page!=='chat'?\x22 workspace-floating-only\x22:\x22\x22)"));
   assert.ok(main.includes("hidden={page!=='chat'&&(compact||!splitChatIds.some(id=>!!floatingSplitPanes[id]))}"));
-  assert.ok(main.includes('splitChatIds.map((paneId,index)=><div key={paneId} className="workspace-split-item">'));
+  assert.ok(main.includes('splitChatIds.map((paneId,index)=><div key={paneId} className="workspace-split-item" data-dock-preview={workspaceDropPreview?.panelId===`split-${paneId}`?workspaceDropPreview.direction:undefined}'));
+  assert.ok(main.includes('function workspacePanelDragOver(event:ReactDragEvent<HTMLElement>,targetPanelId:string)'));
+  assert.ok(main.includes('function workspacePanelDrop(event:ReactDragEvent<HTMLElement>,targetPanelId:string)'));
+  assert.ok(main.includes('draggable aria-label={"Drag "+panel.kind+" panel to dock beside another panel"}'));
+  assert.ok(css.includes('.workspace-module-panel[data-dock-preview="left"]::after'));
+  assert.ok(css.includes('.workspace-module-panel[data-dock-preview="bottom"]::after'));
   assert.ok(main.includes("focusMode={page==='chat'&&splitFocus}"));
   assert.ok(css.includes('.chat-workspace-layout.workspace-floating-only:not([hidden]){display:contents!important}'));
   assert.ok(css.includes('.chat-workspace-layout.workspace-floating-only[hidden]{display:none!important}'));
