@@ -1,6 +1,6 @@
 # Master Completion Checklist
 
-**Current checkpoint:** Local application commit `5a44acd4227989d42ce9b9565b0a34589bb4d6eb` extracts native API header authentication into a testable helper. Focused tests passed 2/2; full frontend suite passed **329/329** and TypeScript/Vite build passed (708.19 kB main JS chunk advisory). Backend suite passed 579 tests and desktop QA passed 28 Rust tests, 4 desktop runtime tests, format and native `cargo check` before this frontend-only change. VUWE remains 93 reconstructed rows: **38 Accepted, 8 Partial, 47 Not accepted**; R028 is Partial, with installed WebView storage and cross-window sync/conflict cases open. Last confirmed remote `main` is `d74fb1b`; the exact-source `5ad11a3` installer is checksum-verified and installed in a unique QA path; app launch was rejected by execution policy, so native UI acceptance remains open. This local source commit has not been pushed and has no exact-source CI yet. GitHub CLI authentication was logged out after a token appeared in download output; revoke that token and reauthenticate before further push/download work.
+**Current checkpoint:** Local application source commit `4ab0109` retains detached-chat drafts until the matching WebView confirms canonical history loaded; an acknowledgement is limited to that window and chat. Verification: Rust **29/29**, desktop runtime/security **4/4**, Cargo check, frontend **329/329**, TypeScript and Vite passed. VUWE has 93 reconstructed rows: **38 Accepted, 9 Partial, 46 Not accepted**; R029 is Partial for its automated draft-acknowledgement sub-scenario, while native fault-injection and installed lifecycle acceptance remain open. Local commits are unpushed and exact-source CI is unavailable until the previously exposed GitHub credential is revoked and access is restored.
 
 This is the package-level execution ledger. Detailed phase requirements remain in the linked CHAT, VUAE and VUWE registers. `ACCEPTED` means the phase/package acceptance recorded by its authoritative tracker; implementation alone is not acceptance.
 
@@ -46,7 +46,7 @@ This is the package-level execution ledger. Detailed phase requirements remain i
 
 ## VUWE - 20 packages
 
-**Reconstructed requirement rows (current register count, 2026-12-22):** 93; **38 Accepted, 8 Partial, 47 Not accepted**. These totals are counted from the 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`; row allocations are reconstructed and are not claimed as the historical original wording. WM-01, WM-03, WM-04, WM-11, and WM-17 have all of their currently registered rows accepted, while broader package integration and final release gates remain open.
+**Reconstructed requirement rows (current register count, 2026-12-22):** 93; **38 Accepted, 9 Partial, 46 Not accepted**. These totals are counted from the 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`; row allocations are reconstructed and are not claimed as the historical original wording. WM-01, WM-03, WM-04, WM-11, and WM-17 have all of their currently registered rows accepted, while broader package integration and final release gates remain open.
 
 | ID | Feature | Status | Dependencies / remaining task | Acceptance evidence | Test environment / command | Source / limits |
 |---|---|---|---|---|---|---|
