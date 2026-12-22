@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Current checkpoint (2026-12-22):** Canonical source is main at de856a6966e2baed14c74201c5d6d50f535f018d, synchronized with origin/main; untracked owner file 42 remains untouched. Exact-source Windows CI Runs 1112 (51079291201) for the R089 source fix and 1113 (51079652538) for the checkpoint update both completed successfully; existing Runs 1110 and 1111 also passed. The reconstructed VUWE register currently has **43 Accepted / 22 Partial / 28 Not accepted (93 rows)**; this count supersedes older checkpoint text below, while individual dated entries remain historical evidence.
+**Current checkpoint (2026-12-22):** Application source is at main commit `9a3de840dd14b36318580afa8167a00ba661d4f1`; untracked owner file `42` remains untouched. Exact-source Windows CI Run **1114** (`51083835520`) passed; Run **1115** (`51087871560`) for the native detached-window cleanup change is in progress. The reconstructed VUWE register remains **43 Accepted / 22 Partial / 28 Not accepted (93 rows)**.
 
 ## Current phase counts
 
