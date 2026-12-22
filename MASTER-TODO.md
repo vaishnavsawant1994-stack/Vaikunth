@@ -69,3 +69,5 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
    R069 now exposes the enforced Master Chat bounds in workflow UI/API; Master Chat backend 7/7, frontend 340/340, TypeScript/Vite passed. Runtime RAM/VRAM consumption reporting and native UI acceptance remain open; row count is 43 Accepted / 34 Partial / 16 Not accepted.
 
    R070 existing request/tab/draft isolation paths have focused coverage (frontend 29/29; backend draft 1/1) and are now marked Partial. Native concurrency, overlapping real inference, and actual Web routing acceptance remain open; row count is 43 Accepted / 35 Partial / 15 Not accepted.
+
+   R071 shared local scheduler and RAM-aware model eligibility passed focused backend 27/27 and frontend 8/8; model unloading and measured native memory/load checks remain open. R071 is Partial; row count is 43 Accepted / 36 Partial / 14 Not accepted.
