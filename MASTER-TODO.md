@@ -82,3 +82,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 ## 2026-12-22 private-folder invalidation correction
 
 - Fixed duplicate same-WebView private-folder invalidation by sharing one BroadcastChannel receiver among subscribers. Focused test 2/2, full frontend 342/342, TypeScript and Vite passed. R081 remains Not accepted because its native multi-window privacy and preview-revocation acceptance is still outstanding; no acceptance count changed.
+
+## 2026-12-22 private-folder transport fallback follow-up
+
+- BroadcastChannel success now suppresses duplicate storage signaling; unavailable or failed BroadcastChannel still uses the identifier-free storage fallback. Focused tests 2/2, frontend 342/342, TypeScript/Vite passed. R081 stays Not accepted pending native multi-window privacy acceptance.

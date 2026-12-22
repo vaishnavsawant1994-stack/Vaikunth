@@ -22,11 +22,17 @@ function sharedBroadcastChannel(): BroadcastChannel | undefined {
 export function announcePrivateFolderStateChange(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event(EVENT));
+  let broadcast = false;
   try {
     if (typeof BroadcastChannel !== 'undefined') {
-      sharedBroadcastChannel()?.postMessage({ type: 'revalidate' });
+      const channel = sharedBroadcastChannel();
+      if (channel) {
+        channel.postMessage({ type: 'revalidate' });
+        broadcast = true;
+      }
     }
-  } catch { /* local event remains available */ }
+  } catch { /* local event remains available; storage is the fallback */ }
+  if (broadcast) return;
   try {
     localStorage.setItem(STORAGE_SIGNAL, crypto.randomUUID());
     localStorage.removeItem(STORAGE_SIGNAL);
