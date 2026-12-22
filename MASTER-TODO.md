@@ -113,3 +113,9 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 - Backend request lifecycle selection: 10 passed, 164 deselected; frontend cancellation/transfer tests: 16/16 passed.
 - Browser cancel/retry attempt did not reach a request because the second synthetic Chat's Beside control was not exposed in the mobile-width UI. Do not count it as acceptance; rerun with a corrected interaction path. R033 remains Partial for actual inference cancellation/retry and native/installed acceptance.
+
+
+## 2026-12-22 full regression rerun
+
+- Current worktree: `scripts/test-all.ps1` passed 582 backend and 344 frontend tests, TypeScript, and Vite build (718.16 kB JS / 208.91 kB gzip; existing chunk advisory). A stale ignored Python `~ip-26.3.dist-info` warning remains, with no broken requirements reported.
+- This does not close native/installed requirements, R033, VUWE packages, or v0.8.
