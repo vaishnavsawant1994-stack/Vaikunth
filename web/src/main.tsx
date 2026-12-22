@@ -40,7 +40,7 @@ import type {WorkspaceExample} from './workspace-examples';
 import {selectWorkspaceChatIds,workspaceQuickLayouts} from './workspace-quick-layouts';
 import {readWorkspacePresets,writeWorkspacePresets} from './workspace-presets';
 import type {WorkspacePreset} from './workspace-presets';
-import {dockArrangement,dockDirectionAt,dockPanelOrder,retainWorkspacePanelOrder} from './workspace-docking';
+import {dockArrangement,dockDirectionAt,dockPanelOrder,dockTargetBounds,retainWorkspacePanelOrder} from './workspace-docking';
 import type {DockDirection} from './workspace-docking';
 import {collaborationSourcesForRequest,contextCitations,relatedMessageTarget} from './chat-context';
 import {searchTargetPageMatches} from './chat-search-state';
@@ -358,7 +358,8 @@ function App() {
       drag.targetId='';drag.direction=null;setWorkspaceDropPreview(null);return;
     }
     try{
-      const direction=dockDirectionAt(target.getBoundingClientRect(),event.clientX,event.clientY);
+      const bounds=dockTargetBounds(target.getBoundingClientRect(),target.querySelector<HTMLElement>('.split-chat-pane')?.getBoundingClientRect());
+      const direction=dockDirectionAt(bounds,event.clientX,event.clientY);
       drag.targetId=targetId;drag.direction=direction;
       setWorkspaceDropPreview(current=>current?.panelId===targetId&&current.direction===direction?current:{panelId:targetId,direction});
     }catch{drag.targetId='';drag.direction=null;setWorkspaceDropPreview(null);}

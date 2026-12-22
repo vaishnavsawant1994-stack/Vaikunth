@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dockArrangement,dockDirectionAt,dockPanelOrder,retainWorkspacePanelOrder} from '../src/workspace-docking.ts';
+import {dockArrangement,dockDirectionAt,dockPanelOrder,dockTargetBounds,retainWorkspacePanelOrder} from '../src/workspace-docking.ts';
+
+test('touch docking uses the visible split pane when its logical wrapper has no box',()=>{
+ const visible={left:700,top:400,width:600,height:450};
+ assert.deepEqual(dockTargetBounds({left:0,top:0,width:0,height:0},visible),visible);
+ assert.throws(()=>dockTargetBounds({left:0,top:0,width:0,height:0}));
+});
 
 test('pointer docking selects the nearest target edge and rejects invalid geometry',()=>{
  const bounds={left:10,top:20,width:200,height:100};

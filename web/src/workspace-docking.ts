@@ -2,9 +2,18 @@ import type {ChatArrangement} from './workspace-grid.ts';
 
 export type DockDirection='left'|'right'|'top'|'bottom';
 export type DockablePanelRef={id:string};
+export type DockBounds={left:number;top:number;width:number;height:number};
+
+/** Use a rendered child when a logical workspace wrapper has no layout box. */
+export function dockTargetBounds(primary:DockBounds,fallback?:DockBounds):DockBounds{
+ const usable=(bounds:DockBounds)=>[bounds.left,bounds.top,bounds.width,bounds.height].every(Number.isFinite)&&bounds.width>0&&bounds.height>0;
+ if(usable(primary))return primary;
+ if(fallback&&usable(fallback))return fallback;
+ throw new Error('A visible destination pane is required.');
+}
 
 /** Select the closest workspace edge for a pointer position. */
-export function dockDirectionAt(bounds:{left:number;top:number;width:number;height:number},clientX:number,clientY:number):DockDirection{
+export function dockDirectionAt(bounds:DockBounds,clientX:number,clientY:number):DockDirection{
  if(![bounds.left,bounds.top,bounds.width,bounds.height,clientX,clientY].every(Number.isFinite)||bounds.width<=0||bounds.height<=0)throw new Error('A visible destination pane is required.');
  const x=Math.max(0,Math.min(1,(clientX-bounds.left)/bounds.width));
  const y=Math.max(0,Math.min(1,(clientY-bounds.top)/bounds.height));
