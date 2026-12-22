@@ -71,3 +71,5 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
    R070 existing request/tab/draft isolation paths have focused coverage (frontend 29/29; backend draft 1/1) and are now marked Partial. Native concurrency, overlapping real inference, and actual Web routing acceptance remain open; row count is 43 Accepted / 35 Partial / 15 Not accepted.
 
    R071 shared local scheduler and RAM-aware model eligibility passed focused backend 27/27 and frontend 8/8; model unloading and measured native memory/load checks remain open. R071 is Partial; row count is 43 Accepted / 36 Partial / 14 Not accepted.
+
+   R072 local inference offline/empty-output/resource/provider failure paths passed focused backend 4/4; Web recovery UX and native acceptance remain open. R072 is Partial; row count is 43 Accepted / 37 Partial / 13 Not accepted.
