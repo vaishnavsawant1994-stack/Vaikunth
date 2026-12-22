@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {floatingPaneCanDetach,floatingPaneCanMoveToTab,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
+import {floatingPaneCanDetach,floatingPaneCanMoveToTab,floatingPaneTabMoveAction,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
 
 test('a floating pane cannot move to a tab while inference, saving, or paging is active',()=>{
   for(const blocked of [
@@ -9,6 +9,13 @@ test('a floating pane cannot move to a tab while inference, saving, or paging is
     {requestActive:false,saving:false,paging:true},
   ])assert.equal(floatingPaneCanMoveToTab(blocked),false);
   assert.equal(floatingPaneCanMoveToTab({requestActive:false,saving:false,paging:false}),true);
+});
+
+test('an in-flight floating request can queue or cancel a move, then transfer after settling',()=>{
+  assert.equal(floatingPaneTabMoveAction({requestActive:true,saving:false,paging:false,queued:false}),'queue');
+  assert.equal(floatingPaneTabMoveAction({requestActive:true,saving:false,paging:false,queued:true}),'cancel-queued');
+  assert.equal(floatingPaneTabMoveAction({requestActive:false,saving:true,paging:false,queued:false}),'blocked');
+  assert.equal(floatingPaneTabMoveAction({requestActive:false,saving:false,paging:false,queued:true}),'move');
 });
 
 test('native detach additionally waits for unsaved message rows',()=>{

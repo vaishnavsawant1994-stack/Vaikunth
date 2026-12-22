@@ -7,6 +7,14 @@ export function floatingPaneCanMoveToTab(state:Pick<FloatingPaneTransferState,'r
  return !state.requestActive&&!state.saving&&!state.paging;
 }
 
+export type FloatingPaneTabMoveAction='move'|'queue'|'cancel-queued'|'blocked';
+/** Keep inference in its owning pane, then transfer only after request/persistence state settles. */
+export function floatingPaneTabMoveAction(state:{requestActive:boolean;saving:boolean;paging:boolean;queued:boolean}):FloatingPaneTabMoveAction{
+ if(state.saving||state.paging)return 'blocked';
+ if(state.requestActive)return state.queued?'cancel-queued':'queue';
+ return 'move';
+}
+
 /** Native detach additionally requires canonical messages to be saved first. */
 export function floatingPaneCanDetach(state:FloatingPaneTransferState):boolean{
  return floatingPaneCanMoveToTab(state)&&!state.hasUnsentMessages;
