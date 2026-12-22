@@ -1,12 +1,12 @@
 ﻿# Master To-do - current execution queue
 
-**Current checkpoint:** Source commit `3710d3e` contains the VUWE-R034 recovery-order fix keeps the split recovery copy until the destination is prepared; failures leave the source pane/recovery available. Frontend tests passed **331/331**, TypeScript/Vite passed (712.04 kB main bundle; existing advisory). VUWE has **38 accepted, 13 partial, 42 not accepted** across 93 reconstructed rows. R030-R034 are partial; full transfer matrices and native/installed failure acceptance remain open. Remote `main` is still `d74fb1b`; exact-source CI does not cover local commits. GitHub CLI auth remains unavailable after the prior token exposure; revoke it and restore authentication before push. Untracked owner item `42` remains untouched.
+**Current checkpoint:** Source commit `3710d3e` fixes VUWE-R034 recovery ordering: the split recovery copy remains until the destination is prepared, and failures leave the source pane/recovery available. Frontend tests passed **331/331**, TypeScript/Vite passed (712.04 kB main bundle; existing advisory). VUWE has **38 accepted, 14 partial, 41 not accepted** across 93 reconstructed rows. R030-R034 are partial; full transfer matrices and native/installed failure acceptance remain open. Remote `main` is still `d74fb1b`; exact-source CI does not cover local commits. GitHub CLI auth remains unavailable after the prior token exposure; revoke it and restore authentication before push. Untracked owner item `42` remains untouched.
 
 ## Current phase counts
 
 - CHAT: **15/16 accepted**, 1 pending (CHAT-P). CHAT-A through CHAT-O are accepted for their defined phase scopes; CHAT-O is accepted for the v0.7.0 native/installer scope.
 - VUAE: **98/98 registered requirements accepted**, 0 partial, 0 pending item rows. Package scope: **11 accepted, 0 partial, 1 pending**. VUAE-01 through VUAE-08 and VUAE-10 through VUAE-12 are accepted; VUAE-09 is pending because its connected-service package requirements are not defined. VUAE-12's current-source installed Mini Vaikunth Action Desk create/receipt/Undo flow is recorded in the tracker and register. Exact-source CI Run `50932675979` passed for source commit `61b604b`; no application source changed for these documentation closeouts. Accepted item rows do not imply unrelated package completion.
-- VUWE: **38/93 reconstructed requirements accepted**, 13 partial, 42 not accepted. These are reconstructed tracking rows, not a recovered original register; package-level completion remains separately unverified.
+- VUWE: **38/93 reconstructed requirements accepted**, 14 partial, 41 not accepted. These are reconstructed tracking rows, not a recovered original register; package-level completion remains separately unverified.
 - These are different registers; do not add them into an unverified major-package aggregate.
 
 ## CHAT-J - accepted

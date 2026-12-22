@@ -1,6 +1,6 @@
 # Master Completion Checklist
 
-**Current checkpoint:** Source commit `3710d3e` in `web/src/main.tsx` retains split-draft recovery until the destination tab is prepared and conflict/layout rechecks pass; a cleanup failure keeps the source pane open. `npm test` passed 331/331; TypeScript/Vite passed (712.04 kB main bundle advisory). VUWE has 93 reconstructed rows: **38 Accepted, 13 Partial, 42 Not accepted**; WM-07 rows R030-R034 are Partial and full native/installed transfer acceptance remains open. R029 remains Partial for native lifecycle paths. Local commits remain unpushed; exact-source CI is unavailable until GitHub authentication is restored.
+**Current checkpoint:** Source commit `3710d3e` in `web/src/main.tsx` retains split-draft recovery until the destination tab is prepared and conflict/layout rechecks pass; a cleanup failure keeps the source pane open. `npm test` passed 331/331; TypeScript/Vite passed (712.04 kB main bundle advisory). VUWE has 93 reconstructed rows: **38 Accepted, 14 Partial, 41 Not accepted**; WM-07 rows R030-R034 are Partial and full native/installed transfer acceptance remains open. R029 remains Partial for native lifecycle paths. Local commits remain unpushed; exact-source CI is unavailable until GitHub authentication is restored.
 
 This is the package-level execution ledger. Detailed phase requirements remain in the linked CHAT, VUAE and VUWE registers. `ACCEPTED` means the phase/package acceptance recorded by its authoritative tracker; implementation alone is not acceptance.
 
@@ -46,7 +46,7 @@ This is the package-level execution ledger. Detailed phase requirements remain i
 
 ## VUWE - 20 packages
 
-**Reconstructed requirement rows (current register count, 2026-12-22):** 93; **38 Accepted, 13 Partial, 42 Not accepted**. These totals are counted from the 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`; row allocations are reconstructed and are not claimed as the historical original wording. WM-01, WM-03, WM-04, WM-11, and WM-17 have all of their currently registered rows accepted, while broader package integration and final release gates remain open.
+**Reconstructed requirement rows (current register count, 2026-12-22):** 93; **38 Accepted, 14 Partial, 41 Not accepted**. These totals are counted from the 93 rows in `VUWE-ACCEPTANCE-REGISTER-RECONSTRUCTED.md`; row allocations are reconstructed and are not claimed as the historical original wording. WM-01, WM-03, WM-04, WM-11, and WM-17 have all of their currently registered rows accepted, while broader package integration and final release gates remain open.
 
 | ID | Feature | Status | Dependencies / remaining task | Acceptance evidence | Test environment / command | Source / limits |
 |---|---|---|---|---|---|---|
