@@ -144,3 +144,8 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 - [x] Actual isolated Web UI uploaded a synthetic PDF, opened its Poppler raster page, removed it while the preview was open, and verified the preview closed and the managed-file list returned to 0. This caught and fixed stale preview state on deletion.
 - [x] Isolated SQLite integrity `ok`; foreign-key violations 0; attachments, private attachments, records, and deletion-cleanup rows all 0 after removal.
 - [ ] R080/R082 remain Partial: protected-folder preview UI, native/installed behavior, full cross-surface threat matrix, native window-close cleanup, and malicious-content-to-Agent action isolation remain.
+
+## 2026-12-22 - VUWE protected Web PDF preview acceptance
+
+- [x] Actual isolated Web UI protected an empty synthetic folder, uploaded an encrypted PDF to a saved local Chat, and rendered the raster page. Lock cleared the workspace; a locked preview request returned 423/no-store. Passphrase unlock restored the Chat and private attachment list. Removed the attachment, Chat, and folder. Final disposable DB integrity `ok`, FK violations 0, all synthetic folder/Chat/attachment/key/record rows 0.
+- [ ] R080/R082 native/installed preview and close acceptance, full cross-surface security matrix, native window resource cleanup, and file-content-to-Agent action-isolation remain open.
