@@ -4,6 +4,8 @@ Updated 2026-12-22. Statuses here refer only to the concrete requirements listed
 
 Current item totals: **91 Accepted, 0 Partial, 0 Pending** (91 tracked rows). Acceptance of an item does not imply every VUAE package or v0.8 qualification.
 
+Current package matrix: **7 Accepted, 4 Partial, 1 Pending**. VUAE-01 is Accepted for its bounded approved scope; exact-source Windows CI Run `50932675979` passed. See `VUAE-DEVELOPMENT-TRACKER.md` for the package matrix and dated evidence.
+
 | ID | Requirement | Status | Evidence / remaining work |
 |---|---|---|---|
 | VUAE-01-01 | Typed allowlisted action mapping for local task, list, note, document, reminder, alarm, project, timer and calendar-event creation | Accepted | `backend/universal_actions.py::REGISTRY` maps only these creation actions to canonical records; focused tests cover task/list/project/timer/alarm/calendar/document previews and reject unsupported shell/download instructions. |
