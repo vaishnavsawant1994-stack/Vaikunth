@@ -33,9 +33,14 @@ def test_status_and_selection(client,monkeypatch):
     r=client.get('/api/ai/status');assert r.status_code==200;d=r.json();assert len(d['providers'])==7 and d['ollama_online'] and d['hardware']['free_bytes']>0
     assert d['hardware']['ram_bytes'] is None or isinstance(d['hardware']['ram_bytes'],int)
     assert d['hardware']['available_ram_bytes']==4*1024**3
+    assert d['local_readiness']['available_ram_bytes']==4*1024**3
     assert 'fixture-key' not in r.text
     r=client.put('/api/ai/selection',json={'model':'llama3.2:3b'});assert r.status_code==200
-    assert client.get('/api/ai/status').json()['selected']['model']=='llama3.2:3b'
+    status=client.get('/api/ai/status').json()
+    assert status['selected']['model']=='llama3.2:3b'
+    assert status['local_readiness']['selected_model_installed'] and status['local_readiness']['selected_model_fits_memory']
+    monkeypatch.setattr(ai,'available_ram_bytes',lambda:2*1024**3)
+    assert client.get('/api/ai/status').json()['local_readiness']['selected_model_fits_memory'] is False
     assert client.post('/api/ai/remove',json={'model':'llama3.2:3b'}).status_code==409
     assert client.put('/api/ai/selection',json={'model':'uninstalled:3b'}).status_code==409
 

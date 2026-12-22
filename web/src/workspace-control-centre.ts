@@ -45,6 +45,20 @@ export type ControlCentreContextReceipt={
   citations:Array<{id:string;title:string;kind:string}>;
 };
 
+export type ControlCentreResourceState={ai:{selected?:{provider?:string;model?:string};ollama_online?:boolean;local_readiness?:{selected_model_installed?:boolean;selected_model_fits_memory?:boolean};scheduler?:{limit?:number;active?:number;queued?:number}}};
+
+/** Explain deterministic local runtime blockers without probing or invoking a model. */
+export function controlCentreResourceWarnings(snapshot:ControlCentreResourceState|null):string[]{
+ if(!snapshot)return [];
+ const ai=snapshot.ai,selected=ai.selected,warnings:string[]=[];
+ if(selected?.provider==='local'&&!ai.ollama_online)warnings.push('Ollama is offline. Local inference is unavailable; Vaikunth will not switch to cloud AI automatically.');
+ else if(selected?.provider==='local'&&ai.ollama_online&&ai.local_readiness?.selected_model_installed===false)warnings.push(`Selected local model ${selected.model||'(unnamed)'} is not installed. Install it or select an available model.`);
+ else if(selected?.provider==='local'&&ai.ollama_online&&ai.local_readiness?.selected_model_fits_memory===false)warnings.push(`Selected local model ${selected.model||'(unnamed)'} does not fit the current measured memory budget. Choose a smaller installed model or use automatic local selection.`);
+ const scheduler=ai.scheduler;
+ if(scheduler&&Number.isFinite(scheduler.limit)&&Number(scheduler.limit)>0&&Number(scheduler.active||0)+Number(scheduler.queued||0)>=Number(scheduler.limit))warnings.push('Local inference capacity is full. New requests will wait for a scheduler slot.');
+ return warnings;
+}
+
 /** Retain only a small, plain-text receipt; model input and output are never included. */
 export function controlCentreContextReceipt(value:unknown):ControlCentreContextReceipt{
   const source=value&&typeof value==='object'?value as Record<string,unknown>:{};

@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 from backend import voice
+from backend.local_model_router import select_local_model
 
 router=APIRouter(prefix='/api/ai')
 ROOT=Path(os.getenv('VAIKUNTH_AI_DIR',str(Path.home()/'.vaikunth'/'ai')))
@@ -116,6 +117,10 @@ def valid_model(s):
 @router.get('/status')
 def status(request:Request):
     voice.guard(request); local,online=installed(); usage=shutil.disk_usage(Path.home())
+    selected=selection(); available=available_ram_bytes()
+    local_candidate=select_local_model(local,free_ram_bytes=available or 0)
+    matching=[item for item in local if isinstance(item,dict) and selected.model.casefold() in {str(item.get('name','')).casefold(),str(item.get('model','')).casefold()}]
+    selected_candidate=select_local_model(matching,free_ram_bytes=available or 0,preferred_model=selected.model) if online else None
     ram=None
     try:
         if hasattr(os,'sysconf'): ram=os.sysconf('SC_PHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')
@@ -126,7 +131,7 @@ def status(request:Request):
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)): ram=m.total
     except (ValueError,OSError,AttributeError): pass
     with LOCK: jobs={k:{a:b for a,b in v.items() if a!='cancel'} for k,v in JOBS.items()}
-    return {'selected':selection(),'catalog':CATALOG,'installed':local,'ollama_online':online,'providers':[{'id':p,'name':v[0],'configured':bool(credential(p))} for p,v in PROVIDERS.items()],'jobs':jobs,'hardware':{'os':platform.system(),'cpu_threads':os.cpu_count(),'ram_bytes':ram,'available_ram_bytes':available_ram_bytes(),'free_bytes':usage.free}}
+    return {'selected':selected,'catalog':CATALOG,'installed':local,'ollama_online':online,'local_readiness':{'selected_model_installed':bool(matching),'selected_model_fits_memory':selected_candidate is not None,'eligible_local_model':local_candidate.model if online and local_candidate else None,'available_ram_bytes':available},'providers':[{'id':p,'name':v[0],'configured':bool(credential(p))} for p,v in PROVIDERS.items()],'jobs':jobs,'hardware':{'os':platform.system(),'cpu_threads':os.cpu_count(),'ram_bytes':ram,'available_ram_bytes':available,'free_bytes':usage.free}}
 
 @router.put('/selection')
 def select(s:Selection,request:Request):

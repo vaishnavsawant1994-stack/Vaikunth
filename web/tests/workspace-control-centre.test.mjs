@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendControlCentreHistory,controlCentreContextReceipt,controlCentreRequestRows} from '../src/workspace-control-centre.ts';
+import {appendControlCentreHistory,controlCentreContextReceipt,controlCentreRequestRows,controlCentreResourceWarnings} from '../src/workspace-control-centre.ts';
 
 test('control centre context receipt keeps bounded metadata and excludes arbitrary content',()=>{
   const receipt=controlCentreContextReceipt({context_retrieval:'semantic',context_window_messages:37,context_profile_included:true,context_citations:[...Array.from({length:10},(_,index)=>({id:'source-'+index,title:'title-'+index,kind:'knowledge'})),{title:'<img src=x onerror=alert(1)>',content:'private prompt text'}]});
@@ -35,6 +35,18 @@ test('control centre reports completed, failed and cancelled request receipts by
   ]);
   assert.equal(JSON.stringify(rows).includes('prompt'),false);
   assert.equal(JSON.stringify(rows).includes('response'),false);
+});
+
+test('control centre resource warnings follow measured local readiness and scheduler state',()=>{
+  assert.deepEqual(controlCentreResourceWarnings({ai:{selected:{provider:'local',model:'qwen:3b'},ollama_online:false}}),[
+    'Ollama is offline. Local inference is unavailable; Vaikunth will not switch to cloud AI automatically.',
+  ]);
+  assert.deepEqual(controlCentreResourceWarnings({ai:{selected:{provider:'local',model:'qwen:3b'},ollama_online:true,local_readiness:{selected_model_installed:true,selected_model_fits_memory:false},scheduler:{limit:1,active:1,queued:0}}}),[
+    'Selected local model qwen:3b does not fit the current measured memory budget. Choose a smaller installed model or use automatic local selection.',
+    'Local inference capacity is full. New requests will wait for a scheduler slot.',
+  ]);
+  assert.deepEqual(controlCentreResourceWarnings({ai:{selected:{provider:'google',model:'gemini'},ollama_online:false}}),[],'cloud selection must not report a local inference outage as its provider state');
+  assert.deepEqual(controlCentreResourceWarnings(null),[]);
 });
 
 test('control centre attributes active and queued requests to their originating tabs without content',()=>{
