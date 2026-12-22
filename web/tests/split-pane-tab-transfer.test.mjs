@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {hasConversationChanges} from '../src/chat-state.ts';
-import {floatingPaneCanDetach,floatingPaneCanMoveToTab,floatingPaneTabMoveAction,mergeSplitPaneTransferMessages,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
+import {floatingPaneCanDetach,floatingPaneCanMoveToTab,floatingPaneTabMoveAction,mergeSplitPaneTransferMessages,splitPaneSavedMessages,splitPaneTabTransferDisposition} from '../src/split-pane-tab-transfer.ts';
 
 const mainSource=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
 const splitPaneSource=readFileSync(new URL('../src/split-chat-pane.tsx',import.meta.url),'utf8');
@@ -36,12 +36,13 @@ test('moving a floating response keeps the canonical saved-page baseline and rem
   const saved=[{id:'u1',role:'user',content:'saved question'},{id:'a1',role:'assistant',content:'saved answer'}];
   const loaded=[...saved,{id:'u2',role:'user',content:'new question'},{id:'a2',role:'assistant',content:'unsaved response'}];
   const meta={folder:'',summary:'',favorite:false};
-  const transferred=mergeSplitPaneTransferMessages(loaded,[loaded[2],loaded[3]]);
+  const unsaved=[loaded[2],loaded[3]];
+  const transferred=mergeSplitPaneTransferMessages(loaded,unsaved);
+  assert.deepEqual(splitPaneSavedMessages(loaded,unsaved),saved);
   assert.equal(hasConversationChanges(transferred,saved,meta,{...meta}),true);
   assert.equal((mainSource.match(/historySnapshot:\[\.\.\.state\.chat\.messages\]/g)||[]).length,2);
   assert.equal(mainSource.includes('historySnapshot:[...state.messages]'),false);
-  assert.equal(splitPaneSource.includes('onMoveToTab({chat:{...chat,messages:[...chat.messages]}'),true);
-  assert.equal(splitPaneSource.includes('onMoveToTab({chat:{...chat,messages:[...messages]}'),false);
+  assert.equal((splitPaneSource.match(/chat:\{\.\.\.chat,messages:splitPaneSavedMessages\(messages,unsaved\)\}/g)||[]).length,2);
 });
 
 test('native detach additionally waits for unsaved message rows',()=>{

@@ -28,6 +28,12 @@ export function mergeSplitPaneTransferMessages<Message extends {id?:string}>(loa
  return result;
 }
 
+/** Preserve the loaded canonical page separately from the pane's unsaved append rows. */
+export function splitPaneSavedMessages<Message extends {id?:string}>(loaded:readonly Message[],unsaved:readonly Message[]):Message[]{
+ const unsavedIds=new Set(unsaved.map(message=>message.id).filter((id):id is string=>!!id));
+ return loaded.filter(message=>!message.id||!unsavedIds.has(message.id));
+}
+
 /** Native detach additionally requires canonical messages to be saved first. */
 export function floatingPaneCanDetach(state:FloatingPaneTransferState):boolean{
  return floatingPaneCanMoveToTab(state)&&!state.hasUnsentMessages;
