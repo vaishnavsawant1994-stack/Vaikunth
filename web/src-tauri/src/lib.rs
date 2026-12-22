@@ -3,6 +3,7 @@ use reqwest::Client as AsyncClient;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
+    ffi::OsString,
     net::{SocketAddr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -57,6 +58,46 @@ fn acknowledge_detached_chat_draft(
 ) -> bool {
     entries.retain(|_, (_, created)| created.elapsed() < DETACHED_CHAT_DRAFT_TTL);
     entries.remove(id).is_some()
+}
+
+fn resolve_qa_profile_root(raw: Option<OsString>) -> Result<Option<PathBuf>, String> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(raw);
+    if !path.is_absolute()
+        || path.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::CurDir | std::path::Component::ParentDir
+            )
+        })
+    {
+        return Err("VAIKUNTH_QA_PROFILE_ROOT must be a clean absolute path.".into());
+    }
+    #[cfg(windows)]
+    if !matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(prefix))
+            if matches!(prefix.kind(), std::path::Prefix::Disk(_))
+    ) {
+        return Err("VAIKUNTH_QA_PROFILE_ROOT must be on a local Windows drive.".into());
+    }
+    Ok(Some(path))
+}
+
+fn context_with_qa_profile(
+    mut context: tauri::Context<tauri::Wry>,
+    profile_root: Option<OsString>,
+) -> Result<tauri::Context<tauri::Wry>, String> {
+    let Some(root) = resolve_qa_profile_root(profile_root)? else {
+        return Ok(context);
+    };
+    std::fs::create_dir_all(&root)
+        .map_err(|error| format!("Could not create isolated QA profile root: {error}"))?;
+    context.config_mut().app.app_directories_override =
+        Some(tauri::utils::config::AppDirectoriesOverride::Root(root));
+    Ok(context)
 }
 struct RuntimeProcess {
     child: Option<Child>,
@@ -1587,6 +1628,16 @@ fn emit_action(app: &tauri::AppHandle, action: &str) {
 }
 
 pub fn run() {
+    let context = match context_with_qa_profile(
+        tauri::generate_context!(),
+        std::env::var_os("VAIKUNTH_QA_PROFILE_ROOT"),
+    ) {
+        Ok(context) => context,
+        Err(error) => {
+            eprintln!("[Vaikunth] {error}");
+            return;
+        }
+    };
     let shortcut = Shortcut::new(
         Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
         Code::KeyV,
@@ -1732,7 +1783,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Vaikunth Desktop");
     app.run(|app, event| match event {
         RunEvent::ExitRequested { .. } => {
@@ -2347,6 +2398,21 @@ mod tests {
         );
 
         assert_eq!(path, Some(default_dir.join("window-state.json")));
+    }
+
+    #[test]
+    fn qa_profile_root_is_opt_in_and_requires_a_clean_absolute_path() {
+        assert_eq!(resolve_qa_profile_root(None).unwrap(), None);
+        let root = PathBuf::from(r"F:\Vaikunth\.local\qa-webview-profile");
+        assert_eq!(
+            resolve_qa_profile_root(Some(root.clone().into())).unwrap(),
+            Some(root)
+        );
+        assert!(resolve_qa_profile_root(Some(OsString::from("relative-profile"))).is_err());
+        assert!(
+            resolve_qa_profile_root(Some(OsString::from(r"F:\Vaikunth\.local\..\owner-data")))
+                .is_err()
+        );
     }
 
     #[cfg(windows)]
