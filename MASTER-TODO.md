@@ -79,3 +79,6 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
    R073 is Partial: one managed Tauri runtime/backend startup is implemented; desktop QA profile checks, Rust 30/30, cargo check, and desktop runtime/auth 4/4 passed. Packaged multi-window process/database/model inventory is open.
    R074 is Partial: bounded history, polling cleanup, serialized inference, and media teardown frontend regressions passed 21/21. Actual WebView/native memory and model-load measurements are open. Current VUWE row count is 43 Accepted / 39 Partial / 11 Not accepted.
+## 2026-12-22 private-folder invalidation correction
+
+- Fixed duplicate same-WebView private-folder invalidation by sharing one BroadcastChannel receiver among subscribers. Focused test 2/2, full frontend 342/342, TypeScript and Vite passed. R081 remains Not accepted because its native multi-window privacy and preview-revocation acceptance is still outstanding; no acceptance count changed.

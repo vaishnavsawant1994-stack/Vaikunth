@@ -30,3 +30,39 @@ test('private-folder invalidation uses a generic, identifier-free notification a
     Object.defineProperty(globalThis,'BroadcastChannel',{configurable:true,value:originalChannel});
   }
 });
+
+test('private-folder broadcast reaches other windows without duplicate local invalidation',()=>{
+  const originalWindow=globalThis.window;
+  const originalStorage=globalThis.localStorage;
+  const originalChannel=globalThis.BroadcastChannel;
+  const target=new EventTarget();
+  const stored=[];
+  class Channel {
+    static all=[];
+    constructor(name){this.name=name;this.onmessage=null;this.closed=false;Channel.all.push(this);}
+    postMessage(data){for(const peer of Channel.all)if(peer!==this&&!peer.closed&&peer.name===this.name)peer.onmessage?.({data});}
+    close(){this.closed=true;}
+  }
+  Object.defineProperty(globalThis,'window',{configurable:true,value:target});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{setItem:(key,value)=>stored.push([key,value]),removeItem:key=>stored.push([key,null])}});
+  Object.defineProperty(globalThis,'BroadcastChannel',{configurable:true,value:Channel});
+  try{
+    let notifications=0;
+    const unsubscribe=subscribePrivateFolderStateChange(()=>notifications++);
+    const remote=new Channel('vaikunth-private-folder-state');
+    const received=[];remote.onmessage=message=>received.push(message.data);
+    announcePrivateFolderStateChange();
+    assert.equal(notifications,1,'the sender WebView should revalidate once');
+    assert.deepEqual(received,[{type:'revalidate'}]);
+    const localChannel=Channel.all.find(channel=>channel!==remote);
+    remote.postMessage({type:'revalidate'});
+    assert.equal(notifications,2,'a separate WebView invalidation should be delivered once');
+    unsubscribe();
+    assert.ok(localChannel);
+  }finally{
+    for(const channel of Channel.all)channel.close();
+    Object.defineProperty(globalThis,'window',{configurable:true,value:originalWindow});
+    Object.defineProperty(globalThis,'localStorage',{configurable:true,value:originalStorage});
+    Object.defineProperty(globalThis,'BroadcastChannel',{configurable:true,value:originalChannel});
+  }
+});

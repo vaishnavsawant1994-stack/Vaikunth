@@ -4,15 +4,27 @@
 const CHANNEL = 'vaikunth-private-folder-state';
 const STORAGE_SIGNAL = 'vaikunth.private-folder-state-change';
 const EVENT = 'vaikunth-private-folder-state-change';
-let sender: BroadcastChannel | undefined;
+let broadcastChannel: BroadcastChannel | undefined;
+const broadcastSubscribers = new Set<() => void>();
+
+function sharedBroadcastChannel(): BroadcastChannel | undefined {
+  if (typeof BroadcastChannel === 'undefined') return undefined;
+  try {
+    broadcastChannel ??= new BroadcastChannel(CHANNEL);
+    broadcastChannel.onmessage = message => {
+      if (message.data?.type !== 'revalidate') return;
+      for (const subscriber of [...broadcastSubscribers]) subscriber();
+    };
+    return broadcastChannel;
+  } catch { return undefined; }
+}
 
 export function announcePrivateFolderStateChange(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event(EVENT));
   try {
     if (typeof BroadcastChannel !== 'undefined') {
-      sender ??= new BroadcastChannel(CHANNEL);
-      sender.postMessage({ type: 'revalidate' });
+      sharedBroadcastChannel()?.postMessage({ type: 'revalidate' });
     }
   } catch { /* local event remains available */ }
   try {
@@ -29,18 +41,12 @@ export function subscribePrivateFolderStateChange(onChange: () => void): () => v
   };
   window.addEventListener(EVENT, onLocal);
   window.addEventListener('storage', onStorage);
-  let channel: BroadcastChannel | undefined;
-  try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      channel = new BroadcastChannel(CHANNEL);
-      channel.onmessage = message => {
-        if (message.data?.type === 'revalidate') onChange();
-      };
-    }
-  } catch { /* storage event is the cross-window fallback */ }
+  const onBroadcast = () => onChange();
+  broadcastSubscribers.add(onBroadcast);
+  sharedBroadcastChannel();
   return () => {
     window.removeEventListener(EVENT, onLocal);
     window.removeEventListener('storage', onStorage);
-    channel?.close();
+    broadcastSubscribers.delete(onBroadcast);
   };
 }
