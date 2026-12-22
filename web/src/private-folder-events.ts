@@ -23,15 +23,19 @@ export function announcePrivateFolderStateChange(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event(EVENT));
   let broadcast = false;
+  let temporaryChannel: BroadcastChannel | undefined;
   try {
     if (typeof BroadcastChannel !== 'undefined') {
-      const channel = sharedBroadcastChannel();
+      const channel = broadcastSubscribers.size
+        ? sharedBroadcastChannel()
+        : (temporaryChannel = new BroadcastChannel(CHANNEL));
       if (channel) {
         channel.postMessage({ type: 'revalidate' });
         broadcast = true;
       }
     }
   } catch { /* local event remains available; storage is the fallback */ }
+  finally { temporaryChannel?.close(); }
   if (broadcast) return;
   try {
     localStorage.setItem(STORAGE_SIGNAL, crypto.randomUUID());
@@ -54,5 +58,10 @@ export function subscribePrivateFolderStateChange(onChange: () => void): () => v
     window.removeEventListener(EVENT, onLocal);
     window.removeEventListener('storage', onStorage);
     broadcastSubscribers.delete(onBroadcast);
+    if (!broadcastSubscribers.size && broadcastChannel) {
+      broadcastChannel.onmessage = null;
+      broadcastChannel.close();
+      broadcastChannel = undefined;
+    }
   };
 }

@@ -127,3 +127,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 
 - [x] Discard stale protected attachment refresh/upload/delete results after switching Chats; focused and full frontend regressions pass.
 - [ ] R080 threat matrix remains: locked/unlocked folder access, file/Agent/backup/context paths, Web and Native/installed acceptance.
+## 2026-12-22 - VUWE-R082 resource cleanup
+
+- [x] Close private-folder event channels when their final local subscriber leaves; preserve cross-window invalidation and fallback.
+- [ ] R082 native window-close cleanup and malicious-file/Agent action-isolation matrix remains open.

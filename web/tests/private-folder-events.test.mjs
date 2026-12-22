@@ -39,8 +39,9 @@ test('private-folder broadcast reaches other windows without duplicate local inv
   const stored=[];
   class Channel {
     static all=[];
+    static failNextPost=false;
     constructor(name){this.name=name;this.onmessage=null;this.closed=false;Channel.all.push(this);}
-    postMessage(data){if(this.fail)throw Error('synthetic broadcast failure');for(const peer of Channel.all)if(peer!==this&&!peer.closed&&peer.name===this.name)peer.onmessage?.({data});}
+    postMessage(data){if(this.fail||Channel.failNextPost){Channel.failNextPost=false;throw Error('synthetic broadcast failure');}for(const peer of Channel.all)if(peer!==this&&!peer.closed&&peer.name===this.name)peer.onmessage?.({data});}
     close(){this.closed=true;}
   }
   Object.defineProperty(globalThis,'window',{configurable:true,value:target});
@@ -59,8 +60,13 @@ test('private-folder broadcast reaches other windows without duplicate local inv
     remote.postMessage({type:'revalidate'});
     assert.equal(notifications,2,'a separate WebView invalidation should be delivered once');
     unsubscribe();
-    assert.ok(localChannel);
-    localChannel.fail=true;
+    assert.ok(localChannel?.closed,'the last subscriber releases its shared channel');
+    const priorChannelCount=Channel.all.length;
+    announcePrivateFolderStateChange();
+    assert.equal(Channel.all.length,priorChannelCount+1,'an unsubscribed sender uses a one-shot channel');
+    assert.ok(Channel.all.at(-1).closed,'one-shot sender channel is closed immediately');
+    assert.deepEqual(received,[{type:'revalidate'},{type:'revalidate'}],'remote windows still receive identifier-free invalidation');
+    Channel.failNextPost=true;
     announcePrivateFolderStateChange();
     assert.equal(stored.length,2,'storage is used when posting on BroadcastChannel fails');
     assert.equal(notifications,2,'an unsubscribed view is not notified by the fallback');

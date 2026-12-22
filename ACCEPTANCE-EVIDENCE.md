@@ -192,3 +192,7 @@ Older dated entries above that say CHAT-M remains Partial are historical checkpo
 
 - Fixed an asynchronous protected-file UI race: refresh, upload, or delete completion from a prior Chat can no longer populate the currently active Chat's attachment list or surface stale success/error feedback after navigation. The backend operation remains associated with its originating canonical Chat; stale UI results are discarded.
 - Focused protected-file tests passed **7/7**; full frontend suite **345/345**; TypeScript and Vite production build passed (**718.30 kB JS / 208.95 kB gzip**, existing chunk advisory). This is source-level Web regression evidence only. R080 remains **Partial**; its locked/unlocked Web + Native threat matrix and installed/native gates remain open.
+## 2026-12-22 VUWE-R082 private-folder event-channel teardown
+
+- Shared private-folder BroadcastChannel listeners now close the channel when the last local subscriber unsubscribes. A sender with no local subscribers uses a one-shot generic invalidation channel that closes immediately; failures retain the localStorage fallback. Messages contain no folder, chat, or file identifiers.
+- Focused event-bridge tests passed **2/2**; full frontend suite **345/345**; TypeScript and Vite passed (**718.41 kB JS / 208.98 kB gzip**, existing chunk advisory). R082 remains **Partial**: native window-close/resource acceptance and malicious-file/Agent action-isolation acceptance remain open.
