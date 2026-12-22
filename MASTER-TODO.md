@@ -86,3 +86,7 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
 ## 2026-12-22 private-folder transport fallback follow-up
 
 - BroadcastChannel success now suppresses duplicate storage signaling; unavailable or failed BroadcastChannel still uses the identifier-free storage fallback. Focused tests 2/2, frontend 342/342, TypeScript/Vite passed. R081 stays Not accepted pending native multi-window privacy acceptance.
+
+## 2026-12-22 R081 Web sub-scenario
+
+- Two actual same-origin Chromium pages on current source each subscribed to protected-folder invalidation. One announcement produced exactly one sender callback and one peer callback. This is Web transport evidence only; no native locked-content or preview-revocation workflow was exercised. R081 remains Not accepted.
