@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Current checkpoint (2026-12-22):** Application source is at main commit `9a3de840dd14b36318580afa8167a00ba661d4f1`; untracked owner file `42` remains untouched. Exact-source Windows CI Run **1114** (`51083835520`) passed; Run **1115** (`51087871560`) for the native detached-window cleanup change is in progress. The reconstructed VUWE register remains **43 Accepted / 22 Partial / 28 Not accepted (93 rows)**.
+**Current checkpoint (2026-12-22):** Application source is at main commit `dc1f90d654069c08bfc388bd50e9e3d0653e91ff`; untracked owner file `42` remains untouched. Local desktop QA passed with **31 Rust tests**, Cargo check, and **4 desktop runtime/security tests**. Exact-source Windows CI Run **1117** (`51095602185`) is in progress. VUWE-R034 now has current-source native detached-window open/close and persisted-data evidence but remains Partial pending unexpected-process-destruction and failure-injection acceptance. The reconstructed VUWE register remains **43 Accepted / 22 Partial / 28 Not accepted (93 rows)**.
 
 ## Current phase counts
 
