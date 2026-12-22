@@ -40,3 +40,8 @@ Desktop development preferences, SQLite records, models and data are isolated un
 - Build Tools: ensure the Visual Studio Build Tools C++ x64 components and a Windows 10/11 SDK are installed and restart the terminal after changing the installation.
 - Camera/screen access depends on Windows privacy settings and WebView2 support; see `DESKTOP-QA.md` for observed device results.
 - Local AI requires Ollama and a downloaded model. No cloud fallback occurs automatically.
+
+
+## Isolated native QA profile override
+
+- Set `VAIKUNTH_QA_PROFILE_ROOT` only for a disposable QA launch. The value must be an absolute local Windows path; the app rejects relative, traversing, and UNC paths. The opt-in overrides Tauri/WebView2 data and redirects the packaged backend setup, AI, Voice, Vision, and log stores below the QA root. With the variable absent, normal app paths are unchanged.

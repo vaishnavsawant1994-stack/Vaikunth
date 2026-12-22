@@ -45,3 +45,9 @@ The rebuilt per-user NSIS installer exited successfully and left the prior `wind
 .\scripts\build-desktop.ps1
 .\scripts\start-desktop-dev.ps1
 ```
+
+
+## Isolated native QA profile override
+
+- Set `VAIKUNTH_QA_PROFILE_ROOT` only for a disposable QA launch. The value must be an absolute local Windows path; the app rejects relative, traversing, and UNC paths. The opt-in overrides Tauri/WebView2 data and redirects the packaged backend setup, AI, Voice, Vision, and log stores below the QA root. With the variable absent, normal app paths are unchanged.
+- Current-source Tauri development verification on 2026-12-22 used `.local/qa-webview-profile-dev-20261222/root`. The WebView2 process command line pointed to its `EBWebView` directory there; the authenticated backend wrote `setup/platform.sqlite3` under the same root. Database integrity was `ok`, foreign-key violations `0`, and records `0`. Rust: 33/33; cargo check and formatting check passed. This is development-window profile evidence, not installed-package acceptance.
