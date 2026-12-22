@@ -15,8 +15,8 @@ test('manual workspace snapshots preserve bounded references but never tab conte
 });
 
 test('snapshot store validates schema, bounds, groups and stable identifiers',()=>{
-  assert.equal(validateWorkspaceSnapshotStore({version:2,snapshots:[sample()]}).snapshots.length,1);
-  assert.throws(()=>validateWorkspaceSnapshotStore({version:3,snapshots:[]}),/version or size/);
+  assert.equal(validateWorkspaceSnapshotStore({version:3,snapshots:[sample()]}).snapshots.length,1);
+  assert.throws(()=>validateWorkspaceSnapshotStore({version:4,snapshots:[]}),/version or size/);
   assert.throws(()=>validateWorkspaceSnapshotStore({version:2,snapshots:[{...sample(),content:'must not persist'}]}),/unsupported fields/);
   assert.throws(()=>validateWorkspaceSnapshotStore({version:2,snapshots:[sample({activeTabId:'outside'})]}),/tab references/);
   assert.throws(()=>validateWorkspaceSnapshotStore({version:2,snapshots:Array.from({length:21},(_,i)=>sample({id:'snapshot-'+i}))}),/version or size/);
@@ -32,10 +32,20 @@ test('per-tab provider preference survives snapshot validation and old snapshots
   assert.equal(validateWorkspaceSnapshotStore({version:2,snapshots:[air]}).snapshots[0].tabs[0].providerPreference,'air');
 });
 
-test('version-one snapshots migrate to reference-only version two records',()=>{
+test('version-one snapshots migrate to reference-only version three records',()=>{
   const {tabs:ignored,...legacy}=sample();
   const migrated=parseWorkspaceSnapshotStore(JSON.stringify({version:1,snapshots:[legacy]}));
-  assert.equal(migrated.version,2);assert.deepEqual(migrated.snapshots[0].tabs.map(tab=>tab.conversationId),[null,null]);
+  assert.equal(migrated.version,3);assert.deepEqual(migrated.snapshots[0].tabs.map(tab=>tab.conversationId),[null,null]);
+});
+
+test('snapshot v3 preserves eligible floating pane geometry and migrates v2 without geometry',()=>{
+  const raw=sample({floatingPanes:{'conversation-one':{x:140,y:90,width:620,height:540}}});
+  const current=validateWorkspaceSnapshotStore({version:3,snapshots:[raw]}).snapshots[0];
+  assert.deepEqual(current.floatingPanes,raw.floatingPanes);
+  const legacy=validateWorkspaceSnapshotStore({version:2,snapshots:[sample()]}).snapshots[0];
+  assert.deepEqual(legacy.floatingPanes,{});
+  assert.throws(()=>validateWorkspaceSnapshotStore({version:3,snapshots:[sample({floatingPanes:{'conversation-missing':{x:0,y:0,width:500,height:400}}})]}),/geometry is invalid/);
+  assert.throws(()=>validateWorkspaceSnapshotStore({version:3,snapshots:[sample({floatingPanes:{'conversation-one':{x:-1,y:0,width:500,height:400}}})]}),/geometry is invalid/);
 });
 
 test('snapshot storage round-trips and deletion does not affect the workspace registry',()=>{
@@ -44,6 +54,16 @@ test('snapshot storage round-trips and deletion does not affect the workspace re
   assert.equal(readWorkspaceSnapshots(storage).length,1);assert.equal(parseWorkspaceSnapshotStore(values.values().next().value).snapshots[0].workspaceId,'workspace-research');
   assert.equal(findWorkspaceSnapshot(added,created.id).id,created.id);assert.deepEqual(deleteWorkspaceSnapshot(added,created.id),[]);
   assert.throws(()=>addWorkspaceSnapshot(Array.from({length:20},(_,i)=>sample({id:'snapshot-'+i})),sample()),/limit/);
+});
+
+test('version-two browser storage migrates to the v3 snapshot store',()=>{
+  const values=new Map([['vaikunth.workspace-snapshots.v2',JSON.stringify({version:2,snapshots:[sample()]})]]);
+  const storage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)};
+  const migrated=readWorkspaceSnapshots(storage);
+  assert.equal(migrated.length,1);
+  assert.deepEqual(migrated[0].floatingPanes,{});
+  assert.equal(writeWorkspaceSnapshots(storage,migrated),true);
+  assert.ok(values.has(workspaceSnapshotStorageKey));
 });
 
 test('interrupted snapshot writes preserve a validated previous generation for recovery',()=>{

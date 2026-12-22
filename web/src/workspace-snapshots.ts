@@ -3,16 +3,18 @@ import type {WorkspaceLayout} from './workspace-layout.ts';
 import type {DetailTab} from './chat-workspace.tsx';
 import type {WorkspaceTabGroupRef} from './virtual-workspaces.ts';
 
-export const WORKSPACE_SNAPSHOT_VERSION=2 as const;
+export const WORKSPACE_SNAPSHOT_VERSION=3 as const;
 export const MAX_WORKSPACE_SNAPSHOTS=20;
-const STORAGE_KEY='vaikunth.workspace-snapshots.v2';
+const STORAGE_KEY='vaikunth.workspace-snapshots.v3';
 const BACKUP_STORAGE_KEY='vaikunth.workspace-snapshots.backup.v1';
+const PREVIOUS_STORAGE_KEY='vaikunth.workspace-snapshots.v2';
 const LEGACY_STORAGE_KEY='vaikunth.workspace-snapshots.v1';
 const AUTO_SNAPSHOT_PREFERENCE_KEY='vaikunth.workspace-snapshots.auto.v1';
 const stableId=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const validDetailTabs:readonly DetailTab[]=['Chat','Files','Tasks','Memory','Notes','Summary','Activity'];
 export type WorkspaceSnapshotTabRef={id:string;conversationId:string|null;recoveryId:string;folderId:string;preferredModel:string;providerPreference:'default'|'local'|'air';useContext:boolean;detailTab:DetailTab;scrollTop:number;pinned:boolean;groupId:string};
-export type WorkspaceSnapshot={id:string;name:string;createdAt:string;workspaceId:string;activeTabId:string;layout:WorkspaceLayout|null;tabIds:string[];tabs:WorkspaceSnapshotTabRef[];tabGroups:WorkspaceTabGroupRef[]};
+export type WorkspaceSnapshotPaneGeometry={x:number;y:number;width:number;height:number};
+export type WorkspaceSnapshot={id:string;name:string;createdAt:string;workspaceId:string;activeTabId:string;layout:WorkspaceLayout|null;tabIds:string[];tabs:WorkspaceSnapshotTabRef[];tabGroups:WorkspaceTabGroupRef[];floatingPanes:Record<string,WorkspaceSnapshotPaneGeometry>};
 export type WorkspaceSnapshotStore={version:typeof WORKSPACE_SNAPSHOT_VERSION;snapshots:WorkspaceSnapshot[]};
 
 export class WorkspaceSnapshotError extends Error{constructor(message:string){super(message);this.name='WorkspaceSnapshotError';}}
@@ -32,7 +34,7 @@ function migrateLegacySnapshot(value:unknown):unknown{
 }
 function validateSnapshot(value:unknown):WorkspaceSnapshot{
  if(!record(value))throw new WorkspaceSnapshotError('Snapshot must be an object.');
- const item=value,allowed=['id','name','createdAt','workspaceId','activeTabId','layout','tabIds','tabs','tabGroups'];
+ const item=value,allowed=['id','name','createdAt','workspaceId','activeTabId','layout','tabIds','tabs','tabGroups','floatingPanes'];
  if(Object.keys(item).some(key=>!allowed.includes(key)))throw new WorkspaceSnapshotError('Snapshot contains unsupported fields.');
  if(!validId(item.id)||!validId(item.workspaceId)||!validId(item.activeTabId))throw new WorkspaceSnapshotError('Snapshot identity is invalid.');
  if(typeof item.name!=='string'||!item.name.trim()||item.name.trim().length>48)throw new WorkspaceSnapshotError('Snapshot name must contain 1 to 48 characters.');
@@ -53,11 +55,19 @@ function validateSnapshot(value:unknown):WorkspaceSnapshot{
  });
  if(tabs.some(tab=>tab.groupId&&!groupIds.has(tab.groupId))||tabs.some(tab=>tab.groupId&&!assignedTabs.has(tab.id)))throw new WorkspaceSnapshotError('Snapshot tab group association is invalid.');
  const layout=item.layout===null?null:validateWorkspaceLayout(item.layout);
- return {id:item.id,name:item.name.trim(),createdAt:item.createdAt,workspaceId:item.workspaceId,activeTabId:item.activeTabId,layout,tabIds:[...tabIds],tabs,tabGroups};
+ const floatingPanes:Record<string,WorkspaceSnapshotPaneGeometry>={};
+ if(item.floatingPanes!==undefined){
+  if(!record(item.floatingPanes)||Object.keys(item.floatingPanes).length>8)throw new WorkspaceSnapshotError('Snapshot floating pane references are invalid.');
+  for(const [conversationId,raw] of Object.entries(item.floatingPanes)){
+   if(!validId(conversationId)||!tabs.some(tab=>tab.conversationId===conversationId)||!record(raw)||Object.keys(raw).some(key=>!['x','y','width','height'].includes(key))||![raw.x,raw.y,raw.width,raw.height].every(value=>typeof value==='number'&&Number.isFinite(value))||Number(raw.x)<0||Number(raw.y)<0||Number(raw.width)<160||Number(raw.height)<120||Number(raw.x)>100_000||Number(raw.y)>100_000||Number(raw.width)>10_000||Number(raw.height)>10_000)throw new WorkspaceSnapshotError('Snapshot floating pane geometry is invalid.');
+   floatingPanes[conversationId]={x:raw.x as number,y:raw.y as number,width:raw.width as number,height:raw.height as number};
+  }
+ }
+ return {id:item.id,name:item.name.trim(),createdAt:item.createdAt,workspaceId:item.workspaceId,activeTabId:item.activeTabId,layout,tabIds:[...tabIds],tabs,tabGroups,floatingPanes};
 }
 export function validateWorkspaceSnapshotStore(value:unknown):WorkspaceSnapshotStore{
- if(!record(value)||Object.keys(value).some(key=>!['version','snapshots'].includes(key))||![1,WORKSPACE_SNAPSHOT_VERSION].includes(value.version as number)||!Array.isArray(value.snapshots)||value.snapshots.length>MAX_WORKSPACE_SNAPSHOTS)throw new WorkspaceSnapshotError('Snapshot store version or size is invalid.');
- const input=value.version===1?value.snapshots.map(migrateLegacySnapshot):value.snapshots;
+ if(!record(value)||Object.keys(value).some(key=>!['version','snapshots'].includes(key))||![1,2,WORKSPACE_SNAPSHOT_VERSION].includes(value.version as number)||!Array.isArray(value.snapshots)||value.snapshots.length>MAX_WORKSPACE_SNAPSHOTS)throw new WorkspaceSnapshotError('Snapshot store version or size is invalid.');
+ const input=(value.version===1?value.snapshots.map(migrateLegacySnapshot):value.snapshots).map(item=>record(item)&&item.floatingPanes===undefined?{...item,floatingPanes:{}}:item);
  const snapshots=input.map(validateSnapshot),ids=new Set(snapshots.map(snapshot=>snapshot.id));
  if(ids.size!==snapshots.length)throw new WorkspaceSnapshotError('Snapshot IDs must be unique.');
  return {version:WORKSPACE_SNAPSHOT_VERSION,snapshots};
@@ -67,14 +77,14 @@ export function parseWorkspaceSnapshotStore(raw:string):WorkspaceSnapshotStore{
  return validateWorkspaceSnapshotStore(JSON.parse(raw));
 }
 export function readWorkspaceSnapshots(storage:Pick<Storage,'getItem'>):WorkspaceSnapshot[]{
- for(const key of [STORAGE_KEY,BACKUP_STORAGE_KEY,LEGACY_STORAGE_KEY]){
+ for(const key of [STORAGE_KEY,BACKUP_STORAGE_KEY,PREVIOUS_STORAGE_KEY,LEGACY_STORAGE_KEY]){
   try{const raw=storage.getItem(key);if(raw)return parseWorkspaceSnapshotStore(raw).snapshots;}catch{}
  }
  return [];
 }
 export function writeWorkspaceSnapshots(storage:Pick<Storage,'getItem'|'setItem'>,snapshots:readonly WorkspaceSnapshot[]):boolean{
  try{
-  const current=storage.getItem(STORAGE_KEY)||storage.getItem(LEGACY_STORAGE_KEY);
+  const current=storage.getItem(STORAGE_KEY)||storage.getItem(PREVIOUS_STORAGE_KEY)||storage.getItem(LEGACY_STORAGE_KEY);
   if(current){try{parseWorkspaceSnapshotStore(current);storage.setItem(BACKUP_STORAGE_KEY,current);}catch{}}
   storage.setItem(STORAGE_KEY,JSON.stringify(validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots})));return true;
  }catch{return false;}
@@ -84,7 +94,9 @@ export function createWorkspaceSnapshot(input:WorkspaceSnapshot,temporaryTabIds:
  if(!tabIds.includes(input.activeTabId))throw new WorkspaceSnapshotError('The active tab is temporary or unavailable.');
  let layout:WorkspaceLayout|null=null;
  if(input.layout){const serialized=serializeWorkspaceLayout(input.layout,temporaryPanelIds);layout=serialized?parseWorkspaceLayout(serialized):null;}
- return validateSnapshot({...input,layout,tabIds,tabs,tabGroups:input.tabGroups.map(group=>({...group,tabIds:group.tabIds.filter(id=>tabIds.includes(id))}))});
+ const eligibleConversationIds=new Set(tabs.map(tab=>tab.conversationId).filter((id):id is string=>!!id));
+ const floatingPanes=Object.fromEntries(Object.entries(input.floatingPanes||{}).filter(([id])=>eligibleConversationIds.has(id)));
+ return validateSnapshot({...input,floatingPanes,layout,tabIds,tabs,tabGroups:input.tabGroups.map(group=>({...group,tabIds:group.tabIds.filter(id=>tabIds.includes(id))}))});
 }
 export function addWorkspaceSnapshot(snapshots:readonly WorkspaceSnapshot[],snapshot:WorkspaceSnapshot):WorkspaceSnapshot[]{
  const current=validateWorkspaceSnapshotStore({version:WORKSPACE_SNAPSHOT_VERSION,snapshots}).snapshots;
