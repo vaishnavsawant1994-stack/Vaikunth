@@ -1,6 +1,6 @@
 # Master To-do - current execution queue
 
-**Current checkpoint (2026-12-22):** Canonical source is `main` at `26e563a6f3ad94aa36688d45ca246501532596f2`, synchronized with `origin/main`; untracked owner file `42` remains untouched. Exact-source Windows CI Runs **1110** (`51071857947`) and **1111** (`51072118102`) passed; Run **1112** (`51079291201`) for this source is in progress. The reconstructed VUWE register currently has **43 Accepted / 22 Partial / 28 Not accepted (93 rows)**; this count supersedes older checkpoint text below, while individual dated entries remain historical evidence.
+**Current checkpoint (2026-12-22):** Canonical source is main at de856a6966e2baed14c74201c5d6d50f535f018d, synchronized with origin/main; untracked owner file 42 remains untouched. Exact-source Windows CI Runs 1112 (51079291201) for the R089 source fix and 1113 (51079652538) for the checkpoint update both completed successfully; existing Runs 1110 and 1111 also passed. The reconstructed VUWE register currently has **43 Accepted / 22 Partial / 28 Not accepted (93 rows)**; this count supersedes older checkpoint text below, while individual dated entries remain historical evidence.
 
 ## Current phase counts
 
