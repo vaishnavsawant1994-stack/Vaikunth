@@ -73,3 +73,6 @@ Vaikunth v0.8 remains unqualified. Keep version baseline at v0.7.0 until mandato
    R071 shared local scheduler and RAM-aware model eligibility passed focused backend 27/27 and frontend 8/8; model unloading and measured native memory/load checks remain open. R071 is Partial; row count is 43 Accepted / 36 Partial / 14 Not accepted.
 
    R072 local inference offline/empty-output/resource/provider failure paths passed focused backend 4/4; Web recovery UX and native acceptance remain open. R072 is Partial; row count is 43 Accepted / 37 Partial / 13 Not accepted.
+
+   R065 Web acceptance found and fixed an incorrect gate that hid Master Chat from eligible local-only saved Chats. The panel now renders; plan requests on this laptop are correctly refused because installed models do not fit current free RAM. Frontend 341/341 and TypeScript/Vite passed; native and successful model-supported plan acceptance remain open.
+   R072 also has actual Web insufficient-memory error evidence for two installed local models; no cloud fallback occurred. It remains Partial pending broader recovery and native acceptance.

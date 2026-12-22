@@ -64,3 +64,10 @@ export function isFolderInSubtree(folderId: string, rootFolderId: string, folder
   }
   return false;
 }
+
+/** Master Chat is available only for saved, local-only, unscoped standard conversations. */
+export function canOpenMasterChat(active: {meta:{local_only:boolean;folder:string;project:string;task:string;mode:string}}|null): boolean {
+  if (!active) return false;
+  const meta=active.meta;
+  return meta.local_only && !meta.folder && !meta.project && !meta.task && meta.mode!=='agent';
+}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {canOpenSplitConversation,clearLastChatFolder,existingBookmarkTargetTab,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,isMissingChatFolderSelection,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
+import {canOpenMasterChat,canOpenSplitConversation,clearLastChatFolder,existingBookmarkTargetTab,hasConversationChanges,isBookmarkJumpDisabled,isFolderInSubtree,isMissingChatFolderSelection,readLastChatFolder,writeLastChatFolder} from '../src/chat-state.ts';
 
 const page = Array.from({length: 50}, (_, index) => ({id:String(index),role:index%2?'assistant':'user',content:`message ${index}`}));
 const meta = {folder:'',summary:'',favorite:false};
@@ -84,4 +84,15 @@ test('locking a protected folder includes every descendant and handles malformed
   assert.equal(isFolderInSubtree('missing','root',folders),false);
   assert.equal(isFolderInSubtree('','root',folders),false);
   assert.equal(isFolderInSubtree('cycle-a','root',[{id:'cycle-a',parent:'cycle-b'},{id:'cycle-b',parent:'cycle-a'}]),false);
+});
+
+test('Master Chat is available for saved local-only unscoped standard conversations',()=>{
+  const eligible={meta:{local_only:true,folder:'',project:'',task:'',mode:'general'}};
+  assert.equal(canOpenMasterChat(eligible),true);
+  assert.equal(canOpenMasterChat(null),false);
+  assert.equal(canOpenMasterChat({meta:{...eligible.meta,local_only:false}}),false);
+  assert.equal(canOpenMasterChat({meta:{...eligible.meta,folder:'folder-id'}}),false);
+  assert.equal(canOpenMasterChat({meta:{...eligible.meta,project:'project-id'}}),false);
+  assert.equal(canOpenMasterChat({meta:{...eligible.meta,task:'task-id'}}),false);
+  assert.equal(canOpenMasterChat({meta:{...eligible.meta,mode:'agent'}}),false);
 });
