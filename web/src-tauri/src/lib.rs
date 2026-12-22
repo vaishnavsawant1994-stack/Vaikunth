@@ -307,6 +307,16 @@ fn detached_chat_id_from_label(label: &str) -> Option<String> {
         .map(|parsed| parsed.to_string())
 }
 
+fn detached_chat_cleanup_id_on_destroy(
+    label: &str,
+    app_shutdown_requested: bool,
+) -> Option<String> {
+    if app_shutdown_requested {
+        return None;
+    }
+    detached_chat_id_from_label(label)
+}
+
 fn detached_chat_draft_ack_allowed(window_label: &str, requested_id: &str) -> bool {
     let Some(window_id) = detached_chat_id_from_label(window_label) else {
         return false;
@@ -1752,6 +1762,18 @@ pub fn run() {
                 }
             }
         }
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::Destroyed,
+            ..
+        } => {
+            let shutting_down = app
+                .try_state::<DesktopShutdownRequested>()
+                .is_some_and(|state| state.0.load(Ordering::Acquire));
+            if let Some(id) = detached_chat_cleanup_id_on_destroy(&label, shutting_down) {
+                let _ = update_detached_chat_session(app, &id, false);
+            }
+        }
         _ => {}
     });
 }
@@ -1877,6 +1899,19 @@ mod tests {
         assert!(!detached_chat_draft_ack_allowed(&label, &other));
         assert!(!detached_chat_draft_ack_allowed("main", &id));
         assert!(!detached_chat_draft_ack_allowed(&label, "invalid"));
+    }
+
+    #[test]
+    fn detached_window_destruction_clears_only_valid_live_session_references() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let label = format!("detached-chat-{id}");
+        assert_eq!(detached_chat_cleanup_id_on_destroy(&label, false), Some(id));
+        assert_eq!(detached_chat_cleanup_id_on_destroy("main", false), None);
+        assert_eq!(
+            detached_chat_cleanup_id_on_destroy("detached-chat-not-a-uuid", false),
+            None
+        );
+        assert_eq!(detached_chat_cleanup_id_on_destroy(&label, true), None);
     }
 
     #[test]
